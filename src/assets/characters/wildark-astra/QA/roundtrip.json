@@ -1,0 +1,89 @@
+{
+  "WildArk-Astra.fbx": {
+    "rest_max_mm": 0.00019211973267278963,
+    "sampled_animation": {
+      "Boss_Flare": {
+        "samples": 13,
+        "max_mm": 0.0006604918235459974
+      },
+      "Idle": {
+        "samples": 13,
+        "max_mm": 0.000570357916889861
+      },
+      "Run": {
+        "samples": 13,
+        "max_mm": 0.0007788854565975601
+      },
+      "Strafe_L": {
+        "samples": 13,
+        "max_mm": 0.0009677830243823903
+      },
+      "Strafe_R": {
+        "samples": 13,
+        "max_mm": 0.0008857540855928686
+      },
+      "Walk": {
+        "samples": 13,
+        "max_mm": 0.0037929031113347797
+      }
+    }
+  },
+  "WildArk-Astra-Web.glb": {
+    "rest_max_mm": 0.0014419888056142515,
+    "sampled_animation": {
+      "Boss_Flare": {
+        "samples": 13,
+        "max_mm": 0.0007445753360105272
+      },
+      "Idle": {
+        "samples": 13,
+        "max_mm": 0.0006385419612405695
+      },
+      "Run": {
+        "samples": 13,
+        "max_mm": 0.0008152084507080137
+      },
+      "Strafe_L": {
+        "samples": 13,
+        "max_mm": 0.0008714111891128371
+      },
+      "Strafe_R": {
+        "samples": 13,
+        "max_mm": 0.0007646949913980472
+      },
+      "Walk": {
+        "samples": 13,
+        "max_mm": 0.0007566471664708118
+      }
+    }
+  },
+  "WildArk-Astra.glb": {
+    "rest_max_mm": 0.0014419888056142515,
+    "sampled_animation": {
+      "Boss_Flare": {
+        "samples": 13,
+        "max_mm": 0.0007445753360105272
+      },
+      "Idle": {
+        "samples": 13,
+        "max_mm": 0.0006385419612405695
+      },
+      "Run": {
+        "samples": 13,
+        "max_mm": 0.0008152084507080137
+      },
+      "Strafe_L": {
+        "samples": 13,
+        "max_mm": 0.0008714111891128371
+      },
+      "Strafe_R": {
+        "samples": 13,
+        "max_mm": 0.0007646949913980472
+      },
+      "Walk": {
+        "samples": 13,
+        "max_mm": 0.0007566471664708118
+      }
+    }
+  }
+}

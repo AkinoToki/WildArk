@@ -1,0 +1,110 @@
+{
+  "units": "cm",
+  "frame_zero": "rest",
+  "pair_keys": [
+    "Leg_White",
+    "White_Blue",
+    "Leg_Blue",
+    "Leg_Crystal",
+    "Sleeve_White",
+    "Sleeve_Blue",
+    "Sleeve_Crystal",
+    "Hand_White",
+    "Hand_Blue",
+    "Hand_Crystal",
+    "White_Crystal",
+    "Blue_Crystal",
+    "Crystal_Crystal",
+    "White_White",
+    "Blue_Blue"
+  ],
+  "triangles": {
+    "Leg": 5363,
+    "White": 4640,
+    "Blue": 1144,
+    "Crystal": 3150,
+    "Sleeve": 3052,
+    "Hand": 2591
+  },
+  "root_rule": "Both triangle centroids above -10.5 for leg/cloth, -11 for cloth/cloth or -13.5 for crystal/cloth, leg or crystal.",
+  "clips": {
+    "Boss_Flare": {
+      "frames": 85,
+      "samples": 85,
+      "loop_error_cm": 0.0,
+      "min_sole_cm": 0.0,
+      "max_sole_cm": 0.0016392400490659043,
+      "lowest_frame": 3,
+      "highest_frame": 15,
+      "crossing_frames": 0,
+      "root_frames": 0,
+      "touch_frames": 0,
+      "pairs": {}
+    },
+    "Idle": {
+      "frames": 250,
+      "samples": 250,
+      "loop_error_cm": 0.0,
+      "min_sole_cm": 0.0,
+      "max_sole_cm": 0.0006400408172737571,
+      "lowest_frame": 1,
+      "highest_frame": 106,
+      "crossing_frames": 0,
+      "root_frames": 0,
+      "touch_frames": 0,
+      "pairs": {}
+    },
+    "Run": {
+      "frames": 22,
+      "samples": 22,
+      "loop_error_cm": 0.0,
+      "min_sole_cm": 0.0,
+      "max_sole_cm": 0.9363840687419867,
+      "lowest_frame": 3,
+      "highest_frame": 16,
+      "crossing_frames": 0,
+      "root_frames": 0,
+      "touch_frames": 0,
+      "pairs": {}
+    },
+    "Strafe_L": {
+      "frames": 21,
+      "samples": 21,
+      "loop_error_cm": 0.0,
+      "min_sole_cm": 0.0,
+      "max_sole_cm": 1.0682562994449754,
+      "lowest_frame": 3,
+      "highest_frame": 7,
+      "crossing_frames": 0,
+      "root_frames": 0,
+      "touch_frames": 0,
+      "pairs": {}
+    },
+    "Strafe_R": {
+      "frames": 21,
+      "samples": 21,
+      "loop_error_cm": 0.0,
+      "min_sole_cm": 0.0,
+      "max_sole_cm": 1.1860003966110355,
+      "lowest_frame": 1,
+      "highest_frame": 17,
+      "crossing_frames": 0,
+      "root_frames": 0,
+      "touch_frames": 0,
+      "pairs": {}
+    },
+    "Walk": {
+      "frames": 30,
+      "samples": 30,
+      "loop_error_cm": 0.0,
+      "min_sole_cm": 0.0,
+      "max_sole_cm": 0.34314615374498914,
+      "lowest_frame": 1,
+      "highest_frame": 18,
+      "crossing_frames": 0,
+      "root_frames": 0,
+      "touch_frames": 0,
+      "pairs": {}
+    }
+  }
+}

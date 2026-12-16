@@ -1,0 +1,75 @@
+{
+  "asset": "WildArk-Astra",
+  "role": "boss",
+  "height_m": 1,
+  "up": "Y",
+  "forward": "+Z",
+  "source_fps": 30,
+  "horizontal_root_motion": false,
+  "material": "KHR_materials_unlit",
+  "bones": 93,
+  "weighted_bones": 84,
+  "max_influences": 4,
+  "clips": [
+    {
+      "name": "Idle",
+      "reference": "idle.fbx",
+      "frames": 250,
+      "duration_s": 8.3,
+      "suggest_loop": true,
+      "reference_speed_m_s": 0
+    },
+    {
+      "name": "Walk",
+      "reference": "walking.fbx",
+      "frames": 30,
+      "duration_s": 0.9666666666666667,
+      "suggest_loop": true,
+      "reference_speed_m_s": 0.558
+    },
+    {
+      "name": "Run",
+      "reference": "running.fbx",
+      "frames": 22,
+      "duration_s": 0.7,
+      "suggest_loop": true,
+      "reference_speed_m_s": 1.256
+    },
+    {
+      "name": "Strafe_L",
+      "reference": "left strafe.fbx",
+      "frames": 21,
+      "duration_s": 0.6666666666666666,
+      "suggest_loop": true,
+      "reference_speed_m_s": 1.205
+    },
+    {
+      "name": "Strafe_R",
+      "reference": "right strafe.fbx",
+      "frames": 21,
+      "duration_s": 0.6666666666666666,
+      "suggest_loop": true,
+      "reference_speed_m_s": 1.205
+    },
+    {
+      "name": "Boss_Flare",
+      "reference": null,
+      "frames": 85,
+      "duration_s": 2.8,
+      "suggest_loop": false,
+      "reference_speed_m_s": 0
+    }
+  ],
+  "models": [
+    {
+      "path": "Web/WildArk-Astra-Web.glb",
+      "triangles": 31499,
+      "texture_size": 2048
+    },
+    {
+      "path": "Game/WildArk-Astra.glb",
+      "triangles": 50235,
+      "texture_size": 4096
+    }
+  ]
+}

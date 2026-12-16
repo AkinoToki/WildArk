@@ -1,0 +1,66 @@
+{
+  "game": {
+    "Boss_Flare": {
+      "samples": 84,
+      "min_ground_clearance_cm": 1.3383882972561878e-05,
+      "crossing_or_touch": []
+    },
+    "Idle": {
+      "samples": 249,
+      "min_ground_clearance_cm": -3.089213862494944e-07,
+      "crossing_or_touch": []
+    },
+    "Run": {
+      "samples": 21,
+      "min_ground_clearance_cm": -0.3123718480068618,
+      "crossing_or_touch": []
+    },
+    "Strafe_L": {
+      "samples": 20,
+      "min_ground_clearance_cm": -0.1958044569949351,
+      "crossing_or_touch": []
+    },
+    "Strafe_R": {
+      "samples": 20,
+      "min_ground_clearance_cm": -0.20246265999945479,
+      "crossing_or_touch": []
+    },
+    "Walk": {
+      "samples": 29,
+      "min_ground_clearance_cm": -0.13913828727441313,
+      "crossing_or_touch": []
+    }
+  },
+  "web": {
+    "Boss_Flare": {
+      "samples": 84,
+      "min_ground_clearance_cm": 1.3383882972561878e-05,
+      "crossing_or_touch": []
+    },
+    "Idle": {
+      "samples": 249,
+      "min_ground_clearance_cm": -3.089213862494944e-07,
+      "crossing_or_touch": []
+    },
+    "Run": {
+      "samples": 21,
+      "min_ground_clearance_cm": -0.3123718480068618,
+      "crossing_or_touch": []
+    },
+    "Strafe_L": {
+      "samples": 20,
+      "min_ground_clearance_cm": -0.1958044569949351,
+      "crossing_or_touch": []
+    },
+    "Strafe_R": {
+      "samples": 20,
+      "min_ground_clearance_cm": -0.20246265999945479,
+      "crossing_or_touch": []
+    },
+    "Walk": {
+      "samples": 29,
+      "min_ground_clearance_cm": -0.13913828727441313,
+      "crossing_or_touch": []
+    }
+  }
+}
