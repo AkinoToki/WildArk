@@ -64,6 +64,19 @@ describe('In-world cast previews', () => {
     expect(Math.abs(box.getSize(new V()).x-2*ice.collider.halfExtents().x)).toBeLessThan(.09);
   });
 
+  it.each([0,1])('freezes the wheel itself at charge %i even at the waterline', charge => {
+    const pump = physics.addStaticBox(new V(-17,2,-8),new V(1.8,2,.78),new THREE.Group(),
+      'pump',['Mechanical','Freezable']);
+    player.setPhase('cryo');
+    player.chargeRatio = charge;
+    aim(new V(-17,.35,6),new V(-17,.1,-7.22));
+    expect(preview.label).toBe('冻停');
+    expect(pump.state.temperature).toBe(0);
+    release();
+    expect(pump.state.temperature).toBeLessThanOrEqual(-30);
+    expect(physics.bodies.some(body => body.isIceConstruct)).toBe(false);
+  });
+
   it('shows the wall normal for repulsion, then switches to a wall ladder on the same surface', () => {
     physics.addStaticBox(new V(0,5,-10),new V(5,5,.5),new THREE.Group(),'wall',['ClimbableWall']);
     player.setPhase('kinetic');

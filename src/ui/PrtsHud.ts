@@ -41,7 +41,7 @@ export class PrtsHud {
   private floatingLabels: FloatingLabel[] = [];
   private toasts: { el: HTMLDivElement; life: number }[] = [];
 
-  public onStartClick?: () => void;
+  public onStartClick?: (lake: boolean) => void;
   public onSelectPhaseFromWheel?: (phase: PhaseId) => void;
   public onTimeModeChange?: (mode: TimeOfDayMode) => void;
   public onToggleGiIbl?: () => boolean;
@@ -66,11 +66,19 @@ export class PrtsHud {
         <div class="wa-title-panel">
           <div class="wa-kicker">泰拉高原　/　旧城遗址</div>
           <h1 class="wa-logo">WILD<span>ARK</span></h1>
+          <div class="wa-destinations">
           <button class="wa-deploy-btn" id="wa-deploy-btn" disabled>正在载入干员 <span>LOADING</span>
             <svg width="25" height="16" viewBox="0 0 25 16" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
               <path d="M0 8h22m-7-7 7 7-7 7"/>
             </svg>
           </button>
+          <button class="wa-deploy-btn wa-lake-btn" id="wa-lake-btn" disabled>
+            <svg width="20" height="22" viewBox="0 0 20 22" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M10 1v3M5 8l5-4 5 4H5Zm2 1-1 7m7-7 1 7M2 18l4-1 4 1 4-1 4 1M1 12l3-1m12 0 3 1"/>
+            </svg>
+            寒湖复航 <span>Z-02</span>
+          </button>
+          </div>
           <div class="wa-disclaimer">明日方舟非官方同人作品　·　免费非营利</div>
         </div>
         <div class="wa-shortcuts"><kbd>T</kbd> 切换时段　 <kbd>H</kbd> 演练中查看操作</div>
@@ -203,11 +211,12 @@ export class PrtsHud {
       this.setMuteVisual(!enabled);
     });
 
-    const deployBtn = hudWrap.querySelector('#wa-deploy-btn')!;
-    deployBtn.addEventListener('click', () => {
-      this.hideTitle();
-      this.onStartClick?.();
-    });
+    for (const id of ['wa-deploy-btn', 'wa-lake-btn']) {
+      hudWrap.querySelector('#'+id)!.addEventListener('click', () => {
+        this.hideTitle();
+        this.onStartClick?.(id === 'wa-lake-btn');
+      });
+    }
 
     // Build 4 SP jars
     const paletteEl = hudWrap.querySelector('#wa-palette')!;
@@ -355,6 +364,7 @@ export class PrtsHud {
     button.firstChild!.textContent = '进入沙盒演练 ';
     button.querySelector('span')!.textContent = 'DEPLOY';
     button.disabled = false;
+    this.titleEl.querySelector<HTMLButtonElement>('#wa-lake-btn')!.disabled = false;
     if (!hasClip) this.hintsEl.querySelector('#wa-clip-hint')?.remove();
   }
 

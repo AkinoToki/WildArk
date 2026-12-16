@@ -3,6 +3,7 @@ import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import type { PlayerController } from '../player/PlayerController';
 import { prepareEquipment, makeSail } from './FieldOperator';
 import { RabbitMotion } from './RabbitMotion';
+import { SlopeStance } from './SlopeStance';
 import { StaffArc } from './StaffArc';
 import { FlightWake } from './FlightWake';
 import { lightOperator } from './OperatorLighting';
@@ -46,6 +47,7 @@ export class RabbitRig {
   private readonly facing = new THREE.Group();
   private readonly pivot = new THREE.Group();
   private readonly motion: RabbitMotion;
+  private readonly stance: SlopeStance;
   private readonly arc: StaffArc;
   private readonly wake: FlightWake;
   private readonly skin: THREE.SkinnedMesh;
@@ -73,6 +75,7 @@ export class RabbitRig {
     }
     scene.updateMatrixWorld(true);
     this.motion = new RabbitMotion(skin.skeleton);
+    this.stance = new SlopeStance(skin.skeleton, player.physics);
     this.skin = skin;
     this.atlas = skin.material;
     this.atlas.toneMapped = false;
@@ -132,9 +135,9 @@ export class RabbitRig {
     this.facing.rotation.y = PI+turn+(down ? 0 : m.turn);
     this.pivot.rotation.set(2*PI*smoothstep(roll,.12,.89),0,.15*m.curl*sin(2*PI*roll));
     this.pivot.position.set(0,.36,0);
-    if (down || roll > 0 || p.locomotion === 'grounded' || p.locomotion === 'crouching') {
-      this.groundSkin(roll > 0);
-    }
+    const planted = p.locomotion === 'grounded' || p.locomotion === 'crouching';
+    if (!planted) this.stance.reset();
+    if (down || roll > 0 || planted) this.groundSkin(roll > 0, planted, dt);
     // The hinges bank as one surface. A quick flare near full extension
     // catches the air, then the tips settle into a slower shared flex.
     const bank = m.bank*m.glide;
@@ -152,19 +155,25 @@ export class RabbitRig {
     this.wake.update(dt,p,this.sails,p.locomotion === 'riding' ? m.ride : m.glide);
   }
 
-  private groundSkin(rolling: boolean) {
+  private groundSkin(rolling: boolean, plant: boolean, dt: number) {
     // updateWorldMatrix alone skips the SkinnedMesh bind-matrix update.
     // Refresh it before reading blended vertices, even on the very first frame.
     this.facing.updateWorldMatrix(true,false);
     this.facing.updateMatrixWorld(true);
+    const y = this.player.group.position.y;
+    if (plant) this.stance.apply(this.facing,y,dt);
+    const bind = this.skin.geometry.attributes.position;
     const support = rolling ? this.points.shell : this.points.feet;
     let low = Infinity;
     for (const i of support) {
       this.skin.getVertexPosition(i,this.sample);
-      low = Math.min(low,this.sample.applyMatrix4(this.skin.matrixWorld).y);
+      this.sample.applyMatrix4(this.skin.matrixWorld);
+      const floor = plant ? this.stance.floorAt(this.sample,bind.getX(i)>0) : y;
+      low = Math.min(low,this.sample.y-floor);
     }
-    const clearance = rolling ? .007 : .001;
-    this.pivot.position.y += (this.player.group.position.y - low + clearance)/this.facing.scale.y;
+    // A tucked stride rolls onto the outer sole, just beyond its sampled hull.
+    const clearance = rolling ? .007 : this.player.locomotion === 'crouching' ? .002 : .001;
+    this.pivot.position.y += (clearance - low)/this.facing.scale.y;
   }
 
   private equip(dt: number, turn: number) {
@@ -200,6 +209,14 @@ export class RabbitRig {
     }
     staff.rotateOnWorldAxis(up,turn);
     const axisY = this.sample.copy(up).applyQuaternion(staff.quaternion).y;
-    if (axisY > .1) staff.translateY(Math.max(0,1.1*staff.scale.y+(.028-staff.position.y)/axisY));
+    if (axisY > .1) {
+      // Slide along the shaft to clear the uphill slope without losing the grip.
+      let clearance = .028;
+      if (axisY > .7 && this.stance.rightOnSlope) {
+        const tip = staff.localToWorld(this.sample.set(0,-1.1,0));
+        clearance += THREE.MathUtils.clamp(this.stance.floorAt(tip,false)-group.position.y,0,.18);
+      }
+      staff.translateY(Math.max(0,1.1*staff.scale.y+(clearance-staff.position.y)/axisY));
+    }
   }
 }

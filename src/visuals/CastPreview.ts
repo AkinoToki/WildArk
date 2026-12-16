@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { PHASE_CONFIGS } from '../arts/EnergyCircuit';
 import { isGrass, meadowHeight } from '../physics/MeadowReactions';
 import type { PhysicsWorld, SandboxBody } from '../physics/PhysicsWorld';
-import { aimCast, HIGH_ART_THRESHOLD } from '../player/CastTarget';
+import { aimCast, HIGH_ART_THRESHOLD, isFrostMachine } from '../player/CastTarget';
 import type { PlayerController } from '../player/PlayerController';
 
 type V = THREE.Vector3;
@@ -191,7 +191,10 @@ export class CastPreview {
         this.label = heavy ? '炎爆' : traits?.has('Meltable') ? '融冰' : '引燃';
         this.ring(center,normal,heavy ? PHASE_CONFIGS.thermal.t2.explosionRadius ?? 5.5 : 1.65);
       } else if (phase === 'cryo') {
-        if (heavy ? !unit : wet) {
+        if (body && isFrostMachine(body)) {
+          this.label = '冻停';
+          this.anchor(body);
+        } else if (heavy ? !unit : wet) {
           this.label = wet ? '浮冰' : '造冰';
           this.cube(point);
         } else if (body && unit) {
@@ -214,7 +217,7 @@ export class CastPreview {
       } else if (heavy && wall && traits?.has('ClimbableWall')) {
         this.label = '藤梯';
         this.ladder(point,normal,10);
-      } else if (heavy && body && traits?.has('Mechanical')) {
+      } else if (body && traits?.has('Mechanical')) {
         this.label = '卡停';
         this.anchor(body);
       } else if (heavy && body && movable) {

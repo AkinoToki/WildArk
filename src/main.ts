@@ -10,6 +10,12 @@ import { InputManager } from './core/InputManager';
 import { SoundSynth } from './core/SoundSynth';
 import { PhysicsWorld } from './physics/PhysicsWorld';
 import { PlayerController } from './player/PlayerController';
+import { LakeHud } from './ui/LakeHud';
+import { LakeTrial } from './sandbox/LakeTrial';
+import { LakeMachinery } from './visuals/LakeMachinery';
+import { LakeReveal } from './visuals/LakeReveal';
+import { LakeBeacon } from './visuals/LakeBeacon';
+import { FerryBridge } from './sandbox/FerryBridge';
 import { SandboxArena } from './sandbox/SandboxArena';
 import { PrtsHud } from './ui/PrtsHud';
 import { AtmosphereController, type TimeOfDayMode } from './visuals/AtmosphereController';
@@ -52,11 +58,11 @@ async function bootstrap(): Promise<void> {
 
   let bloom: HighlightBloom | undefined;
   let samples = 0, frameTime = 0;
-  function draw(dt: number): void {
+  function draw(dt: number, view = camera): void {
     if (bloom) {
-      water.reflection.capture(renderer, scene, camera);
-      bloom.render(renderer, scene, camera, atmosphere.sunLight);
-    } else renderer.render(scene, camera);
+      water.reflection.capture(renderer, scene, view);
+      bloom.render(renderer, scene, view, atmosphere.sunLight);
+    } else renderer.render(scene, view);
 
     if (dt > 0.15 || dt <= 0) return; // Ignore tab switches and compilation.
     frameTime += dt;
@@ -134,6 +140,19 @@ async function bootstrap(): Promise<void> {
   scene.add(foliage.group, plants.group, grassFire.mesh, belt);
 
   const arena = new SandboxArena(scene, physics, mats);
+  const lakeHud = new LakeHud(app);
+  const machines = new LakeMachinery(scene);
+  const trial = new LakeTrial();
+  const reveal = new LakeReveal();
+  const beacon = new LakeBeacon(scene);
+  const bridge = new FerryBridge(scene);
+  foliage.shadeStructures(beacon.group);
+  foliage.shadeStructures(bridge.group);
+  function updateLakeVisuals() {
+    machines.update(foliage.windTime, trial.levels);
+    beacon.update(foliage.windTime, trial.levels, trial.restored);
+  }
+
   const flashes = new CastFlash(scene);
   function resetArena(): void {
     energy.resonanceCoreUnlocked = false;
@@ -143,6 +162,9 @@ async function bootstrap(): Promise<void> {
     foliage.wind.reset();
     sound.reset();
     arena.rebuild();
+    trial.reset(machines.mount(physics));
+    bridge.reset();
+    physics.world.updateSceneQueries();
     water.reset();
     for (const { state, mesh } of physics.bodies) {
       foliage.shadeStructures(mesh);
@@ -172,7 +194,6 @@ async function bootstrap(): Promise<void> {
   });
   const artsVfx = new ArtsVfx(physics);
   const contact = new ContactShade(physics);
-  physics.world.updateSceneQueries();
   contact.update();
   player.group.visible = false;
   const socketPos = new THREE.Vector3();
@@ -197,16 +218,29 @@ async function bootstrap(): Promise<void> {
   });
 
   // Wire UI interactions
-  hud.onStartClick = () => {
+  let lakeStart = false;
+  function startAtLake() {
+    player.position.set(-22.6, 0, 16.7);
+    player.yaw = .12;
+    player.pitch = .16;
+    player.group.rotation.y = player.yaw;
+    camera.position.set(-21.3, 3.9, 24.4);
+    camera.lookAt(-22.6, 1.75, 16.7);
+    player.setPhase('cryo');
+  }
+
+  hud.onStartClick = (lake) => {
+    lakeStart = lake;
     player.group.visible = true;
     camera.fov = 60;
     camera.updateProjectionMatrix();
-    camera.position.set(.35, 4.55, 29.78);
+    if (lakeStart) startAtLake();
+    else camera.position.set(.35, 4.55, 29.78);
     input.requestLock();
     sound.playUiSwitch();
-    hud.pushLog('C 蹲行　V 翻滚　向前贴墙攀爬　H 查看操作');
+    if (!lakeStart) hud.pushLog('C 蹲行　V 翻滚　向前贴墙攀爬　H 查看操作');
     if (rig instanceof OperatorRig) hud.pushLog('兔耳干员载入失败，已启用备用模型');
-    else hud.pushLog('地面站立时按 K 预览干员动作，移动鼠标可环绕观察');
+    else if (!lakeStart) hud.pushLog('地面站立时按 K 预览干员动作，移动鼠标可环绕观察');
   };
 
   hud.onSelectPhaseFromWheel = (phase) => {
@@ -290,6 +324,7 @@ async function bootstrap(): Promise<void> {
 
     plants.update(foliage.windTime, player.position, atmosphere.liveSunColor, atmosphere.hemiLight.color, atmosphere.liveSunDir);
     if (hud.isTitleVisible()) {
+      updateLakeVisuals();
       // Skim the eastern bank. Parallax separates the pier from the skyline.
       titleTime += Math.min(elapsed, .1);
       const arc = Math.sin(titleTime * .073);
@@ -309,6 +344,7 @@ async function bootstrap(): Promise<void> {
     if (snap.resetPressed) {
       resetArena();
       player.resetPosition();
+      if (lakeStart) startAtLake();
       playerWaterRippleTimer = 0;
       hud.pushLog('PRTS 实验场已重置！所有物件、炮台与 SP 恢复初始状态');
       sound.playUiSwitch();
@@ -338,6 +374,16 @@ async function bootstrap(): Promise<void> {
     }
 
     physics.step(scaledDt, player.damage);
+    const wasOnline = trial.online;
+    trial.update(scaledDt, player, physics.bodies, snap.interactPressed && !wheelOpen && !snap.resetPressed);
+    bridge.update(physics, trial.restored, player.position);
+    updateLakeVisuals();
+    if (!wasOnline && trial.online) {
+      reveal.start();
+      player.hp = player.maxHp;
+      energy.resetAll();
+      hud.pushLog('信标已点亮　南岸栈桥升起，生命与技力已恢复', 'cryo', 'lake_beacon');
+    }
     preview.update(player, camera, snap.aimHeld && !wheelOpen, rawDt);
     foliage.wind.update(scaledDt, player, physics);
     foliage.syncReactions();
@@ -370,7 +416,9 @@ async function bootstrap(): Promise<void> {
     hudState.aiming = snap.aimHeld && !wheelOpen && player.locomotion !== 'defeated' && player.locomotion !== 'rolling';
     hudState.castLabel = preview.label;
     hud.update(rawDt, hudState, arena.landmarks, camera);
-    draw(elapsed);
+    const cutaway = reveal.update(rawDt, snap, feedback.motion, camera.aspect);
+    lakeHud.update(trial, player.position, camera, !wheelOpen && player.locomotion !== 'defeated', !!cutaway);
+    draw(elapsed, cutaway);
     feedback.restoreCamera(camera);
     requestAnimationFrame(frame);
   }

@@ -7,7 +7,7 @@ import type { SoundSynth } from '../core/SoundSynth';
 import type { PhysicsWorld, SandboxBody } from '../physics/PhysicsWorld';
 import { PlayerDamage } from './PlayerDamage';
 import { FocusTarget } from './FocusTarget';
-import { aimCast, HIGH_ART_THRESHOLD } from './CastTarget';
+import { aimCast, HIGH_ART_THRESHOLD, isFrostMachine } from './CastTarget';
 import { Traversal } from './Traversal';
 
 const RULES = chemistryRulesData;
@@ -679,9 +679,9 @@ export class PlayerController {
         );
       }
     } else if (this.activePhase === 'cryo') {
-      if (this.physics.isInWater(hit.point)) {
+      if (this.physics.isInWater(hit.point) && !isFrostMachine(hit.body)) {
         this.physics.spawnIceCube(hit.point);
-      } else if (hit.body && hit.body.state.traits.has('CombatUnit')) {
+      } else if (hit.body && (hit.body.state.traits.has('CombatUnit') || isFrostMachine(hit.body))) {
         this.physics.applyStimulusToBody(
           hit.body,
           {
@@ -736,7 +736,7 @@ export class PlayerController {
     if (this.activePhase === 'thermal') {
       this.physics.triggerExplosion(hit.point, cfg.t2.explosionRadius ?? 5.5, cfg.t2.kineticImpulse, 'thermal');
     } else if (this.activePhase === 'cryo') {
-      if (hit.body && hit.body.state.traits.has('CombatUnit')) {
+      if (hit.body && (hit.body.state.traits.has('CombatUnit') || isFrostMachine(hit.body))) {
         this.physics.applyStimulusToBody(
           hit.body,
           {

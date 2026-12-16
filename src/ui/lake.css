@@ -1,0 +1,81 @@
+.wa-destinations { display: flex; gap: 16px; flex-wrap: wrap; }
+.wa-lake-btn { background: #e2f6fa; gap: 10px; }
+.wa-lake-btn svg { margin-left: 0; }
+.wa-lake-btn:enabled:hover { background: #87efea; }
+.wa-lake { position: absolute; inset: 0; color: #fff; --relay: #7bf3ed; }
+.wa-mission {
+  position: absolute; top: 116px; left: 16px; width: 235px;
+  padding: 9px 13px 11px; background: linear-gradient(100deg,#10242ef2,#152933c4);
+  clip-path: polygon(0 0,100% 0,100% calc(100% - 11px),calc(100% - 11px) 100%,0 100%);
+  border-left: 3px solid var(--relay); font: 600 12px/1.45 var(--font-ui);
+}
+.wa-mission-title { display: flex; align-items: center; justify-content: space-between; font-size: 15px; letter-spacing: .07em; }
+.wa-mission-title span { color: var(--relay); font: 700 13px var(--font-mono); }
+.wa-circuits { display: flex; gap: 8px; margin: 6px 0; }
+.wa-circuits div {
+  flex: 1; padding-bottom: 5px;
+  background: linear-gradient(to right, var(--relay) var(--level), #cbeafa40 var(--level)) left bottom/100% 2px no-repeat;
+}
+.wa-circuits b { color: var(--yellow); font: 700 12px var(--font-mono); padding-right: 5px; }
+.wa-circuits .lit, .wa-circuits .lit b { color: var(--relay); }
+.wa-mission-tip { color: #d7e9ec; font-weight: 500; }
+.wa-lake.restored .wa-circuits { display: none; }
+.wa-lake.restored .wa-mission-tip { margin-top: 5px; }
+.wa-locator, .wa-activate {
+  position: absolute; transform: translate(-50%,-100%);
+  white-space: nowrap; background: #0d2433cf; font: 600 11px/20px var(--font-ui);
+}
+.wa-locator { padding-right: 6px; }
+.wa-locator::after {
+  content: ''; position: absolute; top: calc(100% + 3px); left: calc(50% - 5px);
+  border-top: 5px solid var(--yellow); border-inline: 5px solid transparent;
+}
+.wa-locator b, .wa-activate kbd {
+  display: inline-block; min-width: 25px; padding: 0 4px; text-align: center; margin-right: 6px;
+  background: var(--yellow); color: var(--ink); font: 800 12px/20px var(--font-mono);
+}
+.wa-activate { top: 72%; left: 50%; padding: 6px 16px 6px 6px; font-size: 15px; }
+.wa-activate kbd { font: 900 16px/26px var(--font-mono); background: var(--relay); }
+/* On narrower displays the compass drops onto the western tower. The
+   three local direction markers take its place while the trial is active. */
+@media (max-width: 940px) {
+  .wa-hud:has(.wa-lake:not([hidden]):not(.restored)) .wa-compass { display: none; }
+  .wa-mission { top: 100px; transform: scale(.88); transform-origin: top left; }
+  .wa-lake.restored .wa-mission { top: 155px; }
+}
+@media (max-width: 640px), (max-height: 500px) {
+  .wa-mission { transform: scale(.82); transform-origin: top left; }
+  .wa-locator { padding: 0; }
+  .wa-locator span { display: none; }
+  .wa-locator b { margin: 0; }
+  .wa-destinations { gap: 10px; }
+  .wa-destinations button { padding: 10px; font-size: 14px; gap: 6px; }
+  .wa-destinations button svg { display: none; }
+}
+@media (max-width: 490px) {
+  .wa-mission { top: 126px; }
+  .wa-lake.restored .wa-mission { top: 180px; }
+}
+
+.wa-arrival { display: none; }
+.wa-ferry-view > :not(.wa-lake), .wa-ferry-view .wa-lake > :not(.wa-arrival) { display: none; }
+.wa-ferry-view .wa-arrival {
+  display: grid; gap: 5px; position: absolute; bottom: 7%; left: 5%;
+  padding: 10px 42px 10px 16px; border-left: 3px solid var(--relay);
+  background: linear-gradient(90deg, #10212ae6 32%, transparent);
+  font-size: 14px; text-shadow: 0 1px 4px #061721;
+}
+.wa-arrival b { font-size: clamp(20px, 4vh, 42px); letter-spacing: .12em; }
+.wa-arrival span { color: var(--relay); font-weight: 700; }
+.wa-arrival small { color: #d7e9ec; margin-top: 4px; }
+
+/* Keep the local puzzle notes reachable on short displays with pointer lock. */
+.wa-hints { z-index: 3; }
+.wa-hints .wa-lake-help {
+  border: 0; margin: 0 0 8px; padding: 5px 6px;
+  background: #0a3f4b; color: white; line-height: 1.52;
+}
+.wa-lake-help b { color: #91ece2; }
+@media (max-height: 665px) {
+  .wa-hints:not(.hidden) ~ .wa-palette { visibility: hidden; }
+}

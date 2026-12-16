@@ -1,7 +1,11 @@
 import * as THREE from 'three';
-import type { PhysicsWorld } from '../physics/PhysicsWorld';
+import type { PhysicsWorld, SandboxBody } from '../physics/PhysicsWorld';
 
 export const HIGH_ART_THRESHOLD = .92;
+
+export function isFrostMachine(body?: SandboxBody | null): boolean {
+  return !!body?.state.traits.has('Mechanical') && body.state.traits.has('Freezable');
+}
 
 /** Preview and release use the same view ray, near offset and tier range. */
 export function aimCast(physics: PhysicsWorld, camera: THREE.Camera, heavy: boolean) {

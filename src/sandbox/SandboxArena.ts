@@ -1,3 +1,4 @@
+import { LAKE } from './LakePlan';
 import { buildSpurWalls } from './SpurWalls';
 import { buildBrittleWall, buildRangeStone } from '../visuals/RangeStone';
 import { buildCrossing, buildLineLights } from './Crossing';
@@ -193,11 +194,14 @@ export class SandboxArena {
       []
     );
 
-    this.spawnDummy(new THREE.Vector3(-26, 1.6, -2), '重装盾卫靶机', true);
+    const { hub } = LAKE;
+    this.physics.addStaticBox(new THREE.Vector3(hub.x, hub.y + 1.2, hub.z),
+      new THREE.Vector3(.8, 1.2, .8), new THREE.Group(), '寒湖信标', ['Conductive']);
+    this.spawnDummy(new THREE.Vector3(-28.1, 1.6, -4.05), '重装盾卫靶机', true);
 
     const cratePositions = [
       [-18, -4],
-      [-18, 2],
+      [-21, 3.8],
       [-32, 4],
     ];
     cratePositions.forEach(([cx, cz], index) => {
@@ -501,7 +505,9 @@ export class SandboxArena {
     }
 
     const distToTurret = this.turretPos.distanceTo(playerPos);
-    if (distToTurret < 26 && distToTurret > 4) {
+    // The ferry starts immediately north of the live-fire range.
+    if (playerPos.x < -10 && playerPos.z < 18) this.turretTimer = 0;
+    else if (distToTurret < 26 && distToTurret > 4) {
       this.turretTimer += dt;
       if (this.turretTimer >= 2.7) {
         this.turretTimer = 0;
