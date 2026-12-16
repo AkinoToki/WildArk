@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import chemistryRulesData from '../../data/chemistry_rules.json';
 import { calculateImpactDamage, resolveStimulus } from '../arts/ChemistryEngine';
 import type { PhaseId, SandboxEntityState, StimulusPayload, WorldTrait } from '../arts/types';
+import { createArcPulse, releaseArcPulse, updateArcPulse } from '../visuals/ArcPulse';
 import { MeadowReactions } from './MeadowReactions';
 
 const RULES = chemistryRulesData;
@@ -123,7 +124,7 @@ export class PhysicsWorld {
     for (const p of this.patches) this.scene.remove(p.mesh);
     for (const l of this.ladders) this.scene.remove(l.mesh);
     for (const t of this.tethers) this.scene.remove(t.mesh);
-    for (const ep of this.enemyProjectiles) this.scene.remove(ep.mesh);
+    for (const ep of this.enemyProjectiles) releaseArcPulse(ep.mesh);
     for (const pt of this.particles) this.scene.remove(pt.mesh);
 
     this.bodies = [];
@@ -779,14 +780,8 @@ export class PhysicsWorld {
   }
 
   public spawnEnemyProjectile(origin: THREE.Vector3, velocity: THREE.Vector3): void {
-    const mesh = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.42, 0),
-      new THREE.MeshStandardMaterial({
-        color: 0xff3b5c,
-        emissive: 0xff1e42,
-        emissiveIntensity: 0.9,
-      })
-    );
+    const mesh = createArcPulse();
+    updateArcPulse(mesh, velocity, false, 0);
     mesh.position.copy(origin);
     this.scene.add(mesh);
     this.enemyProjectiles.push({
@@ -1137,7 +1132,6 @@ export class PhysicsWorld {
       ep.life -= clampedDt;
       ep.position.addScaledVector(ep.velocity, clampedDt);
       ep.mesh.position.copy(ep.position);
-      ep.mesh.rotation.y += 6 * clampedDt;
 
       // Check reflection off any repulsion pad!
       if (!ep.reflected) {
@@ -1145,8 +1139,6 @@ export class PhysicsWorld {
           if (patch.kind === 'repulsion_pad' && ep.position.distanceTo(patch.position) < patch.radius + 0.6) {
             ep.reflected = true;
             ep.velocity.reflect(patch.normal).multiplyScalar(RULES.sandbox.projectileReflectMultiplier);
-            (ep.mesh.material as THREE.MeshStandardMaterial).color.setHex(0xfacc15);
-            (ep.mesh.material as THREE.MeshStandardMaterial).emissive.setHex(0xfacc15);
             this.callbacks.onSound('bounce');
             this.spawnBurst(ep.position, 0xfacc15, 12);
             this.callbacks.onReactionLog('斥力弹板弹反敌方炮弹！', 'kinetic', 'repulsion_reflect_bullet');
@@ -1177,8 +1169,10 @@ export class PhysicsWorld {
       }
 
       if (ep.life <= 0 || ep.position.y < -2) {
-        this.scene.remove(ep.mesh);
+        releaseArcPulse(ep.mesh);
         this.enemyProjectiles.splice(i, 1);
+      } else {
+        updateArcPulse(ep.mesh, ep.velocity, ep.reflected, clampedDt);
       }
     }
 

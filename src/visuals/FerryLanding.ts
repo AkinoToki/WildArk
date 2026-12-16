@@ -6,9 +6,7 @@ import type { ProceduralMaterialSet } from './ProceduralMaterials';
 type Point = [number, number, number];
 
 const timberTones = [0xc9aa80, 0xc5a381, 0xcab08e, 0xceb698, 0xbfa689, 0xd6b993, 0xc5ab84];
-const steel = 0x405459;
 const bumper = 0x263436;
-const amber = 0xb98f50;
 
 function buildLanding(mats: ProceduralMaterialSet): THREE.Group {
   const hull = new PaintedParts(), wood = new PaintedParts(), fittings = new PaintedParts(), lamp = new PaintedParts();
@@ -139,28 +137,4 @@ export function getFerryLanding(arena: object, mats: ProceduralMaterialSet): Lan
     }
   }
   return landing;
-}
-
-// The buoy-sized training marker keeps the same box and status tint as other
-// dummies. The face and side repeat the dock's amber wayfinding graphics.
-export function buildTrainingMarker(material: THREE.MeshStandardMaterial): THREE.Mesh {
-  const sign = new PaintedParts();
-  sign.box([1.12,1.85,1.12],[0,-.05,0],0x374950);
-  sign.box([1.23,.20,1.23],[0,-.95,0],0x263238);
-  sign.box([1.14,.16,1.14],[0,.97,0],0x526369);
-  for (let f = 0; f < 4; f++) {
-    sign.turn = f*Math.PI/2;
-    sign.box([1.14,1.28,.06],[0,.04,.57],0xc1c6b6);
-    sign.box([1.18,.095,.07],[0,.77,.58],amber);
-    for (const x of [-.51,.51]) sign.box([.11,1.45,.09],[x,.05,.58],steel);
-    for (const y of [-.48,-.39]) sign.box([.5,.048,.02],[0,y,.604],steel);
-    sign.add(new THREE.CircleGeometry(.39,12),[0,.13,.604],0x1a2b34);
-    sign.add(new THREE.RingGeometry(.23,.32,24),[0,.13,.608],0xf5b51e);
-    sign.add(new THREE.CircleGeometry(.106,12),[0,.13,.610],0xefa934);
-  }
-  material.vertexColors = true;
-  material.metalness = .24;
-  const mesh = sign.mesh(material);
-  reflectInLake(mesh);
-  return mesh;
 }

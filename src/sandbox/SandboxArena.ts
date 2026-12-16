@@ -1,10 +1,14 @@
+import { buildBrittleWall, buildRangeStone } from '../visuals/RangeStone';
+import { buildCrossing, buildLineLights } from './Crossing';
 import { buildLandingPad } from '../visuals/LandingPad';
 import { getHeavyCargoCase } from '../visuals/CargoCase';
 import { buildClimbingRuins } from './ClimbingRuins';
 import { buildMeadow } from '../visuals/HighlandTerrain';
 import * as THREE from 'three';
 import { IndustrialLandmarks } from '../visuals/IndustrialLandmarks';
-import { buildTrainingMarker, getFerryLanding } from '../visuals/FerryLanding';
+import { buildSpNode, buildResonanceCore, buildVolatileCluster } from '../visuals/SurveyItems';
+import { buildRangeMarker } from '../visuals/RangeMarkers';
+import { getFerryLanding } from '../visuals/FerryLanding';
 import { buildLakeBank } from '../visuals/LakeBank';
 import { reflectInLake } from '../visuals/LakeReflection';
 import { canCombatUnitAct } from '../arts/ChemistryEngine';
@@ -39,6 +43,7 @@ export class SandboxArena {
   private readonly industry: IndustrialLandmarks;
   private readonly lakeBank: THREE.Group;
   private readonly landingPad: THREE.Group;
+  private readonly lineLights: THREE.InstancedMesh;
   private turretTimer = 0;
 
   private resonanceCorePos = new THREE.Vector3(0, 15.2, -6);
@@ -51,6 +56,7 @@ export class SandboxArena {
     this.mats = mats;
     this.industry = new IndustrialLandmarks(mats);
     this.landingPad = buildLandingPad(mats);
+    this.lineLights = buildLineLights(mats.nightWindowWarm);
     this.lakeBank = buildLakeBank(physics.waterBounds);
     reflectInLake(this.lakeBank);
     this.scene.add(this.decorGroup);
@@ -73,6 +79,7 @@ export class SandboxArena {
     this.buildZone5CombatAndTurret();
     this.buildSkyAerieAndSpNodes();
     buildClimbingRuins(this.physics, this.mats);
+    buildCrossing(this.physics);
   }
 
   private addCraftedBox(
@@ -118,7 +125,7 @@ export class SandboxArena {
       this.physics.addStaticBox(new THREE.Vector3(x, y, z), new THREE.Vector3(hx, 1.4, hz), m, '外围隔离堤', ['ClimbableWall']);
     }
 
-    this.decorGroup.add(this.landingPad, this.lakeBank);
+    this.decorGroup.add(this.landingPad, this.lakeBank, this.lineLights);
   }
 
   private buildZone1GolfAndBlast(): void {
@@ -126,9 +133,7 @@ export class SandboxArena {
 
     // Rolling textured Boulders for Stasis Golf
     for (const bx of [-5, 0, 5]) {
-      const mesh = new THREE.Mesh(new THREE.DodecahedronGeometry(1.05, 0), this.mats.boulderRock);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
+      const mesh = buildRangeStone(1.05);
       this.physics.addDynamicSphere(
         new THREE.Vector3(bx, 1.05, -10),
         1.05,
@@ -152,7 +157,7 @@ export class SandboxArena {
     }
 
     // Fractured Brittle Crystal Wall
-    const wallMesh = this.addCraftedBox(7.0, 3.8, 1.2, this.mats.brittleRock, 0x431407, 0.55);
+    const wallMesh = buildBrittleWall();
     this.physics.addStaticBox(
       new THREE.Vector3(0, 1.9, -27),
       new THREE.Vector3(3.5, 1.9, 0.6),
@@ -317,8 +322,7 @@ export class SandboxArena {
     );
 
     // Pair of movable rocks + volatile crystal for Bio-Tether experiments
-    const rockA = new THREE.Mesh(new THREE.DodecahedronGeometry(0.95, 0), this.mats.boulderRock);
-    rockA.castShadow = true;
+    const rockA = buildRangeStone(.95);
     this.physics.addDynamicSphere(new THREE.Vector3(17, 1.1, -27), 0.95, rockA, '藤索测试石 A', ['MovableBody'], 4.2, 2);
     this.spawnVolatileCrystal(new THREE.Vector3(19.5, 0.9, -27));
   }
@@ -351,16 +355,7 @@ export class SandboxArena {
       []
     );
 
-    const core = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.95, 0),
-      new THREE.MeshStandardMaterial({
-        color: 0xa78bfa,
-        emissive: 0x7c3aed,
-        emissiveIntensity: 2.45,
-        metalness: 0.35,
-        roughness: 0.15,
-      })
-    );
+    const core = buildResonanceCore();
     core.position.copy(this.resonanceCorePos);
     this.decorGroup.add(core);
     this.resonanceCoreMesh = core;
@@ -372,7 +367,7 @@ export class SandboxArena {
       [14, 0.9, -15],
       [-14, 0.9, 12],
     ]) {
-      const m = new THREE.Mesh(new THREE.OctahedronGeometry(0.6, 0), this.mats.rhodesBeaconCyan);
+      const m = buildSpNode();
       m.position.set(rx, ry, rz);
       this.decorGroup.add(m);
       this.spNodes.push({ pos: new THREE.Vector3(rx, ry, rz), mesh: m });
@@ -399,17 +394,7 @@ export class SandboxArena {
   }
 
   private spawnVolatileCrystal(pos: THREE.Vector3): SandboxBody {
-    const mesh = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.88, 0),
-      new THREE.MeshStandardMaterial({
-        color: 0xff5b3a,
-        emissive: 0xdc2626,
-        emissiveIntensity: 1.95,
-        roughness: 0.22,
-        metalness: 0.25,
-      })
-    );
-    mesh.castShadow = true;
+    const mesh = buildVolatileCluster();
     return this.physics.addDynamicSphere(
       pos,
       0.85,
@@ -458,40 +443,23 @@ export class SandboxArena {
   }
 
   private spawnDummy(pos: THREE.Vector3, label: string, armored: boolean): SandboxBody {
-    const g = new THREE.Group();
     const h = armored ? 2.1 : 1.35;
     const w = armored ? 1.25 : 0.95;
     // The title doesn't advance Rapier. Start each dummy at its support plane.
     pos.y += h / 2;
 
-    const mat = armored
-      ? this.mats.rivetedIron.clone()
-      : new THREE.MeshStandardMaterial({ color: 0xf43f5e, roughness: 0.48, metalness: 0.15 });
-    const torso = armored ? buildTrainingMarker(mat) : this.addCraftedBox(w, h, w, mat, 0x0f172a, 0.5);
-    g.add(torso);
-
-    if (armored) {
-      const shield = this.addCraftedBox(1.4, 1.6, 0.24, this.mats.hazardYellow.clone(), 0x18181b, 0.55);
-      shield.position.set(0, 0, 0.72);
-      reflectInLake(shield);
-      g.add(shield);
-    }
-
     const traits = armored
       ? (['CombatUnit', 'MovableBody', 'Armored'] as const)
       : (['CombatUnit', 'MovableBody'] as const);
-    const dummy = this.physics.addDynamicBox(
+    return this.physics.addDynamicBox(
       pos,
       new THREE.Vector3(w / 2, h / 2, w / 2),
-      g,
+      buildRangeMarker(armored),
       label,
       [...traits],
       armored ? 6.5 : 1.8,
       armored ? 4 : 1
     );
-    // Physics tints all children during status effects. Keep this local to one dummy.
-    dummy.baseColor.copy(mat.color);
-    return dummy;
   }
 
   public updateDecor(dt: number, titleVisible = false): void {

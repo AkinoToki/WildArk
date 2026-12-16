@@ -17,6 +17,7 @@ import { reflectInLake } from './visuals/LakeReflection';
 import { createProceduralMaterials } from './visuals/ProceduralMaterials';
 import { HighlightBloom } from './visuals/HighlightBloom';
 import { OperatorRig } from './visuals/OperatorRig';
+import { CastFlash } from './visuals/CastFlash';
 import { ArtsVfx } from './visuals/ArtsVfx';
 
 const TIME_LABELS: Record<TimeOfDayMode, string> = {
@@ -103,7 +104,9 @@ async function bootstrap(): Promise<void> {
   scene.add(foliage.group, grassFire.mesh, belt);
 
   const arena = new SandboxArena(scene, physics, mats);
+  const flashes = new CastFlash(scene);
   function resetArena(): void {
+    flashes.reset();
     arena.rebuild();
     water.reset();
     for (const { state, mesh } of physics.bodies) {
@@ -121,6 +124,9 @@ async function bootstrap(): Promise<void> {
   physics.world.updateSceneQueries();
   contact.update();
   player.group.visible = false;
+  const socketPos = new THREE.Vector3();
+  player.onCastHit = (point, phase, charged) =>
+    flashes.emit(player.castSocket.getWorldPosition(socketPos), point, phase, charged);
   player.onCastEffect = (msg, phase, comboId) => hud.pushLog(msg, phase, comboId);
 
   // Wire UI interactions
@@ -243,6 +249,7 @@ async function bootstrap(): Promise<void> {
     const worldScale = wheelOpen ? 0.2 : player.getTimeScale();
     const scaledDt = rawDt * worldScale;
 
+    flashes.update(scaledDt);
     player.update(rawDt, snap, wheelOpen);
     rig.update(rawDt);
 

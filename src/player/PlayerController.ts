@@ -64,6 +64,9 @@ export class PlayerController {
   private elapsed = 0;
   private sensitivity = 0.0024;
 
+  // Any replacement rig can provide the point where the visual trail begins.
+  public castSocket!: THREE.Object3D;
+  public onCastHit?: (point: THREE.Vector3, phase: PhaseId, charged: boolean) => void;
   public onCastEffect?: (msg: string, phase?: PhaseId, comboId?: string) => void;
 
   constructor(
@@ -180,6 +183,7 @@ export class PlayerController {
     const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.26, 0), this.staffCrystalMat);
     crystal.position.y = 2.02;
     this.staffGroup.add(crystal);
+    this.castSocket = crystal;
 
     const halo = new THREE.Mesh(
       new THREE.TorusGeometry(0.38, 0.04, 6, 16),
@@ -594,6 +598,7 @@ export class PlayerController {
     const cfg = PHASE_CONFIGS[this.activePhase];
 
     if (!hit) return;
+    this.onCastHit?.(hit.point, this.activePhase, false);
     this.physics.reactMeadow(this.activePhase, hit.point, this.activePhase === 'thermal' ? 1.65 : 3);
     this.physics.spawnBurst(hit.point, new THREE.Color(cfg.colorHex).getHex(), 10);
 
@@ -660,6 +665,7 @@ export class PlayerController {
     const hit = this.physics.raycast(origin, dir, 56);
     const cfg = PHASE_CONFIGS[this.activePhase];
     if (!hit) return;
+    this.onCastHit?.(hit.point, this.activePhase, true);
 
     // The explosion handles its own footprint, including secondary blasts.
     if (this.activePhase !== 'thermal') this.physics.reactMeadow(this.activePhase, hit.point, 4.8);

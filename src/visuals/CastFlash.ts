@@ -1,0 +1,123 @@
+import * as THREE from 'three';
+import { PHASE_CONFIGS } from '../arts/EnergyCircuit';
+import type { PhaseId } from '../arts/types';
+
+const forward = new THREE.Vector3(0, 0, 1);
+const tau = 2 * Math.PI;
+const capacity = 4;
+
+/** A short afterimage of an already resolved cast. All strokes share one draw. */
+export class CastFlash {
+  private readonly strokes = new THREE.InstancedMesh(new THREE.OctahedronGeometry(1),
+    new THREE.MeshBasicMaterial({ transparent: true, opacity: .77, depthWrite: false }), capacity * 48);
+  private readonly casts = Array.from({ length: capacity }, () => ({
+    origin: new THREE.Vector3(), frame: new THREE.Quaternion(), length: 0, t: 1,
+    phase: 'thermal' as PhaseId, charged: false, colour: new THREE.Color(), edge: new THREE.Color(),
+  }));
+  private next = 0;
+  private readonly pose = new THREE.Object3D();
+  private readonly axis = new THREE.Vector3();
+  private readonly a = new THREE.Vector3();
+  private readonly b = new THREE.Vector3();
+
+  constructor(scene: THREE.Scene) {
+    this.strokes.name = 'Cast afterimages';
+    this.strokes.frustumCulled = false;
+    this.strokes.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.reset();
+    scene.add(this.strokes);
+  }
+
+  emit(origin: THREE.Vector3, hit: THREE.Vector3, phase: PhaseId, charged: boolean): void {
+    const length = this.axis.subVectors(hit, origin).length();
+    if (length < .001) return;
+    const cast = this.casts[this.next++ % capacity];
+    cast.length = length;
+    cast.origin.copy(origin);
+    cast.frame.setFromUnitVectors(forward, this.axis.normalize());
+    cast.phase = phase;
+    cast.charged = charged;
+    cast.colour.set(PHASE_CONFIGS[phase].colorHex).multiplyScalar(1.35);
+    cast.edge.set(PHASE_CONFIGS[phase].accentHex).multiplyScalar(2.55);
+    cast.t = 0;
+    this.update(0);
+  }
+
+  reset(): void {
+    for (const cast of this.casts) cast.t = 1;
+    this.strokes.visible = false;
+    this.strokes.count = this.next = 0;
+  }
+
+  update(dt: number): void {
+    const mesh = this.strokes;
+    mesh.count = 0;
+    for (const cast of this.casts) {
+      if (cast.t >= 1) continue;
+      cast.t += dt / (cast.charged ? .255 : .165);
+      if (cast.t >= 1) continue;
+      const { t, length, phase, frame, origin, colour, edge, charged } = cast;
+      const scale = (charged ? 1.45 : 1) * Math.min(1, length / 1.3);
+      const fade = (1 - t) * scale;
+      // Express each stroke as two polar offsets about the local cast axis.
+      const stroke = (z: number, r: number, u: number, end: number, s: number, v: number,
+        width: number, tint: THREE.Color) => {
+        this.a.set(r * Math.cos(u), r * Math.sin(u), z).applyQuaternion(frame).add(origin);
+        this.b.set(s * Math.cos(v), s * Math.sin(v), end).applyQuaternion(frame).add(origin);
+        const size = this.axis.subVectors(this.b, this.a).length();
+        if (size < .0001) return;
+        this.pose.position.lerpVectors(this.a, this.b, .5);
+        this.pose.quaternion.setFromUnitVectors(forward, this.axis.normalize());
+        this.pose.scale.set(width * fade, width * fade, size * .5);
+        this.pose.updateMatrix();
+        mesh.setMatrixAt(mesh.count, this.pose.matrix);
+        mesh.setColorAt(mesh.count++, tint);
+      };
+
+      // Show the entire ray immediately. The afterimage retracts from the staff.
+      stroke(t * length, 0, 0, length, 0, 0, .036, colour);
+      const rays = charged ? 8 : 4;
+      for (let i = 0; i < rays; i++) {
+        const angle = i * tau / rays + .6;
+        stroke(0, .035 * scale, angle, .16 * scale, (.24 + .27 * t) * scale, angle, .025, edge);
+      }
+
+      const n = charged ? 12 : 8;
+      for (let i = 0; i < n; i++) {
+        const u = (i + t) / n, z = u * length;
+        const step = Math.min(length / n, length - z);
+        const radius = scale * Math.sin(Math.PI * u);
+        const angle = i * 2.4 + t;
+        if (phase === 'thermal') {
+          // Asymmetric sparks diverge from the hot central cut.
+          const r = radius * (.15 + .26 * t);
+          stroke(z, r * .45, angle, z + step * .68, r, angle, .044, i % 3 ? colour : edge);
+        } else if (phase === 'cryo') {
+          // Crossed needles of frost.
+          const r = radius * .19;
+          stroke(z, r, angle, z + step * .48, r, angle + Math.PI, .033, edge);
+          stroke(z, r, angle + 1.57, z + step * .48, r, angle - 1.57, .025, colour);
+        } else if (phase === 'kinetic') {
+          // Paired golden chevrons converge towards the hit.
+          for (let side = 0; side < 2; side++) {
+            const angle = 1.1 + t + side * Math.PI;
+            stroke(z, .24 * radius, angle, z + step * .58, 0, 0, .036, i % 2 ? edge : colour);
+          }
+        } else {
+          // A pair of growing tendrils winding around the trace.
+          for (let side = 0; side < 2; side++) {
+            const a = u * tau * 1.25 + t * 2 + side * Math.PI;
+            const delta = step / length;
+            stroke(z, radius * .21, a, z + step, scale * Math.sin(Math.PI * (u + delta)) * .21,
+              a + delta * tau * 1.25, .035, side ? edge : colour);
+          }
+        }
+      }
+    }
+    mesh.visible = mesh.count > 0;
+    if (mesh.visible) {
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.instanceColor!.needsUpdate = true;
+    }
+  }
+}

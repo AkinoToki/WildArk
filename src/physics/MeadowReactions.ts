@@ -1,3 +1,4 @@
+import { insideFooting } from '../sandbox/TransitPlan';
 import { MathUtils } from 'three';
 import rules from '../../data/chemistry_rules.json';
 import { PHASE_CONFIGS } from '../arts/EnergyCircuit';
@@ -37,7 +38,7 @@ export function roadX(z: number): number {
 // Shared with the instanced foliage. Empty lab floors, water, ruined buildings
 // and the road must interrupt the fire front as well as the grass silhouette.
 export function isGrass(x: number, z: number, wb: WaterBounds): boolean {
-  return !(Math.abs(x) >= 48 || Math.abs(z) >= 48
+  return !(insideFooting(x, z) || Math.abs(x) >= 48 || Math.abs(z) >= 48
     || (x >= wb.minX - 1 && x <= wb.maxX + 1 && z >= wb.minZ - 1 && z <= wb.maxZ + 1)
     || Math.hypot(x, z - 22) < 5.1
     || (z >= -9 && z < 19 && Math.abs(x - roadX(z)) < 2.28)
