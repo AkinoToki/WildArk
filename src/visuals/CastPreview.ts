@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { PHASE_CONFIGS } from '../arts/EnergyCircuit';
 import { isGrass, meadowHeight } from '../physics/MeadowReactions';
 import type { PhysicsWorld, SandboxBody } from '../physics/PhysicsWorld';
+import { FLOE_HALF, FLOE_DEPTH } from '../physics/IcePlacement';
 import { aimCast, HIGH_ART_THRESHOLD, isFrostMachine } from '../player/CastTarget';
 import type { PlayerController } from '../player/PlayerController';
 
@@ -16,6 +17,7 @@ const tau = 2 * Math.PI;
  * touches the physics scene and is completely dormant outside aiming. */
 export class CastPreview {
   public label = '';
+  public blocked = false;
   private readonly xyz = new THREE.BufferAttribute(new Float32Array(capacity*4*3), 3);
   private readonly rgba = new THREE.BufferAttribute(new Float32Array(capacity*4*4), 4);
   private readonly mesh: THREE.Mesh;
@@ -113,13 +115,14 @@ export class CastPreview {
     }
   }
 
-  private cube(hit: V) {
+  private iceBox(hit: V, floe?: V) {
     // Match spawnIceCube's initial box, before buoyancy/settling.
-    const size = 1.65, half = size*.5;
-    const y = Math.max(hit.y + size*.55, this.physics.waterBounds.surfaceY+.3);
+    const size = 1.65, half = floe ? FLOE_HALF : size*.5, height = floe ? FLOE_DEPTH/2 : half;
+    const {x,z} = floe ?? hit;
+    const y = floe ? floe.y : Math.max(hit.y + size*.55, this.physics.waterBounds.surfaceY+.3);
     const v = this.corners;
     for (let i=0;i<8;i++) {
-      v[i].set(hit.x+(i&1 ? half:-half), y+(i&2 ? half:-half), hit.z+(i&4 ? half:-half));
+      v[i].set(x+(i&1 ? half:-half), y+(i&2 ? height:-height), z+(i&4 ? half:-half));
     }
     for (const axis of [1,2,4]) {
       const u = axis===1 ? 2:1, w = axis===4 ? 2:4;
@@ -165,12 +168,13 @@ export class CastPreview {
 
   update(player: PlayerController, camera: THREE.Camera, aiming: boolean, dt: number) {
     this.label = '';
+    this.blocked = false;
     this.mesh.visible = false;
     if (!aiming || player.locomotion === 'defeated' || player.locomotion === 'rolling' || player.castTimer > .08) return;
     const phase = player.activePhase;
     const heavy = player.chargeRatio >= HIGH_ART_THRESHOLD;
     if (!player.energy.canAfford(phase,heavy ? 't2':'t1')) return;
-    const {dir,hit} = aimCast(this.physics,camera,heavy);
+    const {dir,hit,water,floe} = aimCast(this.physics,camera,heavy,phase);
     const pending = phase === 'bio' ? this.physics.pendingTetherTarget : null;
     this.time += dt;
     this.view.copy(dir);
@@ -194,9 +198,12 @@ export class CastPreview {
         if (body && isFrostMachine(body)) {
           this.label = '冻停';
           this.anchor(body);
-        } else if (heavy ? !unit : wet) {
-          this.label = wet ? '浮冰' : '造冰';
-          this.cube(point);
+        } else if (!heavy && (body?.isIceFloe || floe === null)) {
+          this.blocked = true;
+          this.label = body?.isIceFloe ? '已结冰' : '空间不足';
+        } else if ((heavy && !unit) || floe) {
+          this.label = !heavy && water ? '浮冰' : '造冰';
+          this.iceBox(point, floe ?? undefined);
         } else if (body && unit) {
           this.label = heavy ? '冻结' : '寒冷';
           this.anchor(body);

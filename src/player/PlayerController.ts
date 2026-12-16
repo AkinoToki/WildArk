@@ -7,6 +7,7 @@ import type { SoundSynth } from '../core/SoundSynth';
 import type { PhysicsWorld, SandboxBody } from '../physics/PhysicsWorld';
 import { PlayerDamage } from './PlayerDamage';
 import { FocusTarget } from './FocusTarget';
+import { floeSite } from '../physics/IcePlacement';
 import { aimCast, HIGH_ART_THRESHOLD, isFrostMachine } from './CastTarget';
 import { Traversal } from './Traversal';
 
@@ -618,7 +619,7 @@ export class PlayerController {
 
     let nearest: THREE.Vector3 | undefined;
     for (const sb of [...this.physics.bodies]) {
-      if (sb.state.destroyed) continue;
+      if (sb.state.destroyed || (this.activePhase === 'cryo' && sb.isIceFloe)) continue;
       const bPos = this.physics.getBodyPos(sb);
       const toB = bPos.clone().sub(center);
       const dist = toB.length();
@@ -643,11 +644,23 @@ export class PlayerController {
         forward
       );
     }
+    // A shore strike freezes the water in reach. Place it after the sweep
+    // so this strike cannot also launch the player's new footing.
+    if (this.activePhase === 'cryo' && this.position.y <= this.physics.waterBounds.surfaceY + .32) {
+      const target = this.position.clone().addScaledVector(forward,3.1);
+      const site = floeSite(this.physics,target);
+      if (site && !this.physics.raycast(center,forward,3.1)) this.physics.spawnIceFloe(site);
+    }
     if (nearest) this.physics.callbacks.onImpact?.({ kind: 'melee', phase: this.activePhase,
       position: nearest, direction: forward, strength: isSpin ? 1 : .5, radius: isSpin ? 1.8 : .95 });
   }
 
   private castTier1(): void {
+    const { dir, hit, floe } = aimCast(this.physics, this.camera, false, this.activePhase);
+    if (this.activePhase === 'cryo' && (floe === null || hit?.body?.isIceFloe)) {
+      this.onCastEffect?.(hit?.body?.isIceFloe ? '这里已结冰，瞄准冰台外的水面继续铺冰' : '水面空间不足，换一处开阔水面', 'cryo');
+      return;
+    }
     if (!this.energy.trySpend(this.activePhase, 't1')) {
       this.onCastEffect?.('该相位技力（SP）不足！请切换相位或采集源石簇', this.activePhase);
       return;
@@ -656,7 +669,6 @@ export class PlayerController {
     this.castTimer = .24;
     this.swingTimer = 0;
     this.sound.playCast(this.activePhase, false);
-    const { dir, hit } = aimCast(this.physics, this.camera, false);
     const cfg = PHASE_CONFIGS[this.activePhase];
 
     if (!hit) return;
@@ -679,8 +691,8 @@ export class PlayerController {
         );
       }
     } else if (this.activePhase === 'cryo') {
-      if (this.physics.isInWater(hit.point) && !isFrostMachine(hit.body)) {
-        this.physics.spawnIceCube(hit.point);
+      if (floe) {
+        this.physics.spawnIceFloe(floe);
       } else if (hit.body && (hit.body.state.traits.has('CombatUnit') || isFrostMachine(hit.body))) {
         this.physics.applyStimulusToBody(
           hit.body,
@@ -726,7 +738,7 @@ export class PlayerController {
     this.castTimer = .24;
     this.swingTimer = 0;
     this.sound.playCast(this.activePhase, true);
-    const { dir, hit } = aimCast(this.physics, this.camera, true);
+    const { dir, hit } = aimCast(this.physics, this.camera, true, this.activePhase);
     const cfg = PHASE_CONFIGS[this.activePhase];
     if (!hit) return;
     this.onCastHit?.(hit.point, this.activePhase, true);

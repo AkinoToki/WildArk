@@ -364,7 +364,7 @@ async function bootstrap(): Promise<void> {
     player.update(rawDt, snap, wheelOpen, poseDt);
     rig.update(poseDt, feedback.operatorLight(atmosphere.liveSunColor, player.position));
 
-    if (physics.isInWater(player.position)) {
+    if (player.position.y <= physics.waterBounds.surfaceY && physics.isInWater(player.position)) {
       playerWaterRippleTimer += rawDt;
       const moveSpeed = Math.hypot(player.velocity.x, player.velocity.z);
       if (playerWaterRippleTimer >= (moveSpeed > 2 ? 0.22 : 0.75)) {
@@ -415,6 +415,7 @@ async function bootstrap(): Promise<void> {
     const hudState = player.getHudState();
     hudState.aiming = snap.aimHeld && !wheelOpen && player.locomotion !== 'defeated' && player.locomotion !== 'rolling';
     hudState.castLabel = preview.label;
+    if (preview.blocked) hudState.castCost = 0;
     hud.update(rawDt, hudState, arena.landmarks, camera);
     const cutaway = reveal.update(rawDt, snap, feedback.motion, camera.aspect);
     lakeHud.update(trial, player.position, camera, !wheelOpen && player.locomotion !== 'defeated', !!cutaway);

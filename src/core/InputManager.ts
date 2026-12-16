@@ -1,3 +1,6 @@
+// Let the two fingers lift a few frames apart without changing the spell.
+const AIM_RELEASE_GRACE_MS = 90;
+
 export interface InputSnapshot {
   moveX: number;
   moveZ: number;
@@ -35,6 +38,8 @@ export class InputManager {
   private lmbReleased = false;
   private lmbHoldTime = 0;
   private rmbHeld = false;
+  private aimedRelease = false;
+  private pairedUntil = -Infinity;
   private mouseDX = 0;
   private mouseDY = 0;
   private mmbPressed = false;
@@ -73,6 +78,13 @@ export class InputManager {
     }
   }
 
+  private clearMouse(): void {
+    this.lmbHeld = this.lmbPressed = this.lmbReleased = this.aimedRelease = false;
+    this.rmbHeld = this.mmbPressed = false;
+    this.mouseDX = this.mouseDY = this.lmbHoldTime = 0;
+    this.pairedUntil = -Infinity;
+  }
+
   private bindEvents(): void {
     window.addEventListener('keydown', (e) => {
       if (['Tab', 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
@@ -97,12 +109,12 @@ export class InputManager {
     window.addEventListener('blur', () => {
       this.keysDown.clear();
       this.keysPressed.clear();
-      this.lmbHeld = false;
-      this.rmbHeld = false;
+      this.clearMouse();
     });
 
     document.addEventListener('pointerlockchange', () => {
       this.pointerLocked = document.pointerLockElement === this.canvas;
+      if (!this.pointerLocked) this.clearMouse();
       this.lockChangedAt = performance.now();
       this.mouseDX = this.mouseDY = 0;
       this.onPointerLockChange?.(this.pointerLocked);
@@ -125,6 +137,7 @@ export class InputManager {
         this.lmbHeld = true;
         this.lmbPressed = true;
         this.lmbHoldTime = 0;
+        this.pairedUntil = -Infinity;
       } else if (e.button === 1) {
         e.preventDefault();
         this.mmbPressed = true;
@@ -135,9 +148,13 @@ export class InputManager {
 
     window.addEventListener('mouseup', (e) => {
       if (e.button === 0 && this.lmbHeld) {
+        // Capture the modifier now. Both releases may precede the next frame.
+        this.aimedRelease = this.rmbHeld || performance.now() <= this.pairedUntil;
+        this.pairedUntil = -Infinity;
         this.lmbHeld = false;
         this.lmbReleased = true;
       } else if (e.button === 2) {
+        if (this.rmbHeld && this.lmbHeld) this.pairedUntil = performance.now() + AIM_RELEASE_GRACE_MS;
         this.rmbHeld = false;
       }
     });
@@ -146,6 +163,9 @@ export class InputManager {
   }
 
   public sample(dt: number): InputSnapshot {
+    // Hold the current aim and charge while waiting for the other button.
+    // A near-full T1 must not drift into T2 just because RMB lifted first.
+    const waiting = this.lmbHeld && !this.rmbHeld && performance.now() <= this.pairedUntil;
     if (this.lmbHeld) {
       this.lmbHoldTime += dt;
     }
@@ -167,8 +187,8 @@ export class InputManager {
       sprint: this.keysDown.has('ShiftLeft') || this.keysDown.has('ShiftRight'),
       jumpHeld: this.keysDown.has('Space'),
       jumpPressed: this.keysPressed.has('Space'),
-      aimHeld: this.rmbHeld,
-      lmbHeld: this.lmbHeld,
+      aimHeld: this.lmbReleased ? this.aimedRelease : this.rmbHeld || waiting,
+      lmbHeld: this.lmbHeld && !waiting,
       lmbPressed: this.lmbPressed,
       lmbReleased: this.lmbReleased,
       lmbHoldDuration: this.lmbHoldTime,

@@ -1,5 +1,7 @@
 import * as THREE from 'three';
+import type { PhaseId } from '../arts/types';
 import type { PhysicsWorld, SandboxBody } from '../physics/PhysicsWorld';
+import { floeSite } from '../physics/IcePlacement';
 
 export const HIGH_ART_THRESHOLD = .92;
 
@@ -8,8 +10,25 @@ export function isFrostMachine(body?: SandboxBody | null): boolean {
 }
 
 /** Preview and release use the same view ray, near offset and tier range. */
-export function aimCast(physics: PhysicsWorld, camera: THREE.Camera, heavy: boolean) {
+export function aimCast(physics: PhysicsWorld, camera: THREE.Camera, heavy: boolean, phase: PhaseId) {
   const dir = camera.getWorldDirection(new THREE.Vector3());
   const origin = camera.position.clone().addScaledVector(dir, 1.5);
-  return { dir, hit: physics.raycast(origin, dir, heavy ? 56 : 48) };
+  const range = heavy ? 56 : 48;
+  let hit = physics.raycast(origin, dir, range);
+  let water = false;
+  // The lake is rendered above the Rapier bed. At grazing angles the two
+  // intersections can be metres apart, even on opposite sides of the bank.
+  if (phase === 'cryo' && dir.y < -1e-5) {
+    const distance = (physics.waterBounds.surfaceY-origin.y) / dir.y;
+    const targeted = isFrostMachine(hit?.body) || hit?.body?.state.traits.has('CombatUnit');
+    if (!targeted && distance >= 0 && distance <= (hit?.distance ?? range)) {
+      const point = origin.clone().addScaledVector(dir,distance);
+      if (physics.isInWater(point)) {
+        hit = { point, normal: new THREE.Vector3(0,1,0), distance };
+        water = true;
+      }
+    }
+  }
+  const floe = water && hit && !heavy ? floeSite(physics,hit.point) : undefined;
+  return { dir, hit, water, floe };
 }

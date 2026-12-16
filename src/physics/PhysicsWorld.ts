@@ -5,6 +5,8 @@ import { calculateImpactDamage, resolveStimulus } from '../arts/ChemistryEngine'
 import type { PhaseId, SandboxEntityState, StimulusPayload, WorldTrait } from '../arts/types';
 import { createArcPulse, releaseArcPulse, updateArcPulse } from '../visuals/ArcPulse';
 import type { ImpactEvent } from '../core/ImpactEvent';
+import { buildIceFloe } from '../visuals/IceFloe';
+import { FLOE_HALF, FLOE_DEPTH } from './IcePlacement';
 import { MeadowReactions } from './MeadowReactions';
 
 const RULES = chemistryRulesData;
@@ -27,6 +29,7 @@ export interface SandboxBody {
   windmillAngle?: number;
   // Respawn or special flags
   isIceConstruct?: boolean;
+  isIceFloe?: boolean;
   burnRemaining?: number;
   prevVel: THREE.Vector3;
   lastPadBounceTime: number;
@@ -425,6 +428,30 @@ export class PhysicsWorld {
     }
   }
 
+  private registerIce(sb: SandboxBody): void {
+    sb.isIceConstruct = true;
+    this.iceConstructs.push(sb);
+
+    // The water platforms and solid cubes share the same three slots.
+    while (this.iceConstructs.length > 3) {
+      const oldest = this.iceConstructs.shift();
+      if (oldest && !oldest.state.destroyed) {
+        this.destroyBody(oldest);
+      }
+    }
+  }
+
+  public spawnIceFloe(center: THREE.Vector3): SandboxBody {
+    const half = new THREE.Vector3(FLOE_HALF,FLOE_DEPTH/2,FLOE_HALF);
+    const floe = this.addDynamicBox(center,half,buildIceFloe(),'凝霜浮冰台',
+      ['MovableBody','Buoyant','Meltable','LowFriction'],3,2,RULES.sandbox.iceFriction);
+    floe.isIceFloe = true;
+    this.registerIce(floe);
+    this.spawnBurst(center.clone().setY(FLOE_DEPTH),0x9fecff,14);
+    this.callbacks.onReactionLog('水面已结冰，可以走上浮冰台', 'cryo', 'cryo_water_bridge');
+    return floe;
+  }
+
   public spawnIceCube(pos: THREE.Vector3): SandboxBody {
     const size = 1.65;
     const group = new THREE.Group();
@@ -462,16 +489,7 @@ export class PhysicsWorld {
       2,
       RULES.sandbox.iceFriction
     );
-    sb.isIceConstruct = true;
-    this.iceConstructs.push(sb);
-
-    // Enforce max 3 ice cubes
-    while (this.iceConstructs.length > 3) {
-      const oldest = this.iceConstructs.shift();
-      if (oldest && !oldest.state.destroyed) {
-        this.destroyBody(oldest);
-      }
-    }
+    this.registerIce(sb);
 
     this.spawnBurst(spawnPos, 0x38bdf8, 12);
     if (this.isInWater(spawnPos)) {
@@ -854,6 +872,12 @@ export class PhysicsWorld {
       this.pendingTetherTarget = null;
     }
 
+    if (sb.isIceConstruct) {
+      const slot = this.iceConstructs.indexOf(sb);
+      if (slot >= 0) this.iceConstructs.splice(slot,1);
+      const index = this.bodies.indexOf(sb);
+      if (index >= 0) this.bodies.splice(index,1);
+    }
     this.scene.remove(sb.mesh);
     if (sb.stasisArrow) this.scene.remove(sb.stasisArrow);
     if (sb.stasisCage) this.scene.remove(sb.stasisCage);

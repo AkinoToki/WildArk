@@ -429,7 +429,7 @@ export class PrtsHud {
     const affordable = state.sp[state.phase] >= state.castCost;
     this.castTag.hidden = !state.aiming || (!state.castLabel && affordable);
     if (!this.castTag.hidden) {
-      const tag = affordable ? `${state.castLabel} · ${state.castCost} SP` : `技力不足 · ${state.castCost} SP`;
+      const tag = !state.castCost ? state.castLabel : affordable ? `${state.castLabel} · ${state.castCost} SP` : `技力不足 · ${state.castCost} SP`;
       if (this.castTag.textContent !== tag) this.castTag.textContent = tag;
       this.castTag.classList.toggle('low', !affordable);
     }

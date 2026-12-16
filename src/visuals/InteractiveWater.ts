@@ -15,7 +15,11 @@ const SPLASH_LIFETIME = 0.85;
 const WAVE_GLSL = `
   uniform float uTime;
   uniform vec4 uRipples[${MAX_RIPPLES}];
-  float waveHeight(vec2 p, out vec2 vSlope, out float crest) {
+  uniform int uContactCount;
+  uniform mat4 uToBox[${MAX_CONTACTS}];
+  uniform vec4 uFrost[${MAX_CONTACTS}];
+  uniform float uSurfaceY;
+  float waveHeight(vec2 p, out vec2 vSlope, out float crest, out float iceEdge) {
     vec2 wind = vec2(dot(p, vec2(0.64, 0.48)) + uTime * 1.2,
                dot(p, vec2(1.36, -0.91)) + uTime * 1.7);
     float height = dot(sin(wind), vec2(0.013, 0.006));
@@ -44,7 +48,22 @@ const WAVE_GLSL = `
         }
       }
     }
-    return clamp(height, -0.06, 0.14);
+    // Measure the advancing frost line in metres on the calm water plane.
+    // Inverting the oriented box first keeps the edge attached to tilted ice.
+    iceEdge = 2.;
+    for (int i = 0; i < ${MAX_CONTACTS}; i++) {
+      if (i >= uContactCount) break;
+      vec4 ice = uFrost[i];
+      if (ice.w <= 0.) continue;
+      vec3 relative = (uToBox[i] * vec4(p.x,uSurfaceY,p.y,1.)).xyz;
+      vec3 q = (abs(relative)-1.) * ice.xyz;
+      float edge = length(max(q,0.)) + min(max(q.x,max(q.y,q.z)),0.);
+      iceEdge = min(iceEdge, edge - ice.w);
+    }
+    float liquid = smoothstep(-.06,.26,iceEdge);
+    vSlope *= liquid;
+    crest *= liquid;
+    return clamp(height, -0.06, 0.14) * liquid;
   }
 `;
 
@@ -147,7 +166,8 @@ export class InteractiveWater {
   private sprayUntil = 0;
   private readonly ripples = Array.from({ length: MAX_RIPPLES }, () => new THREE.Vector4(0, 0, 0, 0));
   private readonly toBox = Array.from({ length: MAX_CONTACTS }, () => new THREE.Matrix4());
-  private readonly contactState = new WeakMap<SandboxBody, { halfSize: THREE.Vector3; wet: boolean }>();
+  private readonly frost = Array.from({ length: MAX_CONTACTS }, () => new THREE.Vector4(0,0,0,0));
+  private contactState = new WeakMap<SandboxBody, { halfSize: THREE.Vector3; wetSince: number }>();
   private rippleCursor = 0;
   private elapsed = 0;
 
@@ -191,14 +211,15 @@ export class InteractiveWater {
         uRipples: { value: this.ripples },
         uContactCount: { value: 0 },
         uToBox: { value: this.toBox },
+        uFrost: { value: this.frost },
+        uSurfaceY: { value: bounds.surfaceY },
       },
       vertexShader: `
         ${WAVE_GLSL}
         ${cloudLight}
         uniform sampler2D uCloudField;
         uniform vec2 uIslandCenter;
-        uniform int uContactCount;
-        uniform mat4 uToBox[${MAX_CONTACTS}];
+        varying float vIceEdge;
         varying vec3 vWorldPos;
         varying vec2 vSlope;
         varying float vRippleCrest;
@@ -221,7 +242,7 @@ export class InteractiveWater {
         void main() {
           vec4 wp = modelMatrix * vec4(position, 1.0);
           float crest;
-          wp.y += waveHeight(wp.xz, vSlope, crest);
+          wp.y += waveHeight(wp.xz, vSlope, crest, vIceEdge);
           vWorldPos = wp.xyz;
           vOpening = cloudOpening(cloudWash(uCloudField,wp.xz,uTime));
           vRippleCrest = min(crest, 1.0);
@@ -262,12 +283,35 @@ export class InteractiveWater {
         uniform vec4 uBounds;
         uniform vec2 uIslandCenter;
 
+        varying float vIceEdge;
         varying vec3 vWorldPos;
         varying vec2 vSlope;
         varying float vRippleCrest;
         varying float vBoxEdge;
         varying float vReflection;
         varying float vOpening;
+
+        // A small number of angular cuts. Only evaluate inside the collar.
+        // Each plate ends on one straight cut, the two nearest meet at a crack.
+        vec3 crystals(vec2 p) {
+          vec2 origin = floor(p), local = fract(p);
+          float d = 4., nextD = 4., shade = 0., cut = 0.;
+          for (int j=-1; j<=1; ++j) for (int i=-1; i<=1; ++i) {
+            vec2 cell = vec2(i,j);
+            vec2 seed = fract((cell+origin)*vec2(.2187,.3569));
+            seed += dot(seed,seed.yx+19.7);
+            vec2 offset = fract(seed*seed.x + seed.yx);
+            vec2 delta = cell + .16 + .68*offset - local;
+            float r = dot(delta,delta);
+            if (r < d) {
+              nextD = d;
+              d = r;
+              shade = offset.x;
+              cut = dot(delta, offset-.5);
+            } else nextD = min(nextD,r);
+          }
+          return vec3(cut,nextD-d,shade);
+        }
 
         void main() {
           vec2 p = vWorldPos.xz;
@@ -374,6 +418,19 @@ export class InteractiveWater {
                              + breaker * (.12+.47*lace+.35*rim), 0., 1.);
           col = mix(col, vec3(0.86, 0.98, 1.0) * tint, foam);
           float alpha = mix(0.59, 0.98, clamp(depth + fresnel + foam + gold + reflection, 0.0, 1.0));
+          if (vIceEdge < .26) {
+            vec3 cell = crystals(p*1.46);
+            float aa = clamp(.45*footprint,.009,.105);
+            float front = vIceEdge + .45*cell.x + .14*(cell.z-.5);
+            float frozen = 1.-smoothstep(-aa,aa,front);
+            float crack = 1.-smoothstep(.004,.044+aa,cell.y);
+            float lip = smoothstep(-.074-aa,-.024,front);
+            vec3 ice = mix(vec3(.025,.27,.55),vec3(.18,.73,.91),cell.z);
+            ice = mix(ice,vec3(1.06,1.35,1.47),max(lip,crack*.82));
+            ice *= mix(vec3(.25,.42,.63),vec3(1.),light) * (.84+.16*sunPatch);
+            col = mix(col,ice,frozen*.96);
+            alpha = mix(alpha,.98,frozen);
+          }
           gl_FragColor = vec4(col, alpha);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -403,14 +460,15 @@ export class InteractiveWater {
     geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
     const material = new THREE.MeshLambertMaterial({ vertexColors: true });
     material.onBeforeCompile = shader => {
-      shader.uniforms.uTime = this.mat.uniforms.uTime;
-      shader.uniforms.uRipples = this.mat.uniforms.uRipples;
+      for (const name of ['uTime','uRipples','uContactCount','uToBox','uFrost','uSurfaceY']) {
+        shader.uniforms[name] = this.mat.uniforms[name];
+      }
       shader.vertexShader = WAVE_GLSL + shader.vertexShader.replace('#include <begin_vertex>', `
         #include <begin_vertex>
         vec2 slope;
-        float crest;
+        float crest, iceEdge;
         vec2 p = (instanceMatrix * vec4(position, 1.0)).xz;
-        transformed.y += waveHeight(p, slope, crest);
+        transformed.y += waveHeight(p, slope, crest, iceEdge);
       `);
     };
     const leaves = new THREE.InstancedMesh(geo, material, 192);
@@ -474,6 +532,8 @@ export class InteractiveWater {
     this.spray.visible = false;
     this.sprayUntil = 0;
     this.mat.uniforms.uContactCount.value = 0;
+    this.contactState = new WeakMap();
+    for (const edge of this.frost) edge.w = 0;
   }
 
   /** Read only the rendered pose after physics synchronization; never alter buoyancy. */
@@ -487,21 +547,27 @@ export class InteractiveWater {
       if (!state) {
         reflectInLake(body.mesh);
         const half = body.collider.halfExtents();
-        state = { halfSize: new THREE.Vector3(half.x, half.y, half.z), wet: false };
+        state = { halfSize: new THREE.Vector3(half.x, half.y, half.z), wetSince: -1 };
         this.contactState.set(body, state);
       }
       const { x, y, z } = position;
       const transform = this.toBox[count].compose(position, quaternion, state.halfSize);
       const m = transform.elements;
       // Project all three oriented half-axes onto world Y for the true bottom.
-      const bottom = y - Math.abs(m[1]) - Math.abs(m[5]) - Math.abs(m[9]);
-      const wet = x >= minX && x <= maxX && z >= minZ && z <= maxZ && bottom <= surfaceY;
+      const radiusY = Math.abs(m[1]) + Math.abs(m[5]) + Math.abs(m[9]);
+      const wet = x >= minX && x <= maxX && z >= minZ && z <= maxZ && Math.abs(y-surfaceY) <= radiusY;
       if (wet) {
-        if (!state.wet) this.addRipple(x, z, 0.72 + Math.abs(body.prevVel.y) * 0.13);
+        if (state.wetSince < 0) {
+          state.wetSince = this.elapsed;
+          this.addRipple(x, z, 0.72 + Math.abs(body.prevVel.y) * 0.13);
+        }
+        const half = state.halfSize;
+        const width = body.isIceConstruct
+          ? .08 + .33*THREE.MathUtils.smoothstep(this.elapsed-state.wetSince,0,.42) : 0;
+        this.frost[count].set(half.x, half.y, half.z, width);
         transform.invert();
         count++;
-      }
-      state.wet = wet;
+      } else state.wetSince = -1;
       if (count === MAX_CONTACTS) break;
     }
     this.mat.uniforms.uContactCount.value = count;

@@ -54,7 +54,7 @@ export class ContactShade {
     normal.copy(hit.normal).normalize();
     pose.position.copy(position);
     pose.position.y -= hit.timeOfImpact;
-    if (this.physics.isInWater(pose.position)) return;
+    if (pose.position.y <= this.physics.waterBounds.surfaceY && this.physics.isInWater(pose.position)) return;
     pose.position.addScaledVector(normal, .026);
     pose.quaternion.setFromUnitVectors(UP, normal);
     pose.scale.setScalar(radius * 2);

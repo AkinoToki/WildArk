@@ -5,7 +5,7 @@ import type { PlayerController } from '../player/PlayerController';
 import { LAKE } from './LakePlan';
 
 export const stations = [
-  { ...LAKE.ring,  number: 'I',   name: '浮环', hint: '让浮物在环内停稳', help: '用 2 在环内造冰，或用 3 挥杖推箱入环' },
+  { ...LAKE.ring,  number: 'I',   name: '浮环', hint: '2 右键瞄准环内，左键结冰', help: '按 2，右键瞄环内水面，点左键结冰。也可用 3 挥杖推箱入环' },
   { ...LAKE.wheel, number: 'II',  name: '水轮', hint: '让转动的叶轮停下来', help: '用 2 冻住水轮，或用 4 缠住叶轮' },
   { ...LAKE.tower, number: 'III', name: '泵塔', hint: '压住塔顶的圆形踏板', help: '攀爬或御杖登顶，也可用 2 蓄力在塔顶造冰' },
 ] as const;
