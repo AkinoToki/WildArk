@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { EnergyCircuit } from '../src/arts/EnergyCircuit';
-import { calculateImpactDamage, resolveStimulus } from '../src/arts/ChemistryEngine';
+import {
+  calculateImpactDamage,
+  canCombatUnitAct,
+  resolveStimulus,
+} from '../src/arts/ChemistryEngine';
 import type { SandboxEntityState, WorldTrait } from '../src/arts/types';
 
 function makeEntity(
@@ -195,5 +199,34 @@ describe('ChemistryEngine (Layer 3 & 4 World Trait Matrix)', () => {
     const dmg = calculateImpactDamage(5, 12.5, 25);
     expect(dmg).toBeGreaterThan(50);
     expect(dmg).toBeLessThanOrEqual(100);
+  });
+
+  it('prevents destroyed, zero-HP, frozen, bound, or stasis combat units from attacking', () => {
+    const turret = makeEntity('t1', '失控法术炮台', ['CombatUnit', 'Conductive'], { hp: 100 });
+    expect(canCombatUnitAct(turret)).toBe(true);
+
+    turret.isFrozen = true;
+    expect(canCombatUnitAct(turret)).toBe(false);
+    turret.isFrozen = false;
+
+    turret.isStasis = true;
+    expect(canCombatUnitAct(turret)).toBe(false);
+    turret.isStasis = false;
+
+    turret.isBound = true;
+    expect(canCombatUnitAct(turret)).toBe(false);
+    turret.isBound = false;
+
+    // Kill turret via damage
+    resolveStimulus(turret, {
+      phase: 'thermal',
+      tier: 't2',
+      thermalDelta: 0,
+      kineticImpulse: 10,
+      baseDamage: 120,
+    });
+    expect(turret.destroyed).toBe(true);
+    expect(canCombatUnitAct(turret)).toBe(false);
+    expect(canCombatUnitAct(null)).toBe(false);
   });
 });

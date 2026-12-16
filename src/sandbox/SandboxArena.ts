@@ -1,5 +1,7 @@
 import * as THREE from 'three';
+import { canCombatUnitAct } from '../arts/ChemistryEngine';
 import type { PhysicsWorld, SandboxBody } from '../physics/PhysicsWorld';
+import type { ProceduralMaterialSet } from '../visuals/ProceduralMaterials';
 
 export interface CompassLandmark {
   id: string;
@@ -14,23 +16,29 @@ export class SandboxArena {
     { id: 'golf', label: '源石高尔夫靶场', shortCode: 'Z-01', color: '#ff5b3a', position: new THREE.Vector3(0, 1, -20) },
     { id: 'lake', label: '寒湖浮冰渡口', shortCode: 'Z-02', color: '#38bdf8', position: new THREE.Vector3(-26, 1, -2) },
     { id: 'slope', label: '冰道保龄球斜坡', shortCode: 'Z-03', color: '#facc15', position: new THREE.Vector3(24, 2, -10) },
-    { id: 'tower', label: '绝壁藤索风车塔', shortCode: 'Z-04', color: '#34d399', position: new THREE.Vector3(28, 6, -30) },
+    { id: 'tower', label: '罗德岛观测哨塔', shortCode: 'Z-04', color: '#34d399', position: new THREE.Vector3(28, 6, -30) },
     { id: 'combat', label: '弹反实战演练区', shortCode: 'Z-05', color: '#f43f5e', position: new THREE.Vector3(-18, 1, 24) },
     { id: 'sky', label: '浮空残骸·谐振核', shortCode: 'SKY', color: '#a78bfa', position: new THREE.Vector3(0, 14, -6) },
   ];
 
   private scene: THREE.Scene;
   private physics: PhysicsWorld;
+  private mats: ProceduralMaterialSet;
   private decorGroup = new THREE.Group();
+
   private turretPos = new THREE.Vector3(-26, 2.2, 26);
+  private turretBody?: SandboxBody;
+  private turretEyeMat?: THREE.MeshStandardMaterial;
   private turretTimer = 0;
+
   private resonanceCorePos = new THREE.Vector3(0, 15.2, -6);
   private resonanceCoreMesh?: THREE.Mesh;
   private spNodes: { pos: THREE.Vector3; mesh: THREE.Mesh }[] = [];
 
-  constructor(scene: THREE.Scene, physics: PhysicsWorld) {
+  constructor(scene: THREE.Scene, physics: PhysicsWorld, mats: ProceduralMaterialSet) {
     this.scene = scene;
     this.physics = physics;
+    this.mats = mats;
     this.scene.add(this.decorGroup);
   }
 
@@ -40,110 +48,123 @@ export class SandboxArena {
       this.decorGroup.remove(this.decorGroup.children[0]);
     }
     this.spNodes = [];
+    this.turretBody = undefined;
+    this.turretEyeMat = undefined;
     this.turretTimer = 0;
 
-    this.buildBaseTerrainAndLake();
+    this.buildBaseMeadowAndWindingRoad();
     this.buildZone1GolfAndBlast();
     this.buildZone2FrostLakeIsland();
     this.buildZone3IceBowlingSlope();
-    this.buildZone4CliffWindmillTower();
+    this.buildZone4OutpostTowerAndWindmill();
     this.buildZone5CombatAndTurret();
-    this.buildSkyIslandAndSpNodes();
+    this.buildSkyAerieAndSpNodes();
   }
 
-  private addOutlineBox(
+  private addCraftedBox(
     w: number,
     h: number,
     d: number,
-    colorHex: number,
+    material: THREE.Material,
     edgeHex = 0x18181b,
-    roughness = 0.65
+    edgeOpacity = 0.32
   ): THREE.Group {
     const g = new THREE.Group();
-    const mesh = new THREE.Mesh(
-      new THREE.BoxGeometry(w, h, d),
-      new THREE.MeshStandardMaterial({ color: colorHex, roughness })
-    );
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     g.add(mesh);
 
     const edges = new THREE.LineSegments(
       new THREE.EdgesGeometry(new THREE.BoxGeometry(w + 0.02, h + 0.02, d + 0.02)),
-      new THREE.LineBasicMaterial({ color: edgeHex, transparent: true, opacity: 0.45 })
+      new THREE.LineBasicMaterial({ color: edgeHex, transparent: true, opacity: edgeOpacity })
     );
     g.add(edges);
     return g;
   }
 
-  private buildBaseTerrainAndLake(): void {
-    // Crisp bright architectural sandbox ground (100m x 100m)
-    const groundMat = new THREE.MeshStandardMaterial({ color: 0xe6eaef, roughness: 0.85 });
-    const groundMesh = new THREE.Mesh(new THREE.BoxGeometry(100, 1, 100), groundMat);
+  private buildBaseMeadowAndWindingRoad(): void {
+    // Lush sunlit Terra highland meadow ground (100m x 100m)
+    const groundMesh = new THREE.Mesh(new THREE.BoxGeometry(100, 1, 100), this.mats.meadowGround);
     groundMesh.receiveShadow = true;
     this.physics.addStaticBox(
       new THREE.Vector3(0, -0.5, 0),
       new THREE.Vector3(50, 0.5, 50),
       groundMesh,
-      'PRTS 实验场地表',
+      '泰拉高原草坡',
       []
     );
 
-    // Subtle graphic Rhodes Island floor grid lines
-    const grid = new THREE.GridHelper(96, 24, 0x94a3b8, 0xcbd5e1);
-    grid.position.y = 0.02;
-    this.decorGroup.add(grid);
-
-    // Perimeter low concrete tactical walls with hazard yellow accents
-    const wallSpecs: [number, number, number, number, number][] = [
-      [0, 1.5, -49, 50, 1],
-      [0, 1.5, 49, 50, 1],
-      [-49, 1.5, 0, 1, 50],
-      [49, 1.5, 0, 1, 50],
-    ];
-    for (const [x, y, z, hx, hz] of wallSpecs) {
-      const m = this.addOutlineBox(hx * 2, 3, hz * 2, 0x334155, 0x0f172a, 0.7);
-      this.physics.addStaticBox(new THREE.Vector3(x, y, z), new THREE.Vector3(hx, 1.5, hz), m, '外围隔离墙', ['ClimbableWall']);
+    // Winding pale Rhodes Island stone/concrete road from foreground spawn up to Zone 1
+    for (let z = 25; z >= -20; z -= 1.8) {
+      const x = Math.sin(z * 0.09) * 3.8;
+      const dx = Math.cos(z * 0.09) * 3.8 * 0.09;
+      const slab = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.06, 2.2), this.mats.stonePath);
+      slab.position.set(x, 0.02, z);
+      slab.rotation.y = Math.atan2(dx, 1);
+      slab.receiveShadow = true;
+      this.decorGroup.add(slab);
     }
 
-    // Spawn Rhodes Island helipad marking
+    // Perimeter low concrete embankment walls with hazard yellow accent caps
+    const wallSpecs: [number, number, number, number, number][] = [
+      [0, 1.4, -49, 50, 1],
+      [0, 1.4, 49, 50, 1],
+      [-49, 1.4, 0, 1, 50],
+      [49, 1.4, 0, 1, 50],
+    ];
+    for (const [x, y, z, hx, hz] of wallSpecs) {
+      const m = this.addCraftedBox(hx * 2, 2.8, hz * 2, this.mats.concreteDark, 0x0f172a, 0.4);
+      this.physics.addStaticBox(new THREE.Vector3(x, y, z), new THREE.Vector3(hx, 1.4, hz), m, '外围隔离堤', ['ClimbableWall']);
+    }
+
+    // Spawn Rhodes Island Helipad Deck (concrete slab + cyan ring + warm night corner beacons)
+    const padSlab = new THREE.Mesh(new THREE.CylinderGeometry(4.6, 5.0, 0.14, 24), this.mats.concretePanel);
+    padSlab.position.set(0, 0.05, 22);
+    padSlab.receiveShadow = true;
+    this.decorGroup.add(padSlab);
+
     const padRing = new THREE.Mesh(
       new THREE.RingGeometry(3.2, 3.8, 32),
       new THREE.MeshBasicMaterial({ color: 0x0ea5e9, side: THREE.DoubleSide })
     );
     padRing.rotation.x = -Math.PI / 2;
-    padRing.position.set(0, 0.04, 22);
+    padRing.position.set(0, 0.13, 22);
     this.decorGroup.add(padRing);
 
-    // Translucent bright cyan Frost Lake (West Zone)
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2 + Math.PI / 4;
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.45, 0.32), this.mats.nightWindowWarm);
+      lamp.position.set(Math.cos(a) * 4.4, 0.25, 22 + Math.sin(a) * 4.4);
+      this.decorGroup.add(lamp);
+    }
+
+    // Concrete retaining rim around the Western Frost Lake (InteractiveWater renders the animated water)
     const w = this.physics.waterBounds;
     const lw = w.maxX - w.minX;
     const ld = w.maxZ - w.minZ;
-    const waterMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(lw, 0.3, ld),
-      new THREE.MeshStandardMaterial({
-        color: 0x38bdf8,
-        emissive: 0x0369a1,
-        emissiveIntensity: 0.2,
-        transparent: true,
-        opacity: 0.68,
-        roughness: 0.12,
-      })
-    );
-    waterMesh.position.set((w.minX + w.maxX) / 2, w.surfaceY - 0.12, (w.minZ + w.maxZ) / 2);
-    this.decorGroup.add(waterMesh);
+    const cx = (w.minX + w.maxX) / 2;
+    const cz = (w.minZ + w.maxZ) / 2;
+    const rimSpecs: [number, number, number, number][] = [
+      [cx, w.minZ - 0.4, lw + 1.2, 0.8],
+      [cx, w.maxZ + 0.4, lw + 1.2, 0.8],
+      [w.minX - 0.4, cz, 0.8, ld],
+      [w.maxX + 0.4, cz, 0.8, ld],
+    ];
+    for (const [rx, rz, rw, rd] of rimSpecs) {
+      const curb = new THREE.Mesh(new THREE.BoxGeometry(rw, 0.36, rd), this.mats.concretePanel);
+      curb.position.set(rx, 0.14, rz);
+      curb.receiveShadow = true;
+      this.decorGroup.add(curb);
+    }
   }
 
   private buildZone1GolfAndBlast(): void {
-    // Zone 1 Floor Accent Strip (Thermal Orange)
     this.addZonePlate(0, -18, 22, 18, 0xffedd5, 0xff5b3a);
 
-    // Rolling Boulders for Stasis Golf!
+    // Rolling textured Boulders for Stasis Golf
     for (const bx of [-5, 0, 5]) {
-      const mesh = new THREE.Mesh(
-        new THREE.DodecahedronGeometry(1.05, 0),
-        new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.78 })
-      );
+      const mesh = new THREE.Mesh(new THREE.DodecahedronGeometry(1.05, 0), this.mats.boulderRock);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       this.physics.addDynamicSphere(
@@ -158,19 +179,18 @@ export class SandboxArena {
     }
 
     // Volatile Originium Crystals (Chain Blast!)
-    const crystalCoords = [
+    for (const [cx, cz] of [
       [-3.5, -18],
       [-1.0, -19.2],
       [1.8, -18.5],
       [4.2, -17.5],
       [0, -24.5],
-    ];
-    for (const [cx, cz] of crystalCoords) {
+    ]) {
       this.spawnVolatileCrystal(new THREE.Vector3(cx, 0.9, cz));
     }
 
-    // Brittle Crystal Wall blocking a target cluster (break with Golf Boulder OR Chain Blast!)
-    const wallMesh = this.addOutlineBox(7.0, 3.8, 1.2, 0xf97316, 0x431407, 0.4);
+    // Fractured Brittle Crystal Wall
+    const wallMesh = this.addCraftedBox(7.0, 3.8, 1.2, this.mats.brittleRock, 0x431407, 0.55);
     this.physics.addStaticBox(
       new THREE.Vector3(0, 1.9, -27),
       new THREE.Vector3(3.5, 1.9, 0.6),
@@ -179,7 +199,7 @@ export class SandboxArena {
       ['BrittleRock']
     );
 
-    // Dry Grass Clusters (Ignite for Updraft Glider Takeoff!)
+    // Dry Grass Clusters (Ignite for Updraft Glider Takeoff)
     for (const [gx, gz] of [
       [-7.5, -12],
       [7.5, -12],
@@ -188,32 +208,42 @@ export class SandboxArena {
       this.spawnDryGrass(new THREE.Vector3(gx, 0.45, gz));
     }
 
-    // Targets behind brittle wall
     this.spawnDummy(new THREE.Vector3(-2, 1.1, -31), '活性源石虫靶机', false);
     this.spawnDummy(new THREE.Vector3(2, 1.1, -31), '活性源石虫靶机', false);
   }
 
   private buildZone2FrostLakeIsland(): void {
-    // Central island in the lake
-    const islandMesh = this.addOutlineBox(7, 1.6, 7, 0xf1f5f9, 0x0f172a);
+    // Central island with warm timber dock + concrete base + glowing night lantern
+    const islandGroup = this.addCraftedBox(7, 1.6, 7, this.mats.concretePanel, 0x0f172a, 0.4);
+    const woodDeck = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.16, 6.4), this.mats.warmWood);
+    woodDeck.position.y = 0.86;
+    woodDeck.receiveShadow = true;
+    islandGroup.add(woodDeck);
+
+    const lanternPole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 2.4, 6), this.mats.rivetedIron);
+    lanternPole.position.set(-2.6, 2.0, -2.6);
+    islandGroup.add(lanternPole);
+    const lanternHead = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.48, 0.42), this.mats.nightWindowWarm);
+    lanternHead.position.set(-2.6, 3.1, -2.6);
+    islandGroup.add(lanternHead);
+
     this.physics.addStaticBox(
       new THREE.Vector3(-26, 0.8, -2),
       new THREE.Vector3(3.5, 0.8, 3.5),
-      islandMesh,
+      islandGroup,
       '寒湖中心岛',
       []
     );
 
-    // Heavy Shield Dummy on island (push into lake or freeze + shatter!)
-    this.spawnDummy(new THREE.Vector3(-26, 2.7, -2), '重装盾卫靶机', true);
+    this.spawnDummy(new THREE.Vector3(-26, 2.8, -2), '重装盾卫靶机', true);
 
-    // Buoyant wooden crates floating in the lake
+    // Buoyant warm-wood plank crates floating in the interactive lake
     for (const [cx, cz] of [
       [-18, -4],
       [-18, 2],
       [-32, 4],
     ]) {
-      const box = this.addOutlineBox(1.5, 1.5, 1.5, 0xd97706, 0x451a03);
+      const box = this.addCraftedBox(1.5, 1.5, 1.5, this.mats.warmWood, 0x451a03, 0.5);
       this.physics.addDynamicBox(
         new THREE.Vector3(cx, 1.0, cz),
         new THREE.Vector3(0.75, 0.75, 0.75),
@@ -229,10 +259,14 @@ export class SandboxArena {
   private buildZone3IceBowlingSlope(): void {
     this.addZonePlate(24, -4, 16, 26, 0xfef9c3, 0xfacc15);
 
-    // Angled Concrete Bowling Ramp (Coat with Cryo T1 ice slide and push crates!)
-    const rampAngle = -0.24; // tilts downward toward +Z
+    // Architectural concrete ramp with industrial hazard trim
+    const rampAngle = -0.24;
     const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), rampAngle);
-    const rampMesh = this.addOutlineBox(10, 0.8, 18, 0xcbd5e1, 0x1e293b);
+    const rampMesh = this.addCraftedBox(10, 0.8, 18, this.mats.concretePanel, 0x1e293b, 0.45);
+    const hazardLip = new THREE.Mesh(new THREE.BoxGeometry(10.05, 0.25, 0.9), this.mats.hazardYellow);
+    hazardLip.position.set(0, 0.32, 8.5);
+    rampMesh.add(hazardLip);
+
     this.physics.addStaticBox(
       new THREE.Vector3(24, 2.2, -12),
       new THREE.Vector3(5, 0.4, 9),
@@ -242,8 +276,7 @@ export class SandboxArena {
       q
     );
 
-    // Top platform
-    const topMesh = this.addOutlineBox(10, 4.4, 6, 0xe2e8f0, 0x1e293b);
+    const topMesh = this.addCraftedBox(10, 4.4, 6, this.mats.rivetedIron, 0x0f172a, 0.45);
     this.physics.addStaticBox(
       new THREE.Vector3(24, 2.2, -23.5),
       new THREE.Vector3(5, 2.2, 3),
@@ -252,9 +285,9 @@ export class SandboxArena {
       ['ClimbableWall']
     );
 
-    // Heavy Bowling Cubes + Volatile Crystal perched near top of slope
+    // Heavy riveted iron crates perched at top
     for (const ox of [21.5, 24, 26.5]) {
-      const cube = this.addOutlineBox(1.6, 1.6, 1.6, 0x475569, 0x0f172a);
+      const cube = this.addCraftedBox(1.6, 1.6, 1.6, this.mats.rivetedIron, 0x0f172a, 0.55);
       this.physics.addDynamicBox(
         new THREE.Vector3(ox, 5.4, -21.5),
         new THREE.Vector3(0.8, 0.8, 0.8),
@@ -267,28 +300,86 @@ export class SandboxArena {
     }
     this.spawnVolatileCrystal(new THREE.Vector3(24, 5.2, -19.2));
 
-    // Bowling pin targets at bottom of slope!
     this.spawnDummy(new THREE.Vector3(22, 1.1, 3), '活性源石虫靶机', false);
     this.spawnDummy(new THREE.Vector3(24, 1.1, 5), '重装盾卫靶机', true);
     this.spawnDummy(new THREE.Vector3(26, 1.1, 3), '活性源石虫靶机', false);
     this.spawnVolatileCrystal(new THREE.Vector3(24, 0.9, 1.2));
   }
 
-  private buildZone4CliffWindmillTower(): void {
+  /**
+   * Hero Architectural Landmark: Asymmetric Rhodes Island Outpost Tower
+   * featuring riveted iron plates, oxidized copper pipes, cantilevered timber deck,
+   * glowing night porthole windows, smoking rooftop chimney, and geared windmill.
+   */
+  private buildZone4OutpostTowerAndWindmill(): void {
     this.addZonePlate(28, -32, 20, 16, 0xdcfce7, 0x34d399);
 
-    // Tall 10m Climbable Observation Tower (Test Bio Vine Ladder OR Dual Wall Repulsion Jump!)
-    const towerMesh = this.addOutlineBox(7, 10, 7, 0xf8fafc, 0x18181b);
+    const towerGroup = this.addCraftedBox(7, 10, 7, this.mats.concretePanel, 0x18181b, 0.42);
+
+    // Lower riveted iron armor plating
+    const ironSkirt = new THREE.Mesh(new THREE.BoxGeometry(7.3, 3.4, 7.3), this.mats.rivetedIron);
+    ironSkirt.position.y = -3.3;
+    ironSkirt.castShadow = true;
+    towerGroup.add(ironSkirt);
+
+    // Cantilevered warm-timber observation cabin on upper right side (Howl-inspired asymmetry!)
+    const cabin = this.addCraftedBox(3.4, 2.8, 3.8, this.mats.warmWood, 0x3d210e, 0.45);
+    cabin.position.set(-4.3, 2.4, 0.6);
+    towerGroup.add(cabin);
+
+    // Oxidized copper steam/originium conduits running up the facade
+    for (const px of [-2.4, -1.7, 2.6]) {
+      const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 9.2, 8), this.mats.oxidizedCopper);
+      pipe.position.set(px, 0.2, 3.62);
+      pipe.castShadow = true;
+      towerGroup.add(pipe);
+    }
+
+    // Glowing Night Porthole & Cabin Windows (automatically warm-lit at Dusk/Night!)
+    const winPositions: [number, number, number][] = [
+      [0, 1.4, 3.55],
+      [1.6, 1.4, 3.55],
+      [0, 3.4, 3.55],
+      [-4.3, 2.5, 2.55],
+      [-6.05, 2.5, 0.6],
+    ];
+    for (const [wx, wy, wz] of winPositions) {
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(1.05, 1.05, 0.16), this.mats.rivetedIron);
+      frame.position.set(wx, wy, wz);
+      towerGroup.add(frame);
+      const glass = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.76, 0.2), this.mats.nightWindowWarm);
+      glass.position.set(wx, wy, wz);
+      towerGroup.add(glass);
+    }
+
+    // Rooftop riveted vent chimney (aligned with FoliageField smoke emitter at (33.2, 12.6, -32.2))
+    const chimney = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.58, 2.6, 10), this.mats.rivetedIron);
+    chimney.position.set(2.2, 6.2, 1.8);
+    chimney.castShadow = true;
+    towerGroup.add(chimney);
+    const chimneyRim = new THREE.Mesh(new THREE.TorusGeometry(0.48, 0.09, 6, 12), this.mats.oxidizedCopper);
+    chimneyRim.rotation.x = Math.PI / 2;
+    chimneyRim.position.set(2.2, 7.5, 1.8);
+    towerGroup.add(chimneyRim);
+
+    // Rooftop Rhodes Beacon Antenna
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.14, 3.8, 6), this.mats.rivetedIron);
+    mast.position.set(-1.5, 6.8, -1.2);
+    towerGroup.add(mast);
+    const beaconTip = new THREE.Mesh(new THREE.OctahedronGeometry(0.35, 0), this.mats.rhodesBeaconCyan);
+    beaconTip.position.set(-1.5, 8.8, -1.2);
+    towerGroup.add(beaconTip);
+
     this.physics.addStaticBox(
       new THREE.Vector3(31, 5, -34),
       new THREE.Vector3(3.5, 5, 3.5),
-      towerMesh,
-      '罗德岛观测绝壁塔',
+      towerGroup,
+      '罗德岛观测哨塔',
       ['ClimbableWall']
     );
 
-    // Companion facing wall 5.5m away for Canyon Wall-Jump Repulsion experiments!
-    const wall2 = this.addOutlineBox(2, 9, 7, 0x334155, 0x0f172a);
+    // Companion riveted canyon wall for wall-jump repulsion experiments
+    const wall2 = this.addCraftedBox(2, 9, 7, this.mats.rivetedIron, 0x0f172a, 0.45);
     this.physics.addStaticBox(
       new THREE.Vector3(22.5, 4.5, -34),
       new THREE.Vector3(1, 4.5, 3.5),
@@ -297,18 +388,16 @@ export class SandboxArena {
       ['ClimbableWall']
     );
 
-    // Spinning Mechanical Windmill (Bio T2 jams it, Thermal frees it!)
+    // Detailed Mechanical Windmill (copper hub + timber/hazard blades)
     const millGroup = new THREE.Group();
-    const hub = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.6, 0.6, 0.8, 12),
-      new THREE.MeshStandardMaterial({ color: 0x1e293b })
-    );
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.72, 0.9, 12), this.mats.oxidizedCopper);
     hub.rotation.x = Math.PI / 2;
     millGroup.add(hub);
     for (let i = 0; i < 4; i++) {
-      const blade = this.addOutlineBox(0.7, 3.6, 0.2, 0xfacc15, 0x18181b);
-      blade.rotation.z = (i * Math.PI) / 2;
-      blade.position.set(Math.cos((i * Math.PI) / 2 + Math.PI / 2) * 1.9, Math.sin((i * Math.PI) / 2 + Math.PI / 2) * 1.9, 0);
+      const a = (i * Math.PI) / 2;
+      const blade = this.addCraftedBox(0.72, 3.7, 0.18, this.mats.warmWood, 0x18181b, 0.4);
+      blade.rotation.z = a;
+      blade.position.set(Math.cos(a + Math.PI / 2) * 1.95, Math.sin(a + Math.PI / 2) * 1.95, 0);
       millGroup.add(blade);
     }
     const millSb = this.physics.addStaticBox(
@@ -321,7 +410,7 @@ export class SandboxArena {
     millSb.isWindmill = true;
     millSb.windmillAngle = 0;
 
-    // Scorched Turf Patch (Use Bio T1 to regrow!)
+    // Scorched Turf Patch (Regrow with Bio T1)
     const scorchMesh = new THREE.Mesh(
       new THREE.CylinderGeometry(2.6, 2.8, 0.22, 16),
       new THREE.MeshStandardMaterial({ color: 0x3f3f46, roughness: 0.95 })
@@ -334,11 +423,9 @@ export class SandboxArena {
       ['Scorched']
     );
 
-    // Pair of movable rocks + explosive crystal ready for Bio-Tether (4 + RMB hold LMB)
-    const rockA = new THREE.Mesh(
-      new THREE.DodecahedronGeometry(0.95, 0),
-      new THREE.MeshStandardMaterial({ color: 0x475569 })
-    );
+    // Pair of movable rocks + volatile crystal for Bio-Tether experiments
+    const rockA = new THREE.Mesh(new THREE.DodecahedronGeometry(0.95, 0), this.mats.boulderRock);
+    rockA.castShadow = true;
     this.physics.addDynamicSphere(new THREE.Vector3(17, 1.1, -27), 0.95, rockA, '藤索测试石 A', ['MovableBody'], 4.2, 2);
     this.spawnVolatileCrystal(new THREE.Vector3(19.5, 0.9, -27));
   }
@@ -346,34 +433,66 @@ export class SandboxArena {
   private buildZone5CombatAndTurret(): void {
     this.addZonePlate(-18, 24, 20, 16, 0xffe4e6, 0xf43f5e);
 
-    // Autonomous Practice Turret (Fires slow energy orbs for Repulsion Reflection & Tactical Reflex Dodge!)
-    const base = this.addOutlineBox(2.2, 2.2, 2.2, 0x1e293b, 0xf43f5e);
-    this.physics.addStaticBox(
+    // Detailed Riveted Autonomous Turret — save SandboxBody ref so dead/frozen turret NEVER fires!
+    const turretGroup = this.addCraftedBox(2.2, 2.2, 2.2, this.mats.rivetedIron, 0xf43f5e, 0.65);
+    const hazardRing = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.35, 2.35), this.mats.hazardYellow);
+    hazardRing.position.y = -0.7;
+    turretGroup.add(hazardRing);
+
+    this.turretEyeMat = new THREE.MeshStandardMaterial({
+      color: 0xff2a55,
+      emissive: 0xff1e42,
+      emissiveIntensity: 1.2,
+    });
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.48, 12, 10), this.turretEyeMat);
+    eye.position.set(0.6, 0.55, -0.6);
+    turretGroup.add(eye);
+
+    this.turretBody = this.physics.addStaticBox(
       new THREE.Vector3(this.turretPos.x, 1.1, this.turretPos.z),
       new THREE.Vector3(1.1, 1.1, 1.1),
-      base,
+      turretGroup,
       '失控法术炮台',
       ['CombatUnit', 'Conductive']
     );
 
-    // Practice Combat Dummies
     this.spawnDummy(new THREE.Vector3(-14, 1.1, 21), '活性源石虫靶机', false);
     this.spawnDummy(new THREE.Vector3(-12, 1.1, 26), '重装盾卫靶机', true);
     this.spawnDryGrass(new THREE.Vector3(-16, 0.45, 29));
   }
 
-  private buildSkyIslandAndSpNodes(): void {
-    // Floating Sky Aerie Island at y=14m (Test R-Key Arts Skimmer Flight or Thermal Updraft + Glide!)
+  private buildSkyAerieAndSpNodes(): void {
+    // High-detail Asymmetric Floating Rhodes/Rhine Research Hull (Sky Aerie at y=14m)
     const skyGroup = new THREE.Group();
-    const topDeck = this.addOutlineBox(11, 1.2, 11, 0xf8fafc, 0x38bdf8);
+    const topDeck = this.addCraftedBox(11, 1.2, 11, this.mats.concretePanel, 0x38bdf8, 0.45);
     skyGroup.add(topDeck);
-    const underRock = new THREE.Mesh(
-      new THREE.ConeGeometry(6.2, 4.5, 6),
-      new THREE.MeshStandardMaterial({ color: 0x4c1d95, roughness: 0.7 })
-    );
-    underRock.rotation.x = Math.PI;
-    underRock.position.y = -2.8;
-    skyGroup.add(underRock);
+
+    const timberWalk = new THREE.Mesh(new THREE.BoxGeometry(8.5, 0.18, 4.2), this.mats.warmWood);
+    timberWalk.position.set(0, 0.68, 2.5);
+    skyGroup.add(timberWalk);
+
+    // Layered riveted under-hull + copper rings + glowing thrusters
+    const underHull = new THREE.Mesh(new THREE.ConeGeometry(6.0, 4.6, 6), this.mats.rivetedIron);
+    underHull.rotation.x = Math.PI;
+    underHull.position.y = -2.85;
+    underHull.castShadow = true;
+    skyGroup.add(underHull);
+
+    const copperRing = new THREE.Mesh(new THREE.TorusGeometry(4.4, 0.24, 8, 20), this.mats.oxidizedCopper);
+    copperRing.rotation.x = Math.PI / 2;
+    copperRing.position.y = -1.2;
+    skyGroup.add(copperRing);
+
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2 + Math.PI / 4;
+      const thruster = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.35, 1.2, 8), this.mats.rhodesBeaconCyan);
+      thruster.position.set(Math.cos(a) * 4.2, -1.5, Math.sin(a) * 4.2);
+      skyGroup.add(thruster);
+      const win = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.45, 0.2), this.mats.nightWindowWarm);
+      win.position.set(Math.cos(a) * 5.2, 0.0, Math.sin(a) * 5.2);
+      win.rotation.y = -a + Math.PI / 2;
+      skyGroup.add(win);
+    }
 
     this.physics.addStaticBox(
       new THREE.Vector3(0, 13.4, -6),
@@ -383,35 +502,28 @@ export class SandboxArena {
       []
     );
 
-    // Collectible PRTS Resonance Core on top of Sky Island (Halves T2 SP cost 12 -> 6!)
     const core = new THREE.Mesh(
       new THREE.OctahedronGeometry(0.95, 0),
       new THREE.MeshStandardMaterial({
         color: 0xa78bfa,
         emissive: 0x7c3aed,
-        emissiveIntensity: 0.9,
+        emissiveIntensity: 1.1,
+        metalness: 0.35,
+        roughness: 0.15,
       })
     );
     core.position.copy(this.resonanceCorePos);
     this.decorGroup.add(core);
     this.resonanceCoreMesh = core;
 
-    // 4 Glowing Originium SP Refill Nodes around the arena
-    const refillSpots: [number, number, number][] = [
+    // 4 Glowing Originium SP Refill Nodes
+    for (const [rx, ry, rz] of [
       [-6, 0.9, 18],
       [6, 0.9, 18],
       [14, 0.9, -15],
       [-14, 0.9, 12],
-    ];
-    for (const [rx, ry, rz] of refillSpots) {
-      const m = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.6, 0),
-        new THREE.MeshStandardMaterial({
-          color: 0x38bdf8,
-          emissive: 0x0ea5e9,
-          emissiveIntensity: 0.8,
-        })
-      );
+    ]) {
+      const m = new THREE.Mesh(new THREE.OctahedronGeometry(0.6, 0), this.mats.rhodesBeaconCyan);
       m.position.set(rx, ry, rz);
       this.decorGroup.add(m);
       this.spNodes.push({ pos: new THREE.Vector3(rx, ry, rz), mesh: m });
@@ -421,7 +533,7 @@ export class SandboxArena {
   private addZonePlate(x: number, z: number, w: number, d: number, fillHex: number, borderHex: number): void {
     const plate = new THREE.Mesh(
       new THREE.PlaneGeometry(w, d),
-      new THREE.MeshBasicMaterial({ color: fillHex, transparent: true, opacity: 0.55 })
+      new THREE.MeshBasicMaterial({ color: fillHex, transparent: true, opacity: 0.32 })
     );
     plate.rotation.x = -Math.PI / 2;
     plate.position.set(x, 0.03, z);
@@ -442,8 +554,9 @@ export class SandboxArena {
       new THREE.MeshStandardMaterial({
         color: 0xff5b3a,
         emissive: 0xdc2626,
-        emissiveIntensity: 0.65,
-        roughness: 0.25,
+        emissiveIntensity: 0.72,
+        roughness: 0.22,
+        metalness: 0.25,
       })
     );
     mesh.castShadow = true;
@@ -461,9 +574,9 @@ export class SandboxArena {
   private spawnDryGrass(pos: THREE.Vector3): SandboxBody {
     const g = new THREE.Group();
     const mat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.9 });
-    for (let i = 0; i < 5; i++) {
-      const blade = new THREE.Mesh(new THREE.ConeGeometry(0.45, 1.15, 5), mat);
-      blade.position.set((Math.random() - 0.5) * 1.3, 0.2, (Math.random() - 0.5) * 1.3);
+    for (let i = 0; i < 6; i++) {
+      const blade = new THREE.Mesh(new THREE.ConeGeometry(0.45, 1.2, 5), mat);
+      blade.position.set((Math.random() - 0.5) * 1.35, 0.2, (Math.random() - 0.5) * 1.35);
       blade.rotation.z = (Math.random() - 0.5) * 0.35;
       g.add(blade);
     }
@@ -478,15 +591,17 @@ export class SandboxArena {
 
   private spawnDummy(pos: THREE.Vector3, label: string, armored: boolean): SandboxBody {
     const g = new THREE.Group();
-    const bodyColor = armored ? 0x334155 : 0xf43f5e;
     const h = armored ? 2.1 : 1.35;
     const w = armored ? 1.25 : 0.95;
 
-    const torso = this.addOutlineBox(w, h, w, bodyColor, 0x0f172a);
+    const mat = armored
+      ? this.mats.rivetedIron
+      : new THREE.MeshStandardMaterial({ color: 0xf43f5e, roughness: 0.48, metalness: 0.15 });
+    const torso = this.addCraftedBox(w, h, w, mat, 0x0f172a, 0.5);
     g.add(torso);
 
     if (armored) {
-      const shield = this.addOutlineBox(1.4, 1.6, 0.24, 0xfacc15, 0x18181b);
+      const shield = this.addCraftedBox(1.4, 1.6, 0.24, this.mats.hazardYellow, 0x18181b, 0.55);
       shield.position.set(0, 0, 0.72);
       g.add(shield);
     }
@@ -511,7 +626,6 @@ export class SandboxArena {
     onCollectResonanceCore: () => void,
     onTouchSpNode: () => void
   ): void {
-    // Animate SP refill crystals
     for (const node of this.spNodes) {
       node.mesh.rotation.y += 1.8 * dt;
       if (node.pos.distanceTo(playerPos) < 2.2) {
@@ -519,7 +633,6 @@ export class SandboxArena {
       }
     }
 
-    // Animate & collect Sky Island PRTS Resonance Core
     if (this.resonanceCoreMesh && this.resonanceCoreMesh.visible) {
       this.resonanceCoreMesh.rotation.y += 1.4 * dt;
       this.resonanceCoreMesh.rotation.x += 0.8 * dt;
@@ -529,7 +642,17 @@ export class SandboxArena {
       }
     }
 
-    // Practice Turret fires slow energy orbs when player is in Combat Arena (Zone 5)
+    // FIX: Strictly gate turret firing on canCombatUnitAct(turretBody.state) so
+    // destroyed, zero-HP, frozen, stasis, bound, or jammed turrets NEVER keep attacking!
+    const turretActive = canCombatUnitAct(this.turretBody?.state);
+    if (this.turretEyeMat) {
+      this.turretEyeMat.emissiveIntensity = turretActive ? 1.2 : 0.08;
+    }
+    if (!turretActive) {
+      this.turretTimer = 0;
+      return;
+    }
+
     const distToTurret = this.turretPos.distanceTo(playerPos);
     if (distToTurret < 26 && distToTurret > 4) {
       this.turretTimer += dt;

@@ -19,6 +19,8 @@ export interface InputSnapshot {
   resetPressed: boolean;
   toggleHintsPressed: boolean;
   cyclePhasePressed: boolean;
+  cycleTimePressed: boolean;
+  toggleMutePressed: boolean;
   selectSlot: number | null; // 1..4
 }
 
@@ -171,6 +173,8 @@ export class InputManager {
       resetPressed: this.keysPressed.has('Backspace'),
       toggleHintsPressed: this.keysPressed.has('KeyH'),
       cyclePhasePressed: this.keysPressed.has('KeyE'),
+      cycleTimePressed: this.keysPressed.has('KeyT'),
+      toggleMutePressed: this.keysPressed.has('KeyM'),
       selectSlot,
     };
 

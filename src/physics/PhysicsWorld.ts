@@ -78,6 +78,7 @@ export interface SandboxEventCallbacks {
   onFloatingNumber: (worldPos: THREE.Vector3, text: string, color: string) => void;
   onSound: (kind: 'explosion' | 'shatter' | 'bounce' | 'cast' | 'reflex') => void;
   onSpRefill: (phase: PhaseId, amount: number) => void;
+  onWaterRipple?: (x: number, z: number, strength: number) => void;
 }
 
 export class PhysicsWorld {
@@ -418,6 +419,9 @@ export class PhysicsWorld {
     }
 
     this.spawnBurst(spawnPos, 0x38bdf8, 12);
+    if (this.isInWater(spawnPos)) {
+      this.callbacks.onWaterRipple?.(spawnPos.x, spawnPos.z, 1.4);
+    }
     this.callbacks.onReactionLog('凝霜构筑：生成可推可浮的实心冰立方（最多3块）', 'cryo', 'cryo_construct');
     return sb;
   }
@@ -786,6 +790,10 @@ export class PhysicsWorld {
       this.callbacks.onReactionLog(`击败 ${sb.state.label}！回收纯化源石微粒（全相 SP +20）`);
     }
 
+    if (this.pendingTetherTarget === sb) {
+      this.pendingTetherTarget = null;
+    }
+
     this.scene.remove(sb.mesh);
     if (sb.stasisArrow) this.scene.remove(sb.stasisArrow);
     if (sb.stasisCage) this.scene.remove(sb.stasisCage);
@@ -917,6 +925,10 @@ export class PhysicsWorld {
       if (sb.isDynamic && !sb.state.isStasis) {
         // Water buoyancy or drowning
         if (this.isInWater(pos)) {
+          const curSpeed = sb.prevVel.length();
+          if (curSpeed > 1.2 && Math.random() < 0.16) {
+            this.callbacks.onWaterRipple?.(pos.x, pos.z, Math.min(1.5, curSpeed * 0.18));
+          }
           if (sb.state.traits.has('Buoyant')) {
             const submerge = Math.min(1.5, this.waterBounds.surfaceY + 0.65 - pos.y);
             if (submerge > 0) {

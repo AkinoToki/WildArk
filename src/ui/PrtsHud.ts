@@ -3,6 +3,7 @@ import { PHASE_CONFIGS, PHASE_ORDER } from '../arts/EnergyCircuit';
 import type { PhaseId } from '../arts/types';
 import type { PlayerHudState } from '../player/PlayerController';
 import type { CompassLandmark } from '../sandbox/SandboxArena';
+import type { TimeOfDayMode } from '../visuals/AtmosphereController';
 
 interface FloatingLabel {
   el: HTMLDivElement;
@@ -26,6 +27,9 @@ export class PrtsHud {
   private wheelItems = new Map<PhaseId, HTMLDivElement>();
   private reflexEl!: HTMLDivElement;
   private relockEl!: HTMLDivElement;
+  private timeBtns = new Map<TimeOfDayMode, HTMLButtonElement>();
+  private giBtn!: HTMLButtonElement;
+  private muteBtn!: HTMLButtonElement;
 
   public discoveredCombos = new Set<string>();
   private floatingLabels: FloatingLabel[] = [];
@@ -33,6 +37,9 @@ export class PrtsHud {
 
   public onStartClick?: () => void;
   public onSelectPhaseFromWheel?: (phase: PhaseId) => void;
+  public onTimeModeChange?: (mode: TimeOfDayMode) => void;
+  public onToggleGiIbl?: () => boolean;
+  public onToggleMute?: () => boolean;
 
   constructor(container: HTMLElement) {
     this.root = container;
@@ -47,11 +54,11 @@ export class PrtsHud {
           <div class="wa-badge-row">
             <span class="wa-tag">RHODES ISLAND // PRTS</span>
             <span class="wa-tag cyan">FREE FAN PROTOTYPE</span>
-            <span class="wa-tag yellow">PHASE 0 SANDBOX</span>
+            <span class="wa-tag yellow">GI + WATER + SANDBOX</span>
           </div>
           <div class="wa-logo">WILDARK</div>
           <p class="wa-subtitle">
-            明日方舟同人 3D 物理沙盒预演 Demo —— 手持四相源石施术杖，在 5 大实验场中自由尝试热气流起飞、零摩擦冰道、定影高尔夫与两点弹性藤索。
+            明日方舟同人 3D 物理沙盒预演 Demo —— 融合 PMREM 全局光照、GLSL 可交互涟漪湖泊、阵风高原草坡与三时段（晴昼/黄昏/星夜）平滑演算，自由实验四相源石技艺。
           </p>
           <div class="wa-phase-strip">
             ${PHASE_ORDER.map((id) => {
@@ -77,6 +84,14 @@ export class PrtsHud {
         <div class="wa-card wa-compass">
           <div class="wa-compass-caret"></div>
           <div class="wa-compass-strip" id="wa-compass-strip"></div>
+        </div>
+
+        <div class="wa-env-bar">
+          <button class="wa-env-btn active" data-time="day">晴昼</button>
+          <button class="wa-env-btn" data-time="dusk">黄昏</button>
+          <button class="wa-env-btn" data-time="night">星夜</button>
+          <button class="wa-env-btn" id="wa-gi-btn" title="切换 PMREM 高画质环境反射（独立显卡推荐）">GI+</button>
+          <button class="wa-env-btn" id="wa-mute-btn" title="音效开关 [M]">🔊</button>
         </div>
 
         <div class="wa-card wa-status">
@@ -115,6 +130,7 @@ export class PrtsHud {
           <div class="wa-hint-row"><span>切换四相 / 轮盘</span><span class="wa-kbd">1-4 / E / Tab</span></div>
           <div class="wa-hint-row"><span>锁定 / 完美闪避</span><span class="wa-kbd">Q / Space</span></div>
           <div class="wa-hint-row"><span>反重力御杖飞行</span><span class="wa-kbd">R</span></div>
+          <div class="wa-hint-row"><span>昼夜切换 / 音效</span><span class="wa-kbd">T / M</span></div>
           <div class="wa-hint-row"><span>藤梯松手 / 重置场</span><span class="wa-kbd">C / Backspace</span></div>
         </div>
 
@@ -142,6 +158,30 @@ export class PrtsHud {
     this.wheelEl = hudWrap.querySelector('#wa-wheel')!;
     this.reflexEl = hudWrap.querySelector('#wa-reflex')!;
     this.relockEl = hudWrap.querySelector('#wa-relock')!;
+    this.giBtn = hudWrap.querySelector('#wa-gi-btn')!;
+    this.muteBtn = hudWrap.querySelector('#wa-mute-btn')!;
+
+    hudWrap.querySelectorAll<HTMLButtonElement>('[data-time]').forEach((btn) => {
+      const mode = btn.dataset.time as TimeOfDayMode;
+      this.timeBtns.set(mode, btn);
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.setTimeModeVisual(mode);
+        this.onTimeModeChange?.(mode);
+      });
+    });
+
+    this.giBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const enabled = this.onToggleGiIbl?.() ?? false;
+      this.giBtn.classList.toggle('active', enabled);
+    });
+
+    this.muteBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const enabled = this.onToggleMute?.() ?? true;
+      this.setMuteVisual(!enabled);
+    });
 
     const deployBtn = hudWrap.querySelector('#wa-deploy-btn')!;
     deployBtn.addEventListener('click', () => {
@@ -203,6 +243,17 @@ export class PrtsHud {
 
   public toggleHints(): void {
     this.hintsEl.classList.toggle('hidden');
+  }
+
+  public setTimeModeVisual(mode: TimeOfDayMode): void {
+    for (const [m, btn] of this.timeBtns) {
+      btn.classList.toggle('active', m === mode);
+    }
+  }
+
+  public setMuteVisual(muted: boolean): void {
+    this.muteBtn.classList.toggle('muted', muted);
+    this.muteBtn.textContent = muted ? '🔇' : '🔊';
   }
 
   public setWheelOpen(open: boolean, activePhase: PhaseId): void {

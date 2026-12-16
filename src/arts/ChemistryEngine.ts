@@ -20,6 +20,17 @@ export function calculateImpactDamage(
 }
 
 /**
+ * Unified combat action gate: a unit cannot attack if destroyed,
+ * zero-HP, frozen, stasis-locked, bio-bound, or mechanically jammed.
+ */
+export function canCombatUnitAct(entity: SandboxEntityState | null | undefined): boolean {
+  if (!entity) return false;
+  if (entity.destroyed || entity.hp <= 0) return false;
+  if (entity.isFrozen || entity.isStasis || entity.isBound || entity.isJammed) return false;
+  return true;
+}
+
+/**
  * Layer 3 & Layer 4 resolver: applies an Originium StimulusPayload against
  * an entity's WorldTrait tags and mutates its elemental/physical state.
  */
