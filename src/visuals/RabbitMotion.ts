@@ -4,6 +4,13 @@ import type { PlayerController } from '../player/PlayerController';
 const { clamp, damp, lerp, smoothstep } = THREE.MathUtils;
 const { sin, cos, PI } = Math;
 
+// Ease into the last few degrees of flexion. At full tuck the calf would
+// otherwise cross the thigh band, and the band would enter the waistband.
+function flex(angle: number, limit: number) {
+  const onset = limit - .12;
+  return angle <= onset ? angle : limit - .12 * Math.exp((onset-angle) / .12);
+}
+
 // Angles below are in the GLB's rest frame (+Y up, +Z forward). The bind
 // frames of the left and right limbs are different, notably at the elbows.
 // Conjugate each delta into the parent's rest axes before applying it.
@@ -176,10 +183,12 @@ export class RabbitMotion {
       const knee = Math.acos(clamp((dy*dy+dz*dz-leg.upper**2-leg.lower**2)/(2*leg.upper*leg.lower),-1,1));
       const thigh = -Math.atan2(dz,dy)-Math.atan2(leg.lower*sin(knee),leg.upper+leg.lower*cos(knee));
       const weight = Math.max(0,1-flight-jump-dash);
-      const upper = lerp((thigh-leg.upperAngle)*weight + jump*(-.46+.33*s) +
+      const targetUpper = lerp((thigh-leg.upperAngle)*weight + jump*(-.46+.33*s) +
         ride*(-.8+.32*s)+.29*glide+dash*(.62*s-.38),-1.76+.12*s,curl);
-      const lower = lerp((knee-leg.lowerAngle+leg.upperAngle)*weight + jump*.88 +
+      const targetLower = lerp((knee-leg.lowerAngle+leg.upperAngle)*weight + jump*.88 +
         ride*(1.2-.17*s)+.45*glide+.75*dash,2.15,curl);
+      const upper = -flex(-targetUpper,1.4);
+      const lower = flex(targetLower,1.82);
       const side = .28*run*step*this.strafe + s*(.058*fold+.105*climb+.07*ride);
       leg.thigh(upper,0,side);
       leg.shin(lower);

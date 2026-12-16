@@ -16,6 +16,7 @@ mesh: base; overall: **PASS**
 | LOOP_PleatRoot | closed | 72 | yes | 72, 72, 72, 72 |  |
 | LOOP_PleatedHem | closed | 72 | yes | 72, 72, 72, 72 |  |
 | LOOP_SkirtMid | closed | 72 | yes | 72, 72, 72, 72 |  |
+| LOOP_ThighBand_L | closed | 36 | yes | 36, 36, 36, 36 |  |
 | LOOP_TrimHem | closed | 72 | yes | 72, 72, 72, 72 |  |
 | LOOP_Waist | closed | 72 | yes | 72, 72, 72, 72 |  |
 

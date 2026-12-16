@@ -775,6 +775,83 @@
    ],
    "ok": true
   },
+  "LOOP_ThighBand_L": {
+   "size": 36,
+   "expect": "closed",
+   "problems": [],
+   "member_edges": 36,
+   "components": 1,
+   "degree_hist": {
+    "2": 36
+   },
+   "traces": [
+    {
+     "seed": [
+      25256,
+      25257
+     ],
+     "closed": true,
+     "edge_count": 36,
+     "missing": 0,
+     "extra": 0,
+     "missing_sample": [],
+     "extra_sample": [],
+     "missing_edges": 0,
+     "missing_edge_sample": [],
+     "member_edge_runs": 1,
+     "ends": []
+    },
+    {
+     "seed": [
+      25267,
+      25268
+     ],
+     "closed": true,
+     "edge_count": 36,
+     "missing": 0,
+     "extra": 0,
+     "missing_sample": [],
+     "extra_sample": [],
+     "missing_edges": 0,
+     "missing_edge_sample": [],
+     "member_edge_runs": 1,
+     "ends": []
+    },
+    {
+     "seed": [
+      25278,
+      25279
+     ],
+     "closed": true,
+     "edge_count": 36,
+     "missing": 0,
+     "extra": 0,
+     "missing_sample": [],
+     "extra_sample": [],
+     "missing_edges": 0,
+     "missing_edge_sample": [],
+     "member_edge_runs": 1,
+     "ends": []
+    },
+    {
+     "seed": [
+      25290,
+      25291
+     ],
+     "closed": true,
+     "edge_count": 36,
+     "missing": 0,
+     "extra": 0,
+     "missing_sample": [],
+     "extra_sample": [],
+     "missing_edges": 0,
+     "missing_edge_sample": [],
+     "member_edge_runs": 1,
+     "ends": []
+    }
+   ],
+   "ok": true
+  },
   "LOOP_TrimHem": {
    "size": 72,
    "expect": "closed",
@@ -787,8 +864,8 @@
    "traces": [
     {
      "seed": [
-      25184,
-      25185
+      24968,
+      24969
      ],
      "closed": true,
      "edge_count": 72,
@@ -803,8 +880,8 @@
     },
     {
      "seed": [
-      25207,
-      25208
+      24991,
+      24992
      ],
      "closed": true,
      "edge_count": 72,
@@ -819,8 +896,8 @@
     },
     {
      "seed": [
-      25230,
-      25231
+      25014,
+      25015
      ],
      "closed": true,
      "edge_count": 72,
@@ -835,8 +912,8 @@
     },
     {
      "seed": [
-      25254,
-      25255
+      25038,
+      25039
      ],
      "closed": true,
      "edge_count": 72,
