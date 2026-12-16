@@ -1,3 +1,5 @@
+import { buildLandingPad } from '../visuals/LandingPad';
+import { getHeavyCargoCase } from '../visuals/CargoCase';
 import { buildClimbingRuins } from './ClimbingRuins';
 import { buildMeadow } from '../visuals/HighlandTerrain';
 import * as THREE from 'three';
@@ -36,6 +38,7 @@ export class SandboxArena {
   private turretBody?: SandboxBody;
   private readonly industry: IndustrialLandmarks;
   private readonly lakeBank: THREE.Group;
+  private readonly landingPad: THREE.Group;
   private turretTimer = 0;
 
   private resonanceCorePos = new THREE.Vector3(0, 15.2, -6);
@@ -47,6 +50,7 @@ export class SandboxArena {
     this.physics = physics;
     this.mats = mats;
     this.industry = new IndustrialLandmarks(mats);
+    this.landingPad = buildLandingPad(mats);
     this.lakeBank = buildLakeBank(physics.waterBounds);
     reflectInLake(this.lakeBank);
     this.scene.add(this.decorGroup);
@@ -114,40 +118,7 @@ export class SandboxArena {
       this.physics.addStaticBox(new THREE.Vector3(x, y, z), new THREE.Vector3(hx, 1.4, hz), m, '外围隔离堤', ['ClimbableWall']);
     }
 
-    // Spawn Rhodes Island Helipad Deck (concrete slab + cyan ring + warm night corner beacons)
-    const padSlab = new THREE.Mesh(new THREE.CylinderGeometry(4.8, 5.0, 0.08, 40), this.mats.concretePanel);
-    padSlab.position.set(0, -0.028, 22);
-    padSlab.receiveShadow = true;
-    this.decorGroup.add(padSlab);
-
-    const padRing = new THREE.Mesh(
-      new THREE.RingGeometry(3.52, 3.76, 64),
-      new THREE.MeshLambertMaterial({ color: 0x0ea5e9, emissive: 0x06354c })
-    );
-    padRing.rotation.x = -Math.PI / 2;
-    padRing.position.set(0, 0.022, 22);
-    padRing.receiveShadow = true;
-    this.decorGroup.add(padRing);
-    const ticks = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), this.mats.rivetedIron, 48);
-    const tick = new THREE.Object3D();
-    for (let i = 0; i < ticks.count; i++) {
-      const a = i * Math.PI / 24;
-      tick.rotation.y = a;
-      tick.position.set(4.08 * Math.sin(a), .017, 22 + 4.08 * Math.cos(a));
-      tick.scale.set(i % 6 ? .045 : .24, .01, i % 6 ? .15 : .42);
-      tick.updateMatrix();
-      ticks.setMatrixAt(i, tick.matrix);
-    }
-    this.decorGroup.add(ticks);
-
-    for (let i = 0; i < 4; i++) {
-      const a = (i * Math.PI) / 2 + Math.PI / 4;
-      const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.45, 0.32), this.mats.nightWindowWarm);
-      lamp.position.set(Math.cos(a) * 4.4, 0.25, 22 + Math.sin(a) * 4.4);
-      this.decorGroup.add(lamp);
-    }
-
-    this.decorGroup.add(this.lakeBank);
+    this.decorGroup.add(this.landingPad, this.lakeBank);
   }
 
   private buildZone1GolfAndBlast(): void {
@@ -272,8 +243,8 @@ export class SandboxArena {
     );
 
     // Heavy riveted iron crates perched at top
-    for (const ox of [21.5, 24, 26.5]) {
-      const cube = this.addCraftedBox(1.6, 1.6, 1.6, this.mats.rivetedIron, 0x0f172a, 0.55);
+    for (const [index, ox] of [21.5, 24, 26.5].entries()) {
+      const cube = getHeavyCargoCase(this, index);
       this.physics.addDynamicBox(
         new THREE.Vector3(ox, deckHeight + 0.8, -21.5),
         new THREE.Vector3(0.8, 0.8, 0.8),

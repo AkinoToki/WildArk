@@ -1,161 +1,79 @@
 import * as THREE from 'three';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { PlayerController } from '../player/PlayerController';
+import { dressStaff, fieldCloth, makeTorso, makeLimbs } from './FieldOperator';
 
-const INK = 0x18181b, NAVY = 0x283449, STEEL = 0x51637d;
-const IVORY = 0xe7ecf2, GOLD = 0xfacc15, CYAN = 0x0ea5e9;
 const { damp, clamp, lerp, smoothstep } = THREE.MathUtils;
 const THIGH = .32, SHIN = .30, SOLE = .1585;
 
-// Bake each articulated section, including all its trim, into one vertex-coloured mesh.
-class Section {
-  private parts: THREE.BufferGeometry[] = [];
-
-  add(geometry: THREE.BufferGeometry, tint: number, x: number, y: number, z: number, tilt = 0): void {
-    const g = geometry.index ? geometry.toNonIndexed() : geometry;
-    g.rotateZ(tilt).translate(x, y, z);
-    const count = g.getAttribute('position').count;
-    const colors = new Float32Array(count * 3);
-    const color = new THREE.Color(tint);
-    for (let i = 0; i < count; ++i) color.toArray(colors, i * 3);
-    g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    this.parts.push(g);
-  }
-
-  box(tint: number, w: number, h: number, d: number, x: number, y: number, z: number, r = 0, tilt = 0): void {
-    const shape = r ? new RoundedBoxGeometry(w, h, d, 1, r) : new THREE.BoxGeometry(w, h, d);
-    this.add(shape, tint, x, y, z, tilt);
-  }
-
-  mount(parent: THREE.Object3D, material: THREE.Material, x = 0, y = 0, z = 0): THREE.Mesh {
-    const mesh = new THREE.Mesh(mergeGeometries(this.parts), material);
-    mesh.position.set(x, y, z);
-    mesh.castShadow = mesh.receiveShadow = true;
-    parent.add(mesh);
-    return mesh;
-  }
-}
-
-function makeLimbs(root: THREE.Group, torso: THREE.Mesh, mat: THREE.Material, side: number) {
-  const thigh = new Section();
-  thigh.box(NAVY, .245, .37, .29, 0, -.14, 0, .05);
-  thigh.box(INK, .26, .05, .31, 0, -.16, 0);
-  thigh.box(STEEL, .055, .15, .15, .13 * side, -.155, -.04, .018);
-  const hip = thigh.mount(root, mat, side * .154, .78, 0);
-  const leg = new Section();
-  leg.box(INK, .215, .35, .25, 0, -.145, 0, .035);
-  leg.box(STEEL, .18, .15, .08, 0, -.025, -.129, .025);
-  leg.box(GOLD, .226, .034, .264, 0, -.19, 0);
-  const knee = leg.mount(hip, mat, 0, -THIGH, 0);
-  const boot = new Section();
-  boot.box(IVORY, .26, .18, .37, 0, -.044, -.049, .042);
-  boot.box(INK, .27, .055, .38, 0, -.131, -.049);
-  const ankle = boot.mount(knee, mat, 0, -SHIN, 0);
-
-  const sleeve = new Section();
-  sleeve.box(NAVY, .204, .332, .27, 0, -.135, 0, .042);
-  sleeve.box(IVORY, .224, .133, .29, 0, -.051, 0, .038);
-  sleeve.box(CYAN, .21, .053, .28, 0, -.168, 0);
-  const arm = sleeve.mount(torso, mat, side * .394, .538, 0);
-  const glove = new Section();
-  glove.box(INK, .18, .34, .212, 0, -.16, 0, .045);
-  glove.box(IVORY, .2, .144, .22, 0, -.115, 0, .024);
-  glove.box(GOLD, .195, .042, .214, 0, -.21, 0);
-  const elbow = glove.mount(arm, mat, 0, -.292, 0);
-
-  const flap = new Section();
-  flap.box(NAVY, .312, .388, .045, 0, -.19, 0, .014);
-  flap.box(IVORY, .30, .045, .049, 0, -.33, 0);
-  flap.box(side < 0 ? CYAN : GOLD, .046, .187, .052, side * .092, -.25, 0);
-  const hem = flap.mount(torso, mat, side * .164, .075, .192);
-
-  const wing = new Section();
-  for (let i = 0; i < 3; ++i) {
-    const length = 1.68 - .31 * i;
-    const shape = new THREE.BoxGeometry(length, .042, .25);
-    shape.rotateY(-side * (.16 + .095 * i));
-    wing.add(shape, i === 1 ? 0x75e9fa : CYAN, side * length * .48, 0, .21 * i + .122);
-  }
-  wing.add(new THREE.BoxGeometry(1.77, .09, .1).rotateY(-side * .16), INK, side * .845, .015, -.01);
-  wing.box(GOLD, .115, .115, .307, side * 1.58, .015, .187);
-  const sail = wing.mount(torso, mat, side * .148, .595, .386);
-  return { side, hip, knee, ankle, arm, elbow, hem, sail };
-}
-
-function makeTorso(parent: THREE.Group, mat: THREE.Material) {
-  const jacket = new Section();
-  jacket.box(NAVY, .635, .705, .408, 0, .276, 0, .085);
-  jacket.box(INK, .683, .115, .43, 0, .073, 0, .032);
-  jacket.box(IVORY, .664, .173, .435, 0, .474, 0, .048);
-  jacket.box(GOLD, .078, .112, .042, 0, .086, -.226);
-  jacket.box(IVORY, .699, .197, .496, 0, .63, 0, .088, .065);
-  jacket.box(CYAN, .675, .048, .495, 0, .595, 0, .02, -.085);
-  // Hard-shell field pack with enamel chevron, latches and twin sample canisters.
-  jacket.box(INK, .47, .516, .24, 0, .305, .267, .055);
-  jacket.box(IVORY, .389, .377, .159, 0, .331, .337, .039);
-  jacket.box(NAVY, .324, .252, .04, 0, .319, .414, .013);
-  for (const s of [-1, 1]) {
-    jacket.box(IVORY, .064, .179, .021, s * .049, .327, .432, 0, .55 * s);
-    jacket.box(STEEL, .09, .407, .154, .256 * s, .289, .254, .036);
-    jacket.box(CYAN, .096, .12, .156, .256 * s, .292, .26);
-    jacket.box(GOLD, .058, .048, .04, s * .131, .152, .416);
-  }
-  const torso = jacket.mount(parent, mat, 0, .78);
-  const hood = new Section();
-  hood.box(0xffdec1, .516, .415, .454, 0, .195, -.034, .097);
-  hood.box(INK, .606, .499, .476, 0, .277, .077, .127);
-  hood.box(NAVY, .618, .301, .553, 0, .395, -.015, .115);
-  hood.box(INK, .547, .127, .095, 0, .193, -.236, .039);
-  hood.box(CYAN, .46, .041, .02, 0, .199, -.284);
-  const ears = new Section();
-  for (const s of [-1, 1]) {
-    ears.add(new THREE.ConeGeometry(.139, .333, 4), NAVY, s * .231, .165, .042, -s * .34);
-    ears.add(new THREE.ConeGeometry(.083, .182, 4), STEEL, s * .235, .161, .099, -s * .34);
-    hood.box(STEEL, .087, .214, .179, s * .301, .201, 0, .032);
-    hood.box(GOLD, .068, .065, .161, s * .324, .218, 0);
-    for (let i = 0; i < 3; ++i) {
-      const lock = new THREE.ConeGeometry(.108, .302 + .059 * i, 5).rotateX(Math.PI);
-      hood.add(lock, i % 2 ? INK : NAVY, s * (.057 + .092 * i), .167, .252 - i * .019, -s * .188);
+// A pair of bias-cut tails share one draw. March along a unit tangent so
+// each stays the same length as the crosswind and running speed change.
+function makeScarf(parent: THREE.Object3D) {
+  const steps = 20, lanes = 4, columns = lanes+1;
+  const strips = new THREE.BufferGeometry();
+  const colors: number[] = [], indices: number[] = [];
+  const gold = new THREE.Color(0xffbc29), rust = new THREE.Color(0xe67d16);
+  const cream = new THREE.Color(0xffdf88), ink = new THREE.Color(0x343043);
+  for (let tail = 0; tail < 2; tail++) {
+    for (let i = 0; i <= steps; i++) {
+      for (let j = 0; j <= lanes; j++) {
+        const n = colors.length / 3;
+        const fill = i === steps-3 || i === steps-2 ? ink : i >= steps-1 ? cream : tail ? rust : gold;
+        const value = j===0 || j===3 ? .76 : 1;
+        colors.push(fill.r*value,fill.g*value,fill.b*value);
+        if (i && j) indices.push(n-columns-1,n-1,n,n,n-columns,n-columns-1);
+      }
     }
   }
-  // Rear visor telemetry stays visible from the over-the-shoulder camera.
-  hood.box(STEEL, .483, .086, .08, 0, .291, .304, .028);
-  hood.box(CYAN, .304, .042, .026, 0, .291, .345);
-  const head = hood.mount(torso, mat, 0, .674, 0);
-  return { torso, head, ears: ears.mount(head, mat, 0, .44, 0) };
-}
-
-// A short strip with fixed segment lengths. Each free segment follows the one ahead
-// of it, so a gust passes down the scarf without stretching its tip.
-function makeScarf(parent: THREE.Object3D) {
-  const strip = new THREE.PlaneGeometry(.146, 1, 1, 12);
-  const positions = strip.getAttribute('position') as THREE.BufferAttribute;
-  const colors = new Float32Array(positions.count * 3);
-  for (let i = 0; i < positions.count; ++i) {
-    new THREE.Color(i >= 22 ? GOLD : i >= 20 ? INK : IVORY).toArray(colors, i * 3);
-  }
-  strip.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  const positions = new THREE.BufferAttribute(new Float32Array(colors.length),3);
   positions.setUsage(THREE.DynamicDrawUsage);
-  const scarf = new THREE.Mesh(strip, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
-  scarf.position.set(-.237, .649, .208);
+  strips.setAttribute('position',positions);
+  strips.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+  strips.setIndex(indices);
+  const silk = new THREE.MeshLambertMaterial({ vertexColors:true, side:THREE.DoubleSide });
+  // Soft transmission for the thin edges of the two backlit cloth panels.
+  silk.onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
+      #if NUM_HEMI_LIGHTS > 0
+        outgoingLight += .49 * diffuseColor.rgb * hemisphereLights[0].skyColor;
+      #endif
+      #include <opaque_fragment>
+    `);
+  };
+  const scarf = new THREE.Mesh(strips,silk);
+  scarf.name = 'Wind scarf';
+  scarf.position.set(-.244,.65,.106);
   scarf.frustumCulled = false;
   parent.add(scarf);
   const p = new THREE.Vector3(), dir = new THREE.Vector3();
+  const across = new THREE.Vector3(), face = new THREE.Vector3();
   return (time: number, wind: number, lift: number, fold: number, curl: number) => {
-    scarf.rotation.set(.74 * fold, -.27 * fold, 0);
-    scarf.scale.setScalar(1 - .94 * curl);
-    p.set(0, 0, 0);
-    for (let i = 0; i <= 12; ++i) {
-      const t = i / 12, wave = Math.sin(7 * time - t * 6);
-      const roll = .046 * Math.sin(t * 4 - time * 4);
-      positions.setXYZ(i * 2, p.x - .074, p.y - roll, p.z);
-      positions.setXYZ(i * 2 + 1, p.x + .074, p.y + roll, p.z);
-      dir.set(-.28 * (1 - t) + t * (.81 * wind + .165 * wave), -.03 + t * (lift - .96 + .32 * wave), 1 - .56 * t * (1 - lift));
-      p.addScaledVector(dir.normalize(), .085);
+    scarf.rotation.x = .79 * fold;
+    scarf.scale.setScalar((1-.96*curl)*(1-.44*fold));
+    let n = 0;
+    for (let tail = 0; tail < 2; tail++) {
+      p.set(0,-.032*tail,0);
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps, phase = 4.28*time - t*6.74 - .74*tail;
+        const turn = .9 - .59*lift - .22*tail + .19*Math.sin(phase);
+        dir.set(-1.14*(1-t) - t*(turn-.56*wind),
+          .26 - .64*t + .29*lift + .32*Math.sin(phase) - .31*tail,
+          .79 + .68*lift - .34*t + .21*tail).normalize();
+        const twist = .49*Math.sin(phase+.35) + .57*t + .29*tail;
+        across.set(0,1,0).addScaledVector(dir,-dir.y).normalize().applyAxisAngle(dir,twist);
+        face.crossVectors(dir,across);
+        for (let j = 0; j <= lanes; j++) {
+          const u = 2*j/lanes-1;
+          const width = u*(tail ? .047 : .09)*(1-.29*t);
+          const plait = .019*Math.cos(u*4.1+.86*phase)*(1-.42*tail);
+          const cut = Math.max(0, t-.82)*(.46*u-.51*(1-Math.abs(u)));
+          positions.setXYZ(n++,p.x+across.x*width+face.x*plait+dir.x*cut,
+            p.y+across.y*width+face.y*plait+dir.y*cut,p.z+across.z*width+face.z*plait+dir.z*cut);
+        }
+        p.addScaledVector(dir, (tail ? .99 : 1.52)/steps);
+      }
     }
     positions.needsUpdate = true;
-    strip.computeVertexNormals();
+    strips.computeVertexNormals();
   };
 }
 
@@ -206,7 +124,8 @@ export class OperatorRig {
         for (const panel of part.children) panel.visible = false;
       }
     }
-    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .68 });
+    const mat = fieldCloth();
+    if (this.staff) dressStaff(this.staff, mat);
     player.group.add(this.root);
     const { torso, head, ears } = makeTorso(this.root, mat);
     this.torso = torso;
@@ -265,7 +184,10 @@ export class OperatorRig {
     this.torso.rotation.set(lerp(lean, -1.27, curl),
       .105 * Math.sin(stride) * run + .16 * curl, .044 * run * Math.cos(stride));
     this.head.rotation.x = lerp(-.58 * lean + .02 * Math.cos(t * 2) + .22 * climb, -1.17, curl);
-    this.ears.rotation.x = 1.57 * fold;
+    const rest = (1-fold) * (1-run) * (1-climb) * (1-jump) * (1-flight) * (1-curl);
+    this.head.rotation.y = rest * (.115*Math.sin(.81*t) + .034*Math.sin(2.3*t)) + .09*this.shimmy;
+    this.head.rotation.z = -.035*rest*Math.sin(1.26*t);
+    this.ears.rotation.x = 1.57 * fold + rest*(.044*Math.cos(t*2.7)+.093*Math.pow(Math.max(0,Math.sin(3.6*t)),18));
     this.ears.scale.y = 1 - .94 * curl;
     for (const { side, hip, knee, ankle, arm, elbow, hem, sail } of this.limbs) {
       const step = side * Math.sin(stride), tuck = Math.max(0, -side * Math.cos(stride));
@@ -276,7 +198,7 @@ export class OperatorRig {
       // 32/30 cm segments support a flat sole in a walk, squat or landing.
       const pull = vault * (side > 0 ? 1 : -.3);
       const strideZ = lerp(run * (.33 * step + .19 * tuck), .17 + .055 * side + run * .30 * step, fold);
-      const advance = lerp(strideZ, .30 + .09 * pull, climb);
+      const advance = lerp(strideZ + .076*side*rest, .30 + .09 * pull, climb);
       const lift = lerp(run * tuck * (.27 - .12 * fold), .21 + .16 * reach + .14 * pull, climb);
       const rise = hipY - SOLE - lift;
       const cosBend = (rise * rise + advance * advance - THIGH ** 2 - SHIN ** 2) / (2 * THIGH * SHIN);
@@ -287,8 +209,10 @@ export class OperatorRig {
         jump * (.45 + side * .35) + ride * (.56 + side * .46) - glide * .316;
       const shin = -bend * strideWeight - .67 * jump - .416 * glide - ride * (.93 + side * .186);
       hip.rotation.x = lerp(thigh, 1.53 + .13 * side, curl);
-      hip.rotation.z = .25 * this.shimmy * reach;
+      hip.rotation.z = .25 * this.shimmy * reach + side*.063*rest;
       knee.rotation.x = lerp(shin, -2.32 + .14 * side, curl);
+      ankle.rotation.z = -side*.063*rest;
+      ankle.rotation.y = -side*.128*rest;
       ankle.rotation.x = lerp((bend - swing) * strideWeight + .36 * run * tuck, .26, curl);
 
       // Hands reach alternately over the opposite knee. Pull both palms
@@ -299,7 +223,9 @@ export class OperatorRig {
       arm.rotation.x = lerp(lerp(wave + 1.18 * fold, 1.53 - .97 * reach - 1.36 * vault, climb), 2.14, curl);
       elbow.rotation.x = lerp(lerp(.27 + run * .37 + (side > 0 ? .53 : .16)
         + .43 * chargeRatio - glide * .31, 1.32 + .81 * reach, climb), 1.36, curl);
-      hem.rotation.set(lerp(-.36 - .48 * run - .7 * flight + .117 * Math.sin(t * 8 + side), .54, fold), 0, side * .082);
+      hem.rotation.set(lerp(-.23 - .48*run - .68*flight + .084*Math.sin(t*6+side), .49, fold),
+        side*.25, side*(.076+.034*Math.sin(t*4)) + .034*Math.sin(t*2.4));
+      hem.scale.y = 1-.34*fold-.39*curl;
       sail.visible = glide > .025 && state !== 'rolling';
       sail.scale.x = Math.max(.001, glide);
       sail.rotation.z = side * (-.167 + .092 * Math.sin(t * 3.8) - .8 * (1 - glide));
@@ -348,7 +274,7 @@ export class OperatorRig {
   }
 
   private measureSupport = (mesh: THREE.Object3D): void => {
-    if (!(mesh instanceof THREE.Mesh) || mesh.geometry instanceof THREE.PlaneGeometry) return;
+    if (!(mesh instanceof THREE.Mesh) || mesh.geometry.attributes.position.usage === THREE.DynamicDrawUsage) return;
     const p = mesh.geometry.attributes.position.array, m = mesh.matrixWorld.elements;
     for (let i = 0; i < p.length; i += 3) {
       this.supportY = Math.min(this.supportY, m[1] * p[i] + m[5] * p[i + 1] + m[9] * p[i + 2] + m[13]);

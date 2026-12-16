@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import { meadowHeight } from '../physics/MeadowReactions';
 import type { ProceduralMaterialSet } from '../visuals/ProceduralMaterials';
+import { SurfacePaint, weatherSurface } from '../visuals/Weathering';
 import { castConcrete, concreteFinish, type RuinBlock } from './RuinsConcrete';
 
 type Point = [number, number, number];
@@ -25,21 +26,14 @@ export function buildClimbingRuins(physics: PhysicsWorld, mats: ProceduralMateri
   let meshes = templates.get(mats);
   if (!meshes) {
     const details = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
-    const rock = mats.boulderRock.clone();
-    rock.vertexColors = rock.flatShading = true;
-    rock.color.setHex(0xffffff);
+    const rock = new THREE.MeshLambertMaterial({ vertexColors: true });
+    weatherSurface(rock, SurfacePaint.MossySlate);
     const shell = concreteFinish(mats.concretePanel);
     meshes = blocks.map((block, i) => {
       const geometry = block.kind === 'rock' ? splitRock(block) : castConcrete(block);
       const mesh = new THREE.Mesh(geometry, block.kind === 'rock' ? rock : shell);
       mesh.castShadow = mesh.receiveShadow = true;
-      if (block.kind === 'lintel' && mats.hazardYellow) {
-        const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.8, .18, block.depth + .014), mats.hazardYellow);
-        stripe.position.set(.5, -.2, 0);
-        stripe.receiveShadow = true;
-        mesh.add(stripe);
-      }
-      if (!block.covered && block.kind !== 'lintel') mesh.add(ruinDetails(block, details, 811 + i));
+      if (!block.covered) mesh.add(ruinDetails(block, details, 811 + i));
       return mesh;
     });
     templates.set(mats, meshes);
@@ -51,25 +45,32 @@ export function buildClimbingRuins(physics: PhysicsWorld, mats: ProceduralMateri
   });
 }
 
-function splitRock({ width, height, depth }: RuinBlock): THREE.BoxGeometry {
-  const rock = new THREE.BoxGeometry(width, height, depth, 4, 4, 4);
-  const p = rock.getAttribute('position'), colors = [];
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-    const t = y / height;
-    const grain = Math.sin(x * 13 + y * 8 + z * 12);
-    const corner = THREE.MathUtils.smoothstep(Math.abs(x / width * z / depth), .10, .25);
-    const chip = 1 - corner * (.14 + grain * .1);
-    const ledge = Math.abs(t) < .45 ? .11 * Math.sin(x * 3 + z * 2) : 0;
-    const layered = 1 - (t === 0 ? .085 : .014) * (1 + grain * .8);
-    p.setXYZ(i, x * chip * layered, y + ledge, z * chip * layered);
-    const ledgeTint = t > .48 ? 0x9ba477 : t > .14 ? 0x92937b : t > -.21 ? 0x69736c : 0x58675d;
-    const tint = new THREE.Color(ledgeTint);
-    tint.multiplyScalar(1 + grain * .35);
-    colors.push(tint.r, tint.g, tint.b);
+function splitRock({ width, height, depth }: RuinBlock): THREE.BufferGeometry {
+  const w = width / 2, h = height / 2, d = depth / 2;
+  const outline = [[-.9, .7], [.43, 1], [.97, .46], [.88, -.66], [.32, -.97], [-.78, -.87], [-1, -.25]];
+  const foot = outline.map(([x, z]): Point => [w * x * .87, -h, d * z * .92]);
+  const ledge = outline.map(([x, z], i): Point => [w * x, h * (.08 + .16 * Math.cos(i * 2)), d * z]);
+  const crown = outline.map(([x, z], i): Point => [w * x * (.84 + .1 * Math.sin(i * 5)), h - (i % 3) * .025, d * z * .83]);
+  const positions: number[] = [], colors: number[] = [];
+  const slate = new THREE.Color();
+  function face(a: Point, b: Point, c: Point, hex: number): void {
+    positions.push(...a, ...b, ...c);
+    slate.setHex(hex);
+    for (let i = 0; i < 3; i++) colors.push(slate.r, slate.g, slate.b);
   }
-  rock.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  return rock;
+  for (let i = 0; i < outline.length; i++) {
+    const j = (i + 1) % outline.length;
+    face(foot[i], foot[j], ledge[j], i % 2 ? 0x707b87 : 0x778694);
+    face(foot[i], ledge[j], ledge[i], 0x80909e);
+    face(ledge[i], ledge[j], crown[i], i % 2 ? 0x95a0a5 : 0x8898a5);
+    face(ledge[j], crown[j], crown[i], 0xa4a8a4);
+    face([0, h, 0], crown[i], crown[j], 0x939d77);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geometry.computeVertexNormals();
+  return geometry;
 }
 
 /** The cage, hardware and overgrowth share one vertex-coloured draw per block. */
@@ -121,101 +122,94 @@ function ruinDetails(block: RuinBlock, material: THREE.Material, seed: number): 
     const left: Point = [x + dx * .32 - dy * .36, y + dy * .32 + dx * .36, z + lift * .18];
     const right: Point = [x + dx * .32 + dy * .36, y + dy * .32 - dx * .36, z + lift * .19];
     const tint = rand();
-    quad(point, left, tip, ridge, tint < .32 ? 0x58773e : tint < .81 ? 0x809747 : 0xb0ba61);
-    quad(point, ridge, tip, right, tint < .32 ? 0x3f6239 : tint < .81 ? 0x5c8045 : 0x869d52);
+    quad(point, left, tip, ridge, tint < .32 ? 0x687d49 : tint < .81 ? 0x8d9d54 : 0xb3b96c);
+    quad(point, ridge, tip, right, tint < .32 ? 0x506540 : tint < .81 ? 0x71844c : 0x93a15c);
+  }
+
+  function tuft(cx: number, cy: number, cz: number, radius: number, size: number): void {
+    const grass = [0x667948, 0x839451, 0xa0ae63, 0xb5ae67];
+    for (let i = 0; i < 53; i++) {
+      const angle = rand() * Math.PI * 2;
+      const reach = radius * Math.sqrt(rand());
+      const x = cx + Math.cos(angle) * reach, z = cz + Math.sin(angle) * reach;
+      const width = .012 + rand() * .02;
+      const lean = .035 + rand() * .16;
+      const rise = size * (.29 + rand() ** 1.4 * .71);
+      const stem: Point = [x + lean * .33, cy + rise * .66, z + lean * .17];
+      const sideX = Math.cos(angle) * width, sideZ = Math.sin(angle) * width;
+      quad([x - sideX, cy, z - sideZ], [x + sideX, cy, z + sideZ],
+        [stem[0] + sideX * .51, stem[1], stem[2] + sideZ * .51], stem, grass[i % grass.length]);
+      triangle(stem, [stem[0] + sideX * .51, stem[1], stem[2] + sideZ * .51],
+        [x + lean, cy + rise, z + lean * .46], grass[(i + 1) % grass.length]);
+    }
   }
 
   if (block.kind === 'pier') {
-    const north = h > 3;
-    const fracture = north ? 1.34 : .93;
-    // The infill has fallen away from one corner. Leftover steel follows the
-    // original envelope and leaves the roof's centre clear for the mantle.
+    const fracture = h > 3 ? 1.84 : 1.43;
+    // Four rods and two partly exposed ties follow the concrete envelope.
+    // All steel is confined to the failed corner, clear of the mantle.
     for (let i = 0; i < 4; i++) {
       const t = (i + 1) / 5;
-      const x = w - fracture * t * .82;
-      const z = d - fracture * (1 - t) * .52;
-      const low = h * (.50 + t * .12);
-      const tip = h + (i === 1 ? .25 : -.09 + rand() * .14);
-      tube([[x, low, z], [x, h - .22, z], [x + .13 * t, tip, z - .08 * t]], .025, .018, i % 2 ? 0x756052 : 0x855947, 5);
+      const x = w - fracture * t * .84;
+      const z = d - fracture * (1 - t) * .58;
+      const y = h * (.26 + t * .24);
+      const tip = h + (i === 1 ? .27 : -.18 + rand() * .22);
+      tube([[x, y, z], [x - .013, h - .28, z], [x + .24 * t, tip, z - .19 * t]],
+        .025, .018, i % 2 ? 0x74635b : 0x835e4d, 7);
     }
-    for (let i = 0; i < 3; i++) {
-      const y = h * (.66 + i * .125);
-      tube([[w - fracture * (i === 2 ? 1.04 : .8), y, d - .075], [w - .07, y, d - .075],
-        [w - .07, y - .08, d - fracture * (.54 + i * .23)]], .026, .021, 0x644c42, 11);
-    }
-    // Socket plates and hex heads at the lifting points of the upper course.
-    for (const x of [-w + .84, w * .38]) {
-      const y = h * .52;
-      quad([x - .14, y - .15, d + .016], [x + .14, y - .15, d + .016],
-        [x + .14, y + .15, d + .016], [x - .14, y + .15, d + .016], 0x464d48);
-      for (const offset of [-.085, .085]) {
-        tube([[x, y + offset, d + .015], [x, y + offset, d + .046]], .033, .032, 0x82745e, 1);
-      }
+    for (const [i, y] of [h * .64, h * .87].entries()) {
+      tube([[w - fracture * (.83 + i * .15), y, d - .1], [w - .09, y, d - .1],
+        [w - .085, y - .07, d - fracture * (.84 + i * .14)]], .023, .017, 0x684f43, 10);
     }
 
-    // One plant starts in the meadow, grips a vertical joint, then fans out
-    // laterally along the cap. Branches and ivy remain at the outside corner.
-    const rootX = -w + (north ? .5 : .32);
-    const earthX = rootX - .27, earthZ = d + .43;
-    const earthY = meadowHeight(block.x + earthX, block.z + earthZ) - h;
-    const stem: Point[] = [
-      [earthX, earthY - .05, earthZ], [rootX - .13, earthY + .17, d + .25],
-      [rootX + .22, -h * .76, d + .035], [rootX + .29, -h * .46, d + .043],
-      [rootX + .09, -.02, d + .043], [rootX - .23, h * .39, d + .037],
-      [rootX + .04, h * .72, d + .029], [rootX + .3, h - .12, d + .028],
-      [rootX + .23, h + .03, d - .12], [rootX - .11, h + .018, d - .52],
-    ];
-    tube(stem, north ? .124 : .109, .022, 0x736548, 36, 7);
-    tube(stem.map(([x, y, z], i) => [x - .072 - Math.sin(i * .7) * .055, y, z + .013]),
-      .044, .009, 0x88794f, 31, 5);
-    for (const side of [-1, 1]) {
-      const x = earthX + side * (.3 + rand() * .37), z = earthZ + .34 + rand() * .18;
-      const y = meadowHeight(block.x + x, block.z + z) - h;
-      tube([[x, y - .028, z], [(x + earthX) / 2, y + .032, (z + earthZ) / 2], stem[1]], .018, .085, 0x4e4a33, 7);
-    }
-    for (let i = 2; i < 8; i++) {
-      const [x, y] = stem[i];
-      const side = i % 2 ? -1 : 1;
-      const reach = side * (.23 + rand() * .38);
-      const rise = (.31 + rand() * .53) * (i === 7 ? -1 : 1);
-      tube([[x, y, d + .07], [x + reach * .57, y + rise * .33, d + .087],
-        [x + reach, y + rise, d + .029]], .032, .009, 0x56613a, 7, 5);
-      for (let j = 0; j < 29; j++) {
-        const t = rand();
-        leaf(x + reach * t + (rand() - .5) * .16, y + rise * (t * .76 + t ** 4 * .24) + (rand() - .5) * .18,
-          d + .051 + rand() * .034, .115 + rand() * .14, Math.PI * (.43 + rand() * 1.28));
-      }
-    }
-    for (const [span, drop] of [[-.21, .6], [.37, 1.06], [.68, .65]]) {
-      const runner = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(...stem[8]), new THREE.Vector3(rootX + span, h + .023, d - .063),
-        new THREE.Vector3(rootX + span * 1.1, h - .14, d + .059),
-        new THREE.Vector3(rootX + span * 1.13 - .09, h - drop * .51, d + .053),
-        new THREE.Vector3(rootX + span * 1.4 - .1, h - drop, d + .024),
+    // Ivy roots sit in the cap seam. Only the occasional runner reaches
+    // down the front face, leaving a clean space for the climbing stripe.
+    const rootX = -w + .46;
+    for (const [span, drop, fullness] of [[-.21, .89, 22], [.14, 1.3, 33], [.52, .54, 16]]) {
+      const sweep = span < 0 ? -.22 : .25;
+      const path = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(rootX + span - .1, h + .018, d - .49),
+        new THREE.Vector3(rootX + span, h + .037, d - .17),
+        new THREE.Vector3(rootX + span + .065, h - .15, d + .05),
+        new THREE.Vector3(rootX + span - sweep * .4, h - drop * .61, d + .07),
+        new THREE.Vector3(rootX + span + sweep, h - drop, d + .033),
       ]);
-      tube(runner.points.map(p => p.toArray()), .034, .008, 0x637247, 12, 5);
-      for (let j = 0; j < 46; j++) {
-        const [x, y, z] = runner.getPoint(rand()).toArray();
-        leaf(x + (rand() - .5) * .18, y + (rand() - .5) * .1, z + rand() * .05,
-          .12 + rand() * .17, Math.PI * (.42 + rand() * 1.27));
+      tube(path.points.map(p => p.toArray()), .027, .009, 0x65644a, 11, 5);
+      for (let j = 0; j < fullness; j++) {
+        const t = .2 + rand() ** 1.52 * .8;
+        const [x, y, z] = path.getPointAt(t).toArray();
+        leaf(x + (rand() - .5) * .37 * (1 - .65 * t), y + (rand() - .5) * .15,
+          z + rand() * .045, .095 + rand() * .15 * (1 - .35 * t), Math.PI * (.53 + rand() * 1.02));
       }
     }
+    const earthX = rootX - .35, earthZ = d + .31;
+    const earthY = meadowHeight(block.x + earthX, block.z + earthZ) - h;
+    const shoot = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(earthX - .3, earthY - .015, earthZ + .36),
+      new THREE.Vector3(earthX, earthY + .13, earthZ),
+      new THREE.Vector3(rootX, earthY + .31, d + .04),
+      new THREE.Vector3(rootX + .14, earthY + .62, d + .06),
+      new THREE.Vector3(rootX + .36, earthY + .84, d + .035),
+    ]);
+    tube(shoot.points.map(p => p.toArray()), .036, .008, 0x635a41, 9, 5);
+    for (let i = 0; i < 19; i++) {
+      const [x, y, z] = shoot.getPointAt(.22 + rand() * .78).toArray();
+      leaf(x + (rand() - .5) * .23, y, z, .10 + rand() * .11, Math.PI * (rand() - .5));
+    }
+    tuft(earthX - .21, earthY - .018, earthZ + .25, .36, .25);
   }
 
-  // Tufts sit back from the arris and leave bare concrete between patches.
-  const patches: [number, number, number][] = block.kind === 'pier'
-    ? [[-w + .34, d - .42, .51], [-w + .32, -d + .48, .49], [w - .45, -d + .58, .45]]
-    : [[-w + .26, d - .31, .31], [w - .28, -d + .33, .33]];
-  for (const [cx, cz, r] of patches) {
-    for (let i = 0; i < 84; i++) {
-      const angle = rand() * Math.PI * 2, reach = r * Math.sqrt(rand());
-      const x = THREE.MathUtils.clamp(cx + Math.cos(angle) * reach, -w + .18, w - .18);
-      const z = THREE.MathUtils.clamp(cz + Math.sin(angle) * reach, -d + .18, d - .18);
-      const width = .012 + rand() * .018;
-      triangle([x - width, h, z], [x + width, h, z + width],
-        [x + .07 * Math.cos(angle), h + .043 + rand() * .16, z + .075 * Math.sin(angle)],
-        i % 3 ? 0x697e3a : 0x98a956);
-    }
+  if (block.kind === 'pier') {
+    tuft(-w + .43, h - .018, d - .43, .35, .27);
+    tuft(-w + .36, h - .022, -d + .46, .28, .19);
+    tuft(w - .62, h - .015, -d + .52, .3, .25);
+    tuft(-w + .95, h - .015, d - .32, .22, .18);
+  } else if (block.kind === 'lintel') {
+    tuft(-w + .24, h - .013, d - .27, .18, .14);
+    tuft(w - .65, h - .013, -d + .26, .17, .12);
+  } else {
+    tuft(-w * .36, h - .023, d * .45, Math.min(w, d) * .25, .25);
+    tuft(w * .25, h - .023, -d * .34, Math.min(w, d) * .22, .19);
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));

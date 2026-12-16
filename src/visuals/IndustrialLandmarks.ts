@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { castSlab, coat, outpostCladding, outpostGrowth, paintPatch } from './OutpostFinish';
 import type { ProceduralMaterialSet } from './ProceduralMaterials';
 
 type XYZ = [number, number, number];
@@ -97,12 +98,33 @@ export class IndustrialLandmarks {
 
   constructor(private readonly mats: ProceduralMaterialSet) {
     this.glass = mats.nightWindowWarm.clone();
+    this.glass.color.setHex(0x638296);
+    this.glass.roughness = 0.28;
+    this.glass.metalness = 0.18;
+    this.glass.map = canvasTexture(96, 64, ctx => {
+      const sky = ctx.createLinearGradient(0, 0, 0, 64);
+      sky.addColorStop(0, '#c9deec');
+      sky.addColorStop(0.54, '#97b0c6');
+      sky.addColorStop(0.57, '#70879e');
+      sky.addColorStop(1, '#426582');
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, 96, 64);
+      ctx.fillStyle = '#b8cdd840';
+      ctx.beginPath();
+      ctx.moveTo(19, 0);
+      ctx.lineTo(66, 0);
+      ctx.lineTo(96, 51);
+      ctx.lineTo(96, 64);
+      ctx.lineTo(67, 64);
+      ctx.closePath();
+      ctx.fill();
+    });
     this.glass.emissive.setHex(0xffde9c);
     this.glass.emissiveMap = canvasTexture(64, 64, ctx => {
-      const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
-      g.addColorStop(0, '#fffbe3');
-      g.addColorStop(0.55, '#ffc277');
-      g.addColorStop(1, '#ed5d23');
+      const g = ctx.createRadialGradient(31, 22, 0, 32, 32, 43);
+      g.addColorStop(0, '#fff0c5');
+      g.addColorStop(0.45, '#e9a261');
+      g.addColorStop(1, '#7d482a');
       ctx.fillStyle = g;
       ctx.fillRect(0, 0, 64, 64);
     });
@@ -139,64 +161,126 @@ export class IndustrialLandmarks {
   }
 
   private buildOutpost(): THREE.Group {
-    const { rivetedIron: steel, oxidizedCopper: copper, warmWood: timber, rhodesBeaconCyan: blue,
-      concretePanel: white } = this.mats;
+    const { rivetedIron: steel, rhodesBeaconCyan: blue } = this.mats;
+    const copper = this.mats.oxidizedCopper.clone();
+    copper.color.setRGB(1.14, 1.07, 1.02);
+    copper.metalness = 0.33;
     const t = new Assembly();
-    t.box(white, [7, 10, 7], [0, 0, 0]);
-    t.box(steel, [7.14, 3.35, 7.14], [0, -3.325, 0]);
-    t.box(steel, [7.4, 0.26, 7.4], [0, 4.89, 0]);
-    t.box(this.yellow, [7.25, 0.13, 7.25], [0, 4.66, 0]);
-    t.part(stencil('04', 'SURVEY', '#52cabc'), new THREE.PlaneGeometry(3.4, 0.85), [0.4, -0.57, 3.52]);
-    for (const side of [-1, 1]) {
-      const x = 3.47 * side;
-      for (const z of [-3.47, 3.47]) t.box(steel, [0.32, 6.56, 0.32], [x, 1.54, z]);
-      t.beam(steel, 0.21, [x, -1.65, -3.37], [x, 4.7, 3.37]);
-      t.beam(steel, 0.21, [x, 4.7, -3.37], [x, -1.65, 3.37]);
-    }
+    const cladding = outpostCladding();
+    const ivory = 0xeee4d0;
+    const coldConcrete = 0xa5aba7;
+    const chalk = 0xf2eada;
+    const fadedBlue = 0x647f8d;
+    const blueGray = 0x455c6a;
+    const shadow = 0x283845;
+    const yellow = 0xcda34d;
+    const darkGlass = this.glass.clone();
+    darkGlass.emissive.setHex(0);
+    const panel = (tint: number, size: XYZ, at: XYZ, yaw = 0) =>
+      t.part(cladding, coat(new THREE.BoxGeometry(...size), tint), at, 0, yaw);
 
-    // Cantilevered observation room. Keep the central climbing strip clear.
-    t.box(timber, [3.4, 2.8, 3.8], [-4.3, 2.4, 0.6]);
-    t.box(copper, [3.7, 0.25, 4.1], [-4.3, 3.85, 0.6]);
-    t.box(timber, [3.4, 0.24, 5.6], [-5.05, 0.94, 1.1]);
-    for (const z of [-1.3, 1.1, 3.35]) {
-      t.beam(steel, 0.24, [-3.48, -1.7, z], [-6.52, 0.84, z]);
-      t.box(steel, [3.42, 0.2, 0.23], [-5.05, 0.74, z]);
-    }
-    for (let i = 0; i <= 4; i++) {
-      t.box(steel, [0.09, 0.89, 0.09], [-6.68, 1.46, -1.62 + i * 1.36]);
-      if (i > 0) t.box(steel, [0.09, 0.89, 0.09], [-6.68 + i * 0.79, 1.46, 3.82]);
-    }
-    for (const y of [1.43, 1.91]) {
-      t.box(this.yellow, [0.08, 0.08, 5.52], [-6.68, y, 1.1]);
-      t.box(this.yellow, [3.26, 0.08, 0.08], [-5.1, y, 3.82]);
-    }
-    // Porthole assembly, from outside in: iron collar, copper lip, shaded glass, muntins.
-    const port = (x: number, y: number, z: number, yaw = 0) => {
-      const at = (d: number): XYZ => [x + d * Math.sin(yaw), y, z + d * Math.cos(yaw)];
-      t.part(steel, new THREE.CylinderGeometry(0.63, 0.66, 0.16, 16), at(0.06), halfPi, yaw);
-      t.part(copper, new THREE.TorusGeometry(0.5, 0.075, 5, 16), at(0.157), 0, yaw);
-      t.part(this.glass, new THREE.CircleGeometry(0.49, 20), at(0.152), 0, yaw);
-      t.box(steel, [0.055, 0.96, 0.06], at(0.188), yaw);
-      t.box(steel, [0.96, 0.055, 0.06], at(0.188), yaw);
-    };
-    for (const x of [-0.36, 1.24]) for (const y of [1.15, 3.05]) port(x, y, 3.5);
-    port(-4.78, 2.47, 2.5);
-    port(-6, 2.47, 0.6, -halfPi);
-    for (const x of [-2, 0, 2]) port(x, 2.28, -3.5, Math.PI);
+    panel(ivory, [6.96, 9.39, 6.96], [0, -0.305, 0]);
+    panel(blueGray, [7.04, 0.76, 7.04], [0, -4.58, 0]);
+    panel(coldConcrete, [7.06, 0.15, 7.06], [0, -4.12, 0]);
+    panel(chalk, [0.92, 7.36, 0.13], [2.99, 0.62, 3.49]);
+    panel(coldConcrete, [1.16, 7.97, 0.1], [-2.81, 0.62, 3.48]);
+    panel(fadedBlue, [6.08, 1.56, 0.086], [-0.38, 0.73, 3.48]);
+    panel(fadedBlue, [4.8, 1.92, 0.08], [3.48, -2.53, -0.85], halfPi);
+    panel(blueGray, [3.04, 2.53, 0.083], [3.48, 0.71, -1.35], halfPi);
+    panel(chalk, [6.98, 0.42, 7.01], [0, 4.49, 0.02]);
+    panel(shadow, [7.07, 0.11, 7.08], [0, 4.73, 0.05]);
 
-    // Offset risers with rolled elbows, clamped joints and hand wheels.
-    for (const [x, y] of [[-2.52, 3.62], [-1.79, 2.02], [2.62, 3.16]]) {
-      t.part(copper, new THREE.CylinderGeometry(0.168, 0.168, y + 4.8, 10), [x, (y - 4.8) / 2, 3.85]);
-      t.part(copper, new THREE.TorusGeometry(0.46, 0.168, 8, 8, halfPi), [x, y, 3.39], 0, -halfPi);
-      for (const k of [-4.56, -1.62, 0.23, y - 0.2]) {
-        t.part(steel, new THREE.CylinderGeometry(0.235, 0.235, 0.15, 10), [x, k, 3.85]);
+    // The front and east roof edges show the broken depth of the concrete plate.
+    const roof = castSlab([
+      [-3.74, -3.71], [3.72, -3.71], [3.72, 1.73], [3.55, 2.03],
+      [3.41, 2.35], [3.55, 2.69], [3.73, 2.76], [3.73, 3.08],
+      [3.44, 3.26], [3.24, 3.5], [2.86, 3.4], [2.64, 3.78],
+      [-3.74, 3.78],
+    ], 0.31);
+    t.part(cladding, coat(roof, chalk), [0, 4.70, 0]);
+    panel(fadedBlue, [2.16, 0.32, 0.22], [-2.45, 4.79, -3.36]);
+
+    const peeled = paintPatch([
+      [-0.91, -0.4], [-0.66, -0.38], [-0.63, -0.48], [-0.39, -0.46],
+      [-0.23, -0.33], [0.04, -0.49], [0.23, -0.43], [0.4, -0.25], [0.77, -0.21],
+      [0.89, 0.12], [0.64, 0.19], [0.58, 0.31], [0.37, 0.27], [0.12, 0.38],
+      [-0.15, 0.23], [-0.4, 0.28], [-0.54, 0.12], [-0.83, 0.05],
+    ]);
+    t.part(cladding, coat(peeled.clone().scale(1.24, 0.73, 1), 0x8d9a93), [-1.83, 0.39, 3.529]);
+    t.part(cladding, coat(peeled, 0x9caba7), [3.521, -2.62, 0.22], 0, halfPi);
+    const fieldMark = new THREE.MeshLambertMaterial({
+      transparent: true, depthWrite: false,
+      map: canvasTexture(320, 128, ctx => {
+        ctx.fillStyle = '#a57d36';
+        ctx.fillRect(14, 15, 18, 97);
+        ctx.fillStyle = '#263b4a';
+        ctx.font = '900 88px sans-serif';
+        ctx.fillText('04', 46, 103);
+        ctx.font = 'bold 24px sans-serif';
+        ctx.fillText('SURVEY', 172, 74);
+      }),
+    });
+    t.part(fieldMark, new THREE.PlaneGeometry(2.56, 1.024), [0.9, -0.72, 3.505]);
+    t.part(fieldMark, new THREE.PlaneGeometry(1.93, 0.772), [3.541, -0.91, 1.21], 0, halfPi);
+
+    const windowBand = (origin: XYZ, yaw: number, width: number, height: number, count: number, lit: number) => {
+      const at = (x: number, y: number, z: number): XYZ => [
+        origin[0] + x * Math.cos(yaw) + z * Math.sin(yaw),
+        origin[1] + y,
+        origin[2] - x * Math.sin(yaw) + z * Math.cos(yaw),
+      ];
+      panel(shadow, [width + 0.18, height + 0.19, 0.10], at(0, 0, 0.055), yaw);
+      panel(fadedBlue, [width + 0.32, 0.15, 0.25], at(0, -height / 2 - 0.1, 0.08), yaw);
+      panel(coldConcrete, [width + 0.26, 0.13, 0.21], at(0, height / 2 + 0.09, 0.08), yaw);
+      const section = width / count;
+      for (let i = 0; i < count; i++) {
+        t.part(i === lit ? this.glass : darkGlass,
+          new THREE.PlaneGeometry(section - 0.064, height), at((i + 0.5) * section - width / 2, 0, 0.115), 0, yaw);
       }
-      if (x === -1.79) continue;
-      t.part(copper, new THREE.CylinderGeometry(0.12, 0.12, 0.5, 8), [x, -2.65, 4.06], halfPi);
-      t.ring(this.yellow, 0.35, 0.055, [x, -2.65, 4.3], 0);
-      t.box(this.yellow, [0.7, 0.06, 0.07], [x, -2.65, 4.3]);
-      t.box(this.yellow, [0.06, 0.7, 0.07], [x, -2.65, 4.3]);
+    };
+    windowBand([0.44, 2.69, 3.48], 0, 4.14, 1.63, 4, 1);
+    windowBand([3.48, 2.6, -0.92], halfPi, 4.06, 1.45, 4, 2);
+    windowBand([0.32, 2.46, -3.48], Math.PI, 4.54, 1.43, 4, 0);
+    panel(shadow, [2.91, 0.64, 0.086], [0.88, -2.87, 3.5]);
+    for (const y of [-3.06, -2.92, -2.78]) panel(blueGray, [2.75, 0.047, 0.105], [0.88, y, 3.55]);
+
+    // The raised side room sits on one intact corbel and a repaired steel brace.
+    panel(fadedBlue, [2.9, 2.73, 3.61], [-4.78, 2.36, 0.37]);
+    panel(blueGray, [2.94, 0.57, 3.64], [-4.78, 1.31, 0.37]);
+    panel(chalk, [3.22, 0.28, 3.94], [-4.86, 3.84, 0.37]);
+    windowBand([-4.67, 2.65, 2.177], 0, 2.56, 1.25, 3, 1);
+    windowBand([-6.231, 2.65, 0.31], -halfPi, 3.05, 1.25, 3, 0);
+    windowBand([-4.73, 2.65, -1.439], Math.PI, 2.54, 1.25, 3, -1);
+
+    const catwalk = castSlab([
+      [-6.7, -1.78], [-3.45, -1.78], [-3.45, 3.78], [-5.4, 3.78],
+      [-5.67, 3.58], [-5.98, 3.61], [-6.11, 3.38], [-6.57, 3.23], [-6.7, 2.91],
+    ], 0.31);
+    t.part(cladding, coat(catwalk, coldConcrete), [0, 0.68, 0]);
+    panel(chalk, [0.46, 0.47, 4.71], [-3.63, 0.64, 0.68]);
+    t.beam(steel, 0.24, [-3.49, -1.54, -1.12], [-6.48, 0.69, -1.12]);
+    t.beam(steel, 0.24, [-3.49, -1.54, 2.65], [-6.48, 0.69, 2.65]);
+    for (const z of [-1.56, -0.18, 1.17, 2.71]) panel(blueGray, [0.095, 0.89, 0.095], [-6.58, 1.42, z]);
+    for (const x of [-5.24, -4.38, -3.55]) panel(blueGray, [0.095, 0.89, 0.095], [x, 1.42, 3.66]);
+    panel(blueGray, [0.086, 0.074, 4.38], [-6.58, 1.42, 0.57]);
+    panel(yellow, [0.088, 0.088, 4.38], [-6.58, 1.84, 0.57]);
+    panel(blueGray, [1.83, 0.074, 0.086], [-4.4, 1.42, 3.66]);
+    panel(yellow, [1.83, 0.088, 0.088], [-4.4, 1.84, 3.66]);
+
+    // Front risers remain visible against the pier. The shorter service return runs under the catwalk.
+    for (const [x, y] of [[-2.8, 3.42], [-2.24, 1.88]]) {
+      t.part(copper, new THREE.CylinderGeometry(0.146, 0.146, y + 4.8, 10), [x, (y - 4.8) / 2, 3.76]);
+      t.part(copper, new THREE.TorusGeometry(0.32, 0.146, 7, 8, halfPi), [x, y, 3.44], 0, -halfPi);
+      for (const k of [-4.45, -1.56, 0.18, y - 0.2]) {
+        t.part(steel, new THREE.CylinderGeometry(0.194, 0.194, 0.12, 10), [x, k, 3.76]);
+      }
     }
+    t.part(copper, new THREE.CylinderGeometry(0.12, 0.12, 0.44, 8), [-2.8, -2.53, 3.93], halfPi);
+    t.ring(copper, 0.31, 0.053, [-2.8, -2.53, 4.15], 0);
+    panel(yellow, [0.57, 0.052, 0.06], [-2.8, -2.53, 4.15]);
+    panel(yellow, [0.052, 0.57, 0.06], [-2.8, -2.53, 4.15]);
+    t.part(copper, new THREE.CylinderGeometry(0.125, 0.125, 2.36, 10), [-3.61, -0.26, 2.5]);
+    t.part(copper, new THREE.TorusGeometry(0.32, 0.125, 7, 8, halfPi), [-3.61, -1.44, 2.82], Math.PI, -halfPi);
 
     // Chimney lip matches the smoke emitter (33.2, 12.6, -32.2).
     t.part(steel, new THREE.CylinderGeometry(0.47, 0.77, 2.57, 14, 1, true), [2.2, 6.27, 1.8]);
@@ -213,7 +297,12 @@ export class IndustrialLandmarks {
     }
     this.rotor.add(cups.build());
     this.rotor.position.set(-1.5, 8.25, -1.2);
-    return t.build().add(this.rotor);
+    return t.build().add(this.rotor, outpostGrowth([
+      { lip: [1.34, 5.01, 3.75], strip: [2.59, 0.81], yaw: 0, fall: 1.68 },
+      { lip: [3.72, 5.01, -1.07], strip: [2.32, 0.61], yaw: halfPi, fall: 1.89 },
+      { lip: [-5.28, 3.98, 2.33], strip: [1.89, 0.36], yaw: 0, fall: 1.08 },
+      { lip: [-6.66, 0.99, 1.13], strip: [2.62, 0.61], yaw: -halfPi, fall: 1.07 },
+    ]));
   }
 
   private buildMill(): THREE.Group {
@@ -401,7 +490,7 @@ export class IndustrialLandmarks {
   }
 
   animate(dt: number, title: boolean): void {
-    this.glass.emissiveIntensity = this.mats.nightWindowWarm.emissiveIntensity * 1.24;
+    this.glass.emissiveIntensity = Math.max(0, this.mats.nightWindowWarm.emissiveIntensity - 0.066) * 1.24;
     this.rotor.rotation.y += dt * 2.2;
     this.stabilizer.rotation.y += dt * 0.74;
     this.fallTime.value += dt;
