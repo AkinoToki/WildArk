@@ -60,7 +60,7 @@ export class PrtsHud {
         <div class="wa-title-panel">
           <div class="wa-kicker">泰拉高原　/　旧城遗址</div>
           <h1 class="wa-logo">WILD<span>ARK</span></h1>
-          <button class="wa-deploy-btn" id="wa-deploy-btn">进入沙盒演练 <span>DEPLOY</span>
+          <button class="wa-deploy-btn" id="wa-deploy-btn" disabled>正在载入干员 <span>LOADING</span>
             <svg width="25" height="16" viewBox="0 0 25 16" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
               <path d="M0 8h22m-7-7 7 7-7 7"/>
             </svg>
@@ -127,6 +127,7 @@ export class PrtsHud {
           <div class="wa-hint-row"><span>切换四相 / 轮盘</span><span class="wa-kbd">1-4 / E / Tab</span></div>
           <div class="wa-hint-row"><span>锁定 / 完美闪避</span><span class="wa-kbd">Q / Space</span></div>
           <div class="wa-hint-row"><span>反重力御杖飞行</span><span class="wa-kbd">R</span></div>
+          <div class="wa-hint-row" id="wa-clip-hint"><span>预览 / 退出倒地动作</span><span class="wa-kbd">K</span></div>
           <div class="wa-hint-row"><span>昼夜切换 / 音效</span><span class="wa-kbd">T / M</span></div>
           <div class="wa-hint-row"><span>重置实验场</span><span class="wa-kbd">Backspace</span></div>
           <div class="wa-field-tip">走进草地，切相后点按左键挥杖。<br>1 点燃　2 灭火　3 助燃　4 复绿<br>在火场上方展开滑翔翼，借热气流升空。</div>
@@ -301,6 +302,14 @@ export class PrtsHud {
     this.floatingLabels.push({ el, worldPos: worldPos.clone(), life: 0.9 });
   }
 
+  public enableDeploy(hasClip: boolean): void {
+    const button = this.titleEl.querySelector<HTMLButtonElement>('#wa-deploy-btn')!;
+    button.firstChild!.textContent = '进入沙盒演练 ';
+    button.querySelector('span')!.textContent = 'DEPLOY';
+    button.disabled = false;
+    if (!hasClip) this.hintsEl.querySelector('#wa-clip-hint')?.remove();
+  }
+
   public update(
     dt: number,
     state: PlayerHudState,
@@ -333,6 +342,7 @@ export class PrtsHud {
       climbing: 'CLIMB · 攀爬',
       riding: 'SKIMMER · 御杖飞行',
       dodging: 'DODGE',
+      defeated: state.hp > 0 ? 'PREVIEW · K 退出' : 'DEFEATED · Backspace 重置',
     };
     const loco = locoMap[state.locomotion];
     if (this.locoEl.textContent !== loco) this.locoEl.textContent = loco;

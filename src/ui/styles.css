@@ -120,7 +120,8 @@ canvas {
 }
 .wa-deploy-btn span { font: bold 11px var(--font-mono); letter-spacing: .08em; }
 .wa-deploy-btn svg { margin-left: 20px; }
-.wa-deploy-btn:hover { transform: translate(-2px, -2px); background: #ffe254; }
+.wa-deploy-btn:disabled { cursor: progress; opacity: .76; }
+.wa-deploy-btn:enabled:hover { transform: translate(-2px, -2px); background: #ffe254; }
 .wa-deploy-btn:active { transform: translate(2px, 2px); }
 .wa-disclaimer, .wa-shortcuts {
   font: 500 11px var(--font-ui);

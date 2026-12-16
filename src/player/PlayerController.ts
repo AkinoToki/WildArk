@@ -10,7 +10,7 @@ import { Traversal } from './Traversal';
 const RULES = chemistryRulesData;
 
 export type LocomotionState = 'grounded' | 'airborne' | 'gliding' | 'climbing' | 'riding' | 'dodging'
-  | 'crouching' | 'rolling';
+  | 'crouching' | 'rolling' | 'defeated';
 
 export interface PlayerHudState {
   phase: PhaseId;
@@ -49,9 +49,10 @@ export class PlayerController {
   public tacticalReflexTimer = 0;
   public chargeRatio = 0;
 
-  private staffGroup = new THREE.Group();
-  private staffCrystalMat!: THREE.MeshStandardMaterial;
-  private gliderMesh!: THREE.Group;
+  public readonly staffGroup = new THREE.Group();
+  public staffCrystalMat!: THREE.MeshStandardMaterial;
+  public readonly gliderMesh = new THREE.Group();
+  public get swinging(): boolean { return this.swingTimer > 0; }
   private swingTimer = 0;
   private dodgeTimer = 0;
   private dodgeDir = new THREE.Vector3();
@@ -196,7 +197,6 @@ export class PlayerController {
     this.group.add(this.staffGroup);
 
     // Deployable Rhodes Cyan Originium Glider Wings
-    this.gliderMesh = new THREE.Group();
     const wingMat = new THREE.MeshBasicMaterial({
       color: 0x38bdf8,
       transparent: true,
@@ -227,26 +227,45 @@ export class PlayerController {
     return 1.0;
   }
 
+  // Only preview from a standing surface. Never use a preview to revive a player.
+  public toggleDefeatPreview(): void {
+    if (this.hp <= 0) return;
+    if (this.locomotion === 'grounded') this.locomotion = 'defeated';
+    else if (this.locomotion === 'defeated') this.locomotion = 'grounded';
+  }
+
   public update(rawDt: number, input: InputSnapshot, wheelOpen: boolean): void {
     this.elapsed += rawDt;
     const dt = Math.min(rawDt, 0.05);
+
+    // 1. Camera look, also available during the clip preview.
+    if (!wheelOpen) {
+      this.yaw -= input.mouseDX * this.sensitivity;
+      this.pitch = THREE.MathUtils.clamp(this.pitch + input.mouseDY * this.sensitivity, -.55, 1.05);
+    }
+
+    if (this.hp <= 0 || this.locomotion === 'defeated') {
+      this.locomotion = 'defeated';
+      this.traversal.reset();
+      this.lockedTarget = null;
+      this.chargeRatio = this.tacticalReflexTimer = this.swingTimer = this.rollProgress = 0;
+      this.velocity.set(0, Math.min(0,this.velocity.y) - 24 * dt, 0);
+      this.traversal.move(this.position, this.velocity, dt, false);
+      this.updateVisuals(dt,input);
+      this.updateCamera(false,dt);
+      return;
+    }
 
     if (this.tacticalReflexTimer > 0) {
       this.tacticalReflexTimer = Math.max(0, this.tacticalReflexTimer - dt);
     }
 
-    // 1. Phase switching
+    // 2. Phase switching
     if (input.selectSlot !== null) {
       this.setPhase(PHASE_ORDER[input.selectSlot - 1]);
     } else if (input.cyclePhasePressed) {
       const idx = (PHASE_ORDER.indexOf(this.activePhase) + 1) % PHASE_ORDER.length;
       this.setPhase(PHASE_ORDER[idx]);
-    }
-
-    // 2. Camera look (frozen while Tab color wheel is open)
-    if (!wheelOpen) {
-      this.yaw -= input.mouseDX * this.sensitivity;
-      this.pitch = Math.max(-0.55, Math.min(1.05, this.pitch + input.mouseDY * this.sensitivity));
     }
 
     // 3. Lock-on toggle

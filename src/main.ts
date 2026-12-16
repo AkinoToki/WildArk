@@ -17,6 +17,9 @@ import { reflectInLake } from './visuals/LakeReflection';
 import { createProceduralMaterials } from './visuals/ProceduralMaterials';
 import { HighlightBloom } from './visuals/HighlightBloom';
 import { OperatorRig } from './visuals/OperatorRig';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import rabbitUrl from './assets/characters/wildark-rabbit/Web/WildArk-Rabbit-Web.glb?url';
+import { RabbitRig } from './visuals/RabbitRig';
 import { CastFlash } from './visuals/CastFlash';
 import { ArtsVfx } from './visuals/ArtsVfx';
 
@@ -73,6 +76,10 @@ async function bootstrap(): Promise<void> {
   const sound = new SoundSynth();
   const hud = new PrtsHud(app);
   const input = new InputManager(renderer.domElement);
+  const rabbit = new GLTFLoader().loadAsync(rabbitUrl).catch(error => {
+    console.warn('Unable to load the Web rabbit. Using the field operator.', error);
+    return null;
+  });
 
   let water!: InteractiveWater;
 
@@ -118,7 +125,17 @@ async function bootstrap(): Promise<void> {
   resetArena();
 
   const player = new PlayerController(scene, camera, physics, energy, sound);
-  const rig = new OperatorRig(player);
+  // Let the title and time controls render while the embedded atlas decodes.
+  let rig: RabbitRig | OperatorRig;
+  rabbit.then(asset => {
+    try {
+      rig = asset ? new RabbitRig(player,asset) : new OperatorRig(player);
+    } catch (error) {
+      console.warn('Unexpected rabbit rig. Using the field operator.',error);
+      rig = new OperatorRig(player);
+    }
+    hud.enableDeploy(rig instanceof RabbitRig);
+  });
   const artsVfx = new ArtsVfx(physics);
   const contact = new ContactShade(physics);
   physics.world.updateSceneQueries();
@@ -138,6 +155,8 @@ async function bootstrap(): Promise<void> {
     input.requestLock();
     sound.playUiSwitch();
     hud.pushLog('C 蹲行　V 翻滚　向前贴墙攀爬　H 查看操作');
+    if (rig instanceof OperatorRig) hud.pushLog('兔耳干员载入失败，已启用备用模型');
+    else hud.pushLog('地面站立时按 K 预览干员动作，移动鼠标可环绕观察');
   };
 
   hud.onSelectPhaseFromWheel = (phase) => {
@@ -243,7 +262,10 @@ async function bootstrap(): Promise<void> {
       sound.playUiSwitch();
     }
 
-    const wheelOpen = snap.tabHeld;
+    if (snap.previewDefeatPressed && !snap.resetPressed && rig instanceof RabbitRig) {
+      player.toggleDefeatPreview();
+    }
+    const wheelOpen = snap.tabHeld && player.locomotion !== 'defeated';
     hud.setWheelOpen(wheelOpen, player.activePhase);
 
     const worldScale = wheelOpen ? 0.2 : player.getTimeScale();
@@ -251,7 +273,7 @@ async function bootstrap(): Promise<void> {
 
     flashes.update(scaledDt);
     player.update(rawDt, snap, wheelOpen);
-    rig.update(rawDt);
+    rig.update(rawDt,atmosphere.liveSunColor);
 
     if (physics.isInWater(player.position)) {
       playerWaterRippleTimer += rawDt;
@@ -288,7 +310,7 @@ async function bootstrap(): Promise<void> {
     );
 
     const hudState = player.getHudState();
-    hudState.aiming = snap.aimHeld;
+    hudState.aiming = snap.aimHeld && player.locomotion !== 'defeated';
     hud.update(rawDt, hudState, arena.landmarks, camera);
     draw(elapsed);
     requestAnimationFrame(frame);

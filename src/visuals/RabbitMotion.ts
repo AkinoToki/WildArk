@@ -1,0 +1,207 @@
+import * as THREE from 'three';
+import type { PlayerController } from '../player/PlayerController';
+
+const { clamp, damp, lerp, smoothstep } = THREE.MathUtils;
+const { sin, cos, PI } = Math;
+
+// Angles below are in the GLB's rest frame (+Y up, +Z forward). The bind
+// frames of the left and right limbs are different, notably at the elbows.
+// Conjugate each delta into the parent's rest axes before applying it.
+function joint(bone: THREE.Bone) {
+  const intoParent = bone.parent!.getWorldQuaternion(new THREE.Quaternion()).invert();
+  const rest = bone.getWorldQuaternion(new THREE.Quaternion());
+  const delta = new THREE.Quaternion();
+  const angles = new THREE.Euler();
+  return (x: number, y = 0, z = 0) => {
+    delta.setFromEuler(angles.set(x, y, z, 'YXZ'));
+    bone.quaternion.copy(intoParent).multiply(delta).multiply(rest);
+  };
+}
+
+type FindBone = (name: string) => THREE.Bone;
+function limb(find: FindBone, left: boolean) {
+  const side = left ? 'Left' : 'Right', suffix = left ? 'L' : 'R';
+  const thigh = find(side+'UpLeg'), shin = find(side+'Leg'), ankle = find(side+'Foot');
+  const hip = thigh.getWorldPosition(new THREE.Vector3());
+  const knee = shin.getWorldPosition(new THREE.Vector3());
+  const foot = ankle.getWorldPosition(new THREE.Vector3());
+  const upper = Math.hypot(hip.y-knee.y, hip.z-knee.z);
+  const lower = Math.hypot(knee.y-foot.y, knee.z-foot.z);
+  const upperAngle = Math.atan2(hip.z-knee.z,hip.y-knee.y);
+  const lowerAngle = Math.atan2(knee.z-foot.z,knee.y-foot.y);
+  return {
+    sign: left ? 1 : -1, upper, lower, upperAngle, lowerAngle,
+    thigh: joint(thigh), shin: joint(shin), ankle: joint(ankle),
+    arm: joint(find(side+'Arm')), elbow: joint(find(side+'ForeArm')), hand: joint(find(side+'Hand')),
+    ear: joint(find('WA_Ear_'+suffix+'_01')), tip: joint(find('WA_Ear_'+suffix+'_02')),
+    lock: joint(find('WA_Fringe_'+suffix+'_01')), end: joint(find('WA_Fringe_'+suffix+'_02')),
+    skirtFront: joint(find('WA_Skirt_F'+suffix+'_01')), skirtBack: joint(find('WA_Skirt_B'+suffix+'_01')),
+    coat: joint(find('WA_Coat_'+suffix+'_01')), lapel: joint(find('WA_Coat_F'+suffix+'_01')),
+    cuff: joint(find('WA_Coat_F'+suffix+'_02')),
+  };
+}
+
+/** Procedural tracks for the Web skin. Only the controller advances world space. */
+export class RabbitMotion {
+  readonly palm: THREE.Bone;
+  private readonly hips: THREE.Bone;
+  private readonly restHip: THREE.Vector3;
+  private readonly spine;
+  private readonly chest;
+  private readonly neck;
+  private readonly head;
+  private readonly limbs;
+  private readonly digits;
+  private readonly tail;
+  private readonly skirt;
+  private readonly coat;
+  private clock = 0;
+  private stride = 0;
+  private running = 0;
+  private jump = 0;
+  private crouch = 0;
+  private dash = 0;
+  private landing = 0;
+  private lastVy = 0;
+  private strafe = 0;
+  private forward = 1;
+  private aim = 0;
+  private swing = 0;
+  curl = 0;
+  climb = 0;
+  glide = 0;
+  ride = 0;
+  fold = 0;
+
+  constructor(skeleton: THREE.Skeleton) {
+    const find = (name: string) => {
+      const bone = skeleton.getBoneByName(name.startsWith('WA_') ? name : 'mixamorig'+name);
+      if (!bone) throw new Error('Missing rabbit joint '+name);
+      return bone;
+    };
+    this.hips = find('Hips');
+    this.restHip = this.hips.position.clone();
+    this.spine = joint(find('Spine'));
+    this.chest = joint(find('Spine2'));
+    this.neck = joint(find('Neck'));
+    this.head = joint(find('Head'));
+    this.palm = find('RightHand');
+    this.digits = ['Index','Middle','Ring','Pinky'].flatMap(name =>
+      [.93,1.05,.65].map((angle,i) => {
+        const bone = find('RightHand'+name+(i+1));
+        const bind = bone.quaternion.clone();
+        const across = new THREE.Vector3(1,0,0);
+        return (curl: number) => bone.quaternion.setFromAxisAngle(across,curl*angle).premultiply(bind);
+      }));
+    this.limbs = [limb(find,true),limb(find,false)];
+    this.tail = [1,2,3,4].map(n => joint(find('WA_Pony_C_0'+n)));
+    this.skirt = [joint(find('WA_Skirt_F_01')),joint(find('WA_Skirt_B_01'))];
+    this.coat = [joint(find('WA_Coat_B_01')),joint(find('WA_Coat_B_02'))];
+  }
+
+  update(p: PlayerController, dt: number) {
+    const t = this.clock += dt;
+    const { velocity: v, locomotion: state, mantleProgress: mantle } = p;
+    const angle = p.group.rotation.y, speed = Math.hypot(v.x,v.z);
+    const low = state === 'crouching', roll = state === 'rolling' ? p.rollProgress : 0;
+    const ground = state === 'grounded' || low, climbing = state === 'climbing';
+    const vault = sin(PI * mantle);
+    if (speed > .1) {
+      this.forward = damp(this.forward, -(v.x*sin(angle)+v.z*cos(angle))/speed, 18, dt);
+      this.strafe = damp(this.strafe, (v.z*sin(angle)-v.x*cos(angle))/speed, 18, dt);
+    }
+    const pace = climbing ? Math.hypot(speed,v.y) * 3.35 : speed * (low ? 3.55 : 1.86);
+    this.stride += dt * Math.min(18.5,pace) * (climbing && v.y < 0 ? -1 : 1);
+    this.running = damp(this.running,ground ? Math.min(1,speed / (low ? 3.15 : 9.8)) : 0,15,dt);
+    this.crouch = damp(this.crouch, +(low || state === 'rolling'),22,dt);
+    this.curl = smoothstep(roll,0,.21) * (1-smoothstep(roll,.76,1));
+    this.climb = damp(this.climb,climbing ? 1-smoothstep(mantle,.48,.9) : 0,18,dt);
+    this.glide = damp(this.glide,+(state === 'gliding'),12,dt);
+    this.ride = damp(this.ride,+(state === 'riding'),15,dt);
+    this.jump = damp(this.jump,+(state === 'airborne'),15,dt);
+    this.dash = damp(this.dash,+(state === 'dodging'),22,dt);
+    this.aim = damp(this.aim,p.chargeRatio,16,dt);
+    this.swing = damp(this.swing,+p.swinging,22,dt);
+    if (ground && this.lastVy < -3) this.landing = Math.min(1,-this.lastVy/17);
+    this.lastVy = v.y;
+    this.landing *= Math.exp(-10*dt);
+
+    const { stride, running: run, curl, climb, jump, glide, ride, dash } = this;
+    const fold = this.fold = Math.max(this.crouch,curl);
+    const flight = glide + ride;
+    const breath = sin(t*2.94), strideWave = sin(stride);
+    const rest = Math.max(0,1-run-climb-jump-flight-fold-dash);
+    const sink = .007 + .003*breath + run*(.018 + .014*cos(2*stride))
+      + .111*fold + .049*this.landing + .033*climb;
+    const lean = lerp(.032+.018*breath+.27*run*(1-.8*fold)+.58*fold+.4*dash+.18*jump+.38*flight+
+      .12*climb+.4*vault+.19*this.landing,1.23,curl);
+    this.hips.position.copy(this.restHip);
+    this.hips.position.y -= sink;
+    this.hips.position.z -= .047*fold + .078*climb;
+    this.hips.position.x += .005*rest*sin(t*1.47) + .012*run*cos(stride);
+    this.spine(.58*lean,-.12*run*strideWave,.028*run*cos(stride));
+    this.chest(.42*lean,.22*this.swing-.15*this.aim,-.11*run*this.strafe);
+    this.neck(-.24*lean,0,-.027*rest*sin(t*1.36));
+    this.head(lerp(-.47*lean+.019*sin(t*2.94-.3)-.17*climb+.15*fold,.43,curl),
+      rest*(.104*sin(t*.92)+.026*sin(2*t))+.1*climb*this.strafe,.022*sin(t*2));
+
+    const grasp = clamp(1-glide-climb-ride-curl,0,1);
+    for (const flex of this.digits) flex(grasp);
+    let front = 0, back = 0;
+    for (const leg of this.limbs) {
+      const s = leg.sign, step = s*strideWave, lift = Math.max(0,s*cos(stride));
+      const reach = .78*step+.24*s;
+      // Two-link sagittal solve. The ankle stays flat in stance, then toes
+      // point down on the return stroke. Reverse and side-step in aim mode.
+      const dz = lerp(-.018 + .024*s*rest + .049*fold + (.117-.046*fold)*step*run*this.forward,
+        .083+.028*reach,climb);
+      const dy = leg.upper+leg.lower - sink - run*lift*(.091-.04*fold) - climb*(.052+.045*reach);
+      const knee = Math.acos(clamp((dy*dy+dz*dz-leg.upper**2-leg.lower**2)/(2*leg.upper*leg.lower),-1,1));
+      const thigh = -Math.atan2(dz,dy)-Math.atan2(leg.lower*sin(knee),leg.upper+leg.lower*cos(knee));
+      const weight = Math.max(0,1-flight-jump-dash);
+      const upper = lerp((thigh-leg.upperAngle)*weight + jump*(-.46+.33*s) +
+        ride*(-.8+.32*s)+.29*glide+dash*(.62*s-.38),-1.76+.12*s,curl);
+      const lower = lerp((knee-leg.lowerAngle+leg.upperAngle)*weight + jump*.88 +
+        ride*(1.2-.17*s)+.45*glide+.75*dash,2.15,curl);
+      const side = .28*run*step*this.strafe + s*(.058*fold+.105*climb+.07*ride);
+      leg.thigh(upper,0,side);
+      leg.shin(lower);
+      leg.ankle(lerp(-upper-lower+.36*run*lift,.25,Math.min(1,jump+flight+curl)),0,-side);
+      const forward = Math.max(0,-upper), behind = Math.max(0,upper);
+      front = Math.max(front,forward);
+      back = Math.max(back,behind);
+      leg.skirtFront(-.68*forward,0,.08*s*fold);
+      leg.skirtBack(.76*behind+.052*run,0,.07*s*fold);
+      leg.lapel(-.57*forward+.043*sin(t*4+s),0,s*(.08+.13*fold));
+      leg.cuff(.13*run+.07*sin(4*t+s));
+      leg.coat(.12*run+.25*flight+.067*sin(4.16*t+s),0,s*(.07+.13*fold));
+
+      // Keep the staff hand relatively quiet while the free arm counter-swings.
+      const right = s < 0;
+      const wave = run*step*(right ? .29 : .68)*this.forward;
+      const arm = wave + lean*.45 - .25*jump - .24*fold - (right ? .51*this.aim+.48*this.swing : 0);
+      leg.arm(lerp(lerp(arm,-1.77+.75*reach+vault,climb),-1.89,curl),0,
+        s*(-.21+.22*climb+.82*glide+.22*ride+.14*fold));
+      leg.elbow(lerp(lerp(right ? -1.1-.23*this.aim : -.31-.56*run,-.8-.56*reach,climb),-1.26,curl));
+      leg.hand(right ? -.16 : .095);
+      const flick = .14*Math.pow(Math.max(0,sin(t*2.7+.38*s)),18)*rest;
+      const ear = -.33*run-.43*flight-.045*sin(t*3+s)-flick-1.8*fold-.42*curl-.28*climb;
+      leg.ear(ear,0,-s*(.041*sin(t*2.8+s)+.15*fold));
+      leg.tip(-.11*run+.075*sin(t*4.43+s)+flick-.4*fold-.3*curl);
+      leg.lock(.12*run+.07*flight+.031*sin(t*4+s));
+      leg.end(.09*sin(t*5+s)+.13*run);
+    }
+    // In the palm's local frame +X points along the knuckles and +Z
+    // through the palm. Turn the thumb upwards while gripping the shaft.
+    this.palm.rotateY(-1.37*grasp);
+    this.skirt[0](-.53*front);
+    this.skirt[1](.69*back+.09*run);
+    this.coat[0](.7*back+.17*run+.25*flight+.047*sin(4*t));
+    this.coat[1](.1*run+.075*sin(4.2*t-.7));
+    for (let i=0;i<this.tail.length;i++) {
+      const wind = .055*sin(3.2*t-.83*i)+.105*run*cos(stride-1.14*i);
+      this.tail[i](wind + (i===0 ? .38*run+.42*flight+.21*fold : .06*flight),
+        0,.075*sin(2.7*t-.52*i)+.09*run*sin(stride-.67*i));
+    }
+  }
+}

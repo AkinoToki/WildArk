@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { PlayerController } from '../player/PlayerController';
-import { dressStaff, fieldCloth, makeTorso, makeLimbs } from './FieldOperator';
+import { prepareEquipment, makeTorso, makeLimbs } from './FieldOperator';
 
 const { damp, clamp, lerp, smoothstep } = THREE.MathUtils;
 const THIGH = .32, SHIN = .30, SOLE = .1585;
@@ -108,24 +108,9 @@ export class OperatorRig {
   private supportY = Infinity;
 
   constructor(private player: PlayerController) {
-    // Leave controller-owned meshes intact and use the staff as the animation socket.
-    for (const part of player.group.children) {
-      if (part instanceof THREE.Group && part.children.some(m => m instanceof THREE.Mesh && m.geometry instanceof THREE.OctahedronGeometry)) {
-        this.staff = part;
-        for (const item of part.children) {
-          item.position.y -= .85;
-          if (item instanceof THREE.Mesh && item.geometry instanceof THREE.OctahedronGeometry
-            && item.material instanceof THREE.MeshStandardMaterial) this.crystal = item.material;
-        }
-      } else if (part instanceof THREE.Mesh) {
-        part.visible = false;
-      } else if (part instanceof THREE.Group) {
-        // Controller toggles glider visibility, keep its placeholder panels hidden.
-        for (const panel of part.children) panel.visible = false;
-      }
-    }
-    const mat = fieldCloth();
-    if (this.staff) dressStaff(this.staff, mat);
+    this.staff = player.staffGroup;
+    this.crystal = player.staffCrystalMat;
+    const mat = prepareEquipment(player);
     player.group.add(this.root);
     const { torso, head, ears } = makeTorso(this.root, mat);
     this.torso = torso;

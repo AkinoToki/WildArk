@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { PlayerController } from '../player/PlayerController';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { getBrushField } from './BrushField';
@@ -218,7 +219,7 @@ function makeCoattail(side: number, torso: THREE.Mesh, mat: THREE.Material) {
   return skirt.mount(torso,mat,side*.134,.105,.201);
 }
 
-function makeSail(side: number, torso: THREE.Mesh, mat: THREE.Material) {
+export function makeSail(side: number, torso: THREE.Object3D, mat: THREE.Material) {
   const wing = new Section();
   // Three tapered vanes, each swept backwards along the span.
   for (let i = 0; i < 3; i++) {
@@ -268,6 +269,18 @@ export function makeLimbs(root: THREE.Group, torso: THREE.Mesh, mat: THREE.Mater
 }
 
 // Reuse the controller's animated staff socket and the colour-changing crystal.
+// Both visual rigs keep the controller's phase crystal, swing and flight pivot.
+export function prepareEquipment(player: PlayerController) {
+  for (const part of player.group.children) {
+    if (part !== player.staffGroup) part.visible = false;
+  }
+  for (const panel of player.gliderMesh.children) panel.visible = false;
+  for (const part of player.staffGroup.children) part.position.y -= .85;
+  const mat = fieldCloth();
+  dressStaff(player.staffGroup, mat);
+  return mat;
+}
+
 // An open asymmetrical gimbal keeps the skyline visible through its centre.
 export function dressStaff(staff: THREE.Group, mat: THREE.Material) {
   const casing = new Section();

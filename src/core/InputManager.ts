@@ -19,6 +19,7 @@ export interface InputSnapshot {
   letGoPressed: boolean;
   interactPressed: boolean;
   resetPressed: boolean;
+  previewDefeatPressed: boolean;
   toggleHintsPressed: boolean;
   cyclePhasePressed: boolean;
   cycleTimePressed: boolean;
@@ -181,6 +182,7 @@ export class InputManager {
       letGoPressed: this.keysPressed.has('KeyC'),
       interactPressed: this.keysPressed.has('KeyF'),
       resetPressed: this.keysPressed.has('Backspace'),
+      previewDefeatPressed: this.keysPressed.has('KeyK'),
       toggleHintsPressed: this.keysPressed.has('KeyH'),
       cyclePhasePressed: this.keysPressed.has('KeyE'),
       cycleTimePressed: this.keysPressed.has('KeyT'),
