@@ -1,0 +1,811 @@
+import * as THREE from 'three';
+import chemistryRulesData from '../../data/chemistry_rules.json';
+import { EnergyCircuit, PHASE_CONFIGS, PHASE_ORDER } from '../arts/EnergyCircuit';
+import type { PhaseId } from '../arts/types';
+import type { InputSnapshot } from '../core/InputManager';
+import type { SoundSynth } from '../core/SoundSynth';
+import type { PhysicsWorld, SandboxBody } from '../physics/PhysicsWorld';
+
+const RULES = chemistryRulesData;
+
+export type LocomotionState = 'grounded' | 'airborne' | 'gliding' | 'climbing' | 'riding' | 'dodging';
+
+export interface PlayerHudState {
+  phase: PhaseId;
+  sp: Record<PhaseId, number>;
+  hp: number;
+  maxHp: number;
+  locomotion: LocomotionState;
+  aiming: boolean;
+  chargeRatio: number; // 0..1 for T2 Brush/Arts Charge Ring
+  lockedTargetLabel: string | null;
+  yawDeg: number;
+  position: THREE.Vector3;
+  tacticalReflexTimer: number;
+  pendingTetherLabel: string | null;
+}
+
+export class PlayerController {
+  public readonly group = new THREE.Group();
+  public readonly camera: THREE.PerspectiveCamera;
+  public readonly energy: EnergyCircuit;
+  public readonly sound: SoundSynth;
+  public readonly physics: PhysicsWorld;
+
+  public position = new THREE.Vector3(0, 1.5, 22);
+  public velocity = new THREE.Vector3();
+  public yaw = 0; // radians (0 faces -Z North)
+  public pitch = 0.24;
+  public activePhase: PhaseId = 'thermal';
+  public locomotion: LocomotionState = 'grounded';
+  public hp = 5;
+  public readonly maxHp = 5;
+
+  public lockedTarget: SandboxBody | null = null;
+  public tacticalReflexTimer = 0;
+  public chargeRatio = 0;
+
+  private staffGroup = new THREE.Group();
+  private staffCrystalMat!: THREE.MeshStandardMaterial;
+  private gliderMesh!: THREE.Group;
+  private swingTimer = 0;
+  private dodgeTimer = 0;
+  private dodgeDir = new THREE.Vector3();
+  private coyoteTimer = 0;
+  private activeLadderIdx = -1;
+  private lastPadBounce = -10;
+  private elapsed = 0;
+  private sensitivity = 0.0024;
+
+  public onCastEffect?: (msg: string, phase?: PhaseId, comboId?: string) => void;
+
+  constructor(
+    scene: THREE.Scene,
+    camera: THREE.PerspectiveCamera,
+    physics: PhysicsWorld,
+    energy: EnergyCircuit,
+    sound: SoundSynth
+  ) {
+    this.camera = camera;
+    this.physics = physics;
+    this.energy = energy;
+    this.sound = sound;
+    this.buildOperatorMesh();
+    scene.add(this.group);
+    this.resetPosition();
+  }
+
+  public resetPosition(): void {
+    this.position.set(0, 1.4, 22);
+    this.velocity.set(0, 0, 0);
+    this.yaw = 0;
+    this.pitch = 0.22;
+    this.locomotion = 'grounded';
+    this.hp = this.maxHp;
+    this.lockedTarget = null;
+    this.tacticalReflexTimer = 0;
+    this.chargeRatio = 0;
+    this.energy.resetAll();
+  }
+
+  /**
+   * Stylized Rhodes Island Field Operator inspired by Amonitto (@rT8ChfHbFiesRdN):
+   * crisp pop-industrial charcoal jacket, off-white tactical collar/scarf,
+   * Rhodes cyan visor accent, chunky silhouette, and Quad-Phase Originium Staff.
+   */
+  private buildOperatorMesh(): void {
+    const charcoal = new THREE.MeshStandardMaterial({ color: 0x22262e, roughness: 0.6 });
+    const offWhite = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.45 });
+    const rhodesCyan = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0ea5e9,
+      emissiveIntensity: 0.55,
+    });
+    const skin = new THREE.MeshStandardMaterial({ color: 0xfde2c8, roughness: 0.65 });
+    const darkHair = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.7 });
+
+    // Torso / Tactical Jacket
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.88, 0.42), charcoal);
+    torso.position.y = 1.05;
+    torso.castShadow = true;
+    this.group.add(torso);
+
+    // Crisp off-white Rhodes Island tactical scarf/collar & shoulder stripe
+    const collar = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.22, 0.48), offWhite);
+    collar.position.y = 1.44;
+    this.group.add(collar);
+
+    const badge = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.24, 0.44), rhodesCyan);
+    badge.position.set(0.32, 1.15, 0);
+    this.group.add(badge);
+
+    // Tactical Backpack
+    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.56, 0.26), offWhite);
+    pack.position.set(0, 1.12, 0.3);
+    pack.castShadow = true;
+    this.group.add(pack);
+
+    // Head + stylized hood/visor
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.5, 0.48), skin);
+    head.position.y = 1.82;
+    head.castShadow = true;
+    this.group.add(head);
+
+    const hairCap = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.34, 0.54), darkHair);
+    hairCap.position.set(0, 1.98, 0.04);
+    this.group.add(hairCap);
+
+    // Expressive tactical cat/fox ear silhouette (Arknights staple!)
+    for (const sx of [-0.2, 0.2]) {
+      const ear = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.26, 4), darkHair);
+      ear.position.set(sx, 2.26, 0.02);
+      ear.rotation.z = sx > 0 ? -0.18 : 0.18;
+      this.group.add(ear);
+    }
+
+    // Legs / chunky tactical boots (Dripknights nod!)
+    for (const sx of [-0.18, 0.18]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.62, 0.26), charcoal);
+      leg.position.set(sx, 0.36, 0);
+      leg.castShadow = true;
+      this.group.add(leg);
+      const boot = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.18, 0.36), offWhite);
+      boot.position.set(sx, 0.1, -0.04);
+      this.group.add(boot);
+    }
+
+    // Quad-Phase Originium Arts Staff
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 2.2, 8), charcoal);
+    pole.position.y = 0.85;
+    this.staffGroup.add(pole);
+
+    this.staffCrystalMat = new THREE.MeshStandardMaterial({
+      color: 0xff5b3a,
+      emissive: 0xff5b3a,
+      emissiveIntensity: 0.9,
+      roughness: 0.15,
+    });
+    const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.26, 0), this.staffCrystalMat);
+    crystal.position.y = 2.02;
+    this.staffGroup.add(crystal);
+
+    const halo = new THREE.Mesh(
+      new THREE.TorusGeometry(0.38, 0.04, 6, 16),
+      new THREE.MeshBasicMaterial({ color: 0xf8fafc })
+    );
+    halo.position.y = 2.02;
+    this.staffGroup.add(halo);
+
+    this.staffGroup.position.set(0.55, 0.25, -0.15);
+    this.group.add(this.staffGroup);
+
+    // Deployable Rhodes Cyan Originium Glider Wings
+    this.gliderMesh = new THREE.Group();
+    const wingMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.7,
+      side: THREE.DoubleSide,
+    });
+    for (const sx of [-1, 1]) {
+      const wing = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.05, 0.65), wingMat);
+      wing.position.set(sx * 0.95, 1.85, 0.25);
+      wing.rotation.z = sx * -0.14;
+      this.gliderMesh.add(wing);
+    }
+    this.gliderMesh.visible = false;
+    this.group.add(this.gliderMesh);
+  }
+
+  public setPhase(phase: PhaseId): void {
+    if (this.activePhase === phase) return;
+    this.activePhase = phase;
+    const cfg = PHASE_CONFIGS[phase];
+    this.staffCrystalMat.color.set(cfg.colorHex);
+    this.staffCrystalMat.emissive.set(cfg.colorHex);
+    this.sound.playUiSwitch(phase);
+  }
+
+  public getTimeScale(): number {
+    if (this.tacticalReflexTimer > 0) return 0.25;
+    return 1.0;
+  }
+
+  public update(rawDt: number, input: InputSnapshot, wheelOpen: boolean): void {
+    this.elapsed += rawDt;
+    const dt = Math.min(rawDt, 0.05);
+
+    if (this.tacticalReflexTimer > 0) {
+      this.tacticalReflexTimer = Math.max(0, this.tacticalReflexTimer - dt);
+    }
+
+    // 1. Phase switching
+    if (input.selectSlot !== null) {
+      this.setPhase(PHASE_ORDER[input.selectSlot - 1]);
+    } else if (input.cyclePhasePressed) {
+      const idx = (PHASE_ORDER.indexOf(this.activePhase) + 1) % PHASE_ORDER.length;
+      this.setPhase(PHASE_ORDER[idx]);
+    }
+
+    // 2. Camera look (frozen while Tab color wheel is open)
+    if (!wheelOpen) {
+      this.yaw -= input.mouseDX * this.sensitivity;
+      this.pitch = Math.max(-0.55, Math.min(1.05, this.pitch + input.mouseDY * this.sensitivity));
+    }
+
+    // 3. Lock-on toggle
+    if (input.lockOnPressed) {
+      if (this.lockedTarget) {
+        this.lockedTarget = null;
+      } else {
+        this.lockedTarget = this.findNearestCombatUnit(24);
+      }
+      this.sound.playUiSwitch();
+    }
+    if (this.lockedTarget && (this.lockedTarget.state.destroyed || this.physics.getBodyPos(this.lockedTarget).distanceTo(this.position) > 30)) {
+      this.lockedTarget = null;
+    }
+
+    // 4. Toggle R-Key Anti-Gravity Arts Skimmer (御杖飞行)
+    if (input.ridePressed) {
+      if (this.locomotion === 'riding') {
+        this.locomotion = 'airborne';
+      } else {
+        this.locomotion = 'riding';
+        this.velocity.y = Math.max(this.velocity.y, 4.5);
+        this.sound.playCast(this.activePhase, true);
+        this.onCastEffect?.('反重力御杖飞行启动！（Space 爬升 / Shift 加速 / R 降落）', this.activePhase, 'arts_skimmer_flight');
+      }
+    }
+
+    // 5. Update locomotion state machine
+    this.updateLocomotion(dt, input);
+
+    // 6. Combat & Originium Arts casting
+    if (!wheelOpen) {
+      this.updateCasting(dt, input);
+    }
+
+    // 7. SP floor regen & visual updates
+    this.energy.tick(dt);
+    this.updateVisuals(dt, input);
+    this.updateCamera(input.aimHeld);
+  }
+
+  private updateLocomotion(dt: number, input: InputSnapshot): void {
+    const forward = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+    const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
+    const moveDir = new THREE.Vector3()
+      .addScaledVector(forward, -input.moveZ)
+      .addScaledVector(right, input.moveX);
+    if (moveDir.lengthSq() > 0.01) moveDir.normalize();
+
+    // Check near-miss projectile for Tactical Reflex during dodge!
+    if (this.locomotion === 'dodging') {
+      this.dodgeTimer -= dt;
+      this.position.addScaledVector(this.dodgeDir, 15.5 * dt);
+      for (const ep of this.physics.enemyProjectiles) {
+        if (!ep.reflected && ep.position.distanceTo(this.position) < 3.6 && this.tacticalReflexTimer <= 0) {
+          this.tacticalReflexTimer = 1.75;
+          this.sound.playTacticalReflex();
+          this.onCastEffect?.('战术神经加速触发！（Tactical Reflex · 慢动作反击窗口）', 'cryo', 'tactical_reflex_dodge');
+        }
+      }
+      if (this.dodgeTimer <= 0) {
+        this.locomotion = 'grounded';
+      }
+      this.resolveGroundCollision(dt);
+      return;
+    }
+
+    // R-Key Anti-Gravity Arts Skimmer flight
+    if (this.locomotion === 'riding') {
+      const speed = input.sprint ? 21 : 13.5;
+      const targetVx = moveDir.x * speed;
+      const targetVz = moveDir.z * speed;
+      this.velocity.x = THREE.MathUtils.lerp(this.velocity.x, targetVx, 6 * dt);
+      this.velocity.z = THREE.MathUtils.lerp(this.velocity.z, targetVz, 6 * dt);
+      const climb = (input.jumpHeld ? 1 : 0) - (input.letGoPressed ? 1 : 0);
+      const targetVy = climb !== 0 ? climb * 9.5 : Math.sin(this.elapsed * 3) * 0.4;
+      this.velocity.y = THREE.MathUtils.lerp(this.velocity.y, targetVy, 5 * dt);
+
+      this.position.addScaledVector(this.velocity, dt);
+      this.position.y = Math.max(1.2, Math.min(34, this.position.y));
+      if (Math.random() < 0.35) {
+        const cfg = PHASE_CONFIGS[this.activePhase];
+        this.physics.spawnBurst(
+          this.position.clone().add(new THREE.Vector3(0, 0.3, 0)),
+          new THREE.Color(cfg.colorHex).getHex(),
+          1
+        );
+      }
+      this.clampArenaBounds();
+      return;
+    }
+
+    // Vine Ladder Climbing
+    if (this.locomotion === 'climbing') {
+      const ladder = this.physics.ladders[this.activeLadderIdx];
+      if (!ladder || input.letGoPressed) {
+        this.locomotion = 'airborne';
+        this.activeLadderIdx = -1;
+      } else if (input.jumpPressed) {
+        this.locomotion = 'airborne';
+        this.velocity.copy(ladder.normal).multiplyScalar(7.5);
+        this.velocity.y = 9.5;
+        this.activeLadderIdx = -1;
+      } else {
+        this.velocity.set(0, -input.moveZ * 6.5, 0);
+        this.position.y += this.velocity.y * dt;
+        if (this.position.y >= ladder.basePos.y + ladder.height) {
+          // Mantle onto top ledge!
+          this.position.addScaledVector(ladder.normal, -1.1);
+          this.position.y = ladder.basePos.y + ladder.height + 0.4;
+          this.locomotion = 'grounded';
+          this.activeLadderIdx = -1;
+        } else if (this.position.y <= ladder.basePos.y + 0.2 && input.moveZ > 0) {
+          this.locomotion = 'grounded';
+          this.activeLadderIdx = -1;
+        }
+        return;
+      }
+    } else {
+      // Auto-grab vine ladder when moving toward it
+      for (let i = 0; i < this.physics.ladders.length; i++) {
+        const l = this.physics.ladders[i];
+        const dx = this.position.x - l.basePos.x;
+        const dz = this.position.z - l.basePos.z;
+        const horiz = Math.hypot(dx, dz);
+        if (
+          horiz < 1.35 &&
+          this.position.y >= l.basePos.y - 0.5 &&
+          this.position.y <= l.basePos.y + l.height - 0.4 &&
+          input.moveZ < -0.1
+        ) {
+          this.locomotion = 'climbing';
+          this.activeLadderIdx = i;
+          this.velocity.set(0, 0, 0);
+          return;
+        }
+      }
+    }
+
+    // Check Surface Patches under player (ice slide / repulsion pad / thermal updraft)
+    let onIce = false;
+    let inUpdraft = false;
+    for (const patch of this.physics.patches) {
+      const horiz = Math.hypot(this.position.x - patch.position.x, this.position.z - patch.position.z);
+      const dy = this.position.y - patch.position.y;
+      if (patch.kind === 'ice_slide' && horiz <= patch.radius + 0.5 && Math.abs(dy) < 1.6) {
+        onIce = true;
+      } else if (
+        patch.kind === 'repulsion_pad' &&
+        this.position.distanceTo(patch.position) <= patch.radius + 0.85 &&
+        this.elapsed - this.lastPadBounce > 0.32
+      ) {
+        this.lastPadBounce = this.elapsed;
+        this.velocity.copy(patch.normal).multiplyScalar(RULES.sandbox.repulsionLaunchSpeed);
+        if (patch.normal.y < 0.4) {
+          // Wall bounce gives upward boost for canyon wall-jumping!
+          this.velocity.y = Math.max(this.velocity.y, 12.0);
+        }
+        this.locomotion = 'airborne';
+        this.sound.playBounce();
+        this.physics.spawnBurst(this.position, 0xfacc15, 12);
+        this.onCastEffect?.('斥力弹板跃迁！空中按 Space 可展开源石滑翔翼', 'kinetic', 'player_repulsion_jump');
+      } else if (
+        patch.hasUpdraft &&
+        horiz <= RULES.sandbox.updraftRadius &&
+        dy >= -0.5 &&
+        dy <= RULES.sandbox.updraftHeight
+      ) {
+        inUpdraft = true;
+      }
+    }
+
+    // Locked-on Dodge (Space)
+    if (input.jumpPressed && this.lockedTarget && this.locomotion === 'grounded') {
+      this.locomotion = 'dodging';
+      this.dodgeTimer = 0.26;
+      this.dodgeDir.copy(moveDir.lengthSq() > 0.01 ? moveDir : right);
+      this.sound.playUiSwitch();
+      return;
+    }
+
+    // Horizontal movement (smooth friction vs slippery ice slide!)
+    const maxSpeed = input.sprint ? 12.2 : 8.2;
+    const accel = onIce ? 2.8 : this.locomotion === 'grounded' ? 18.0 : 7.5;
+    const targetVx = moveDir.x * (onIce ? maxSpeed * 1.45 : maxSpeed);
+    const targetVz = moveDir.z * (onIce ? maxSpeed * 1.45 : maxSpeed);
+
+    if (moveDir.lengthSq() > 0.01) {
+      this.velocity.x = THREE.MathUtils.lerp(this.velocity.x, targetVx, Math.min(1, accel * dt));
+      this.velocity.z = THREE.MathUtils.lerp(this.velocity.z, targetVz, Math.min(1, accel * dt));
+    } else if (!onIce) {
+      const damp = this.locomotion === 'grounded' ? 14.0 : 1.5;
+      this.velocity.x = THREE.MathUtils.lerp(this.velocity.x, 0, Math.min(1, damp * dt));
+      this.velocity.z = THREE.MathUtils.lerp(this.velocity.z, 0, Math.min(1, damp * dt));
+    } else {
+      // Slide smoothly on ice!
+      this.velocity.x *= Math.pow(0.75, dt);
+      this.velocity.z *= Math.pow(0.75, dt);
+    }
+
+    // Jump & Mid-air Glide
+    if (this.locomotion === 'grounded') {
+      this.coyoteTimer = 0.14;
+    } else {
+      this.coyoteTimer = Math.max(0, this.coyoteTimer - dt);
+    }
+
+    if (input.jumpPressed) {
+      if (this.coyoteTimer > 0) {
+        this.velocity.y = 10.6;
+        this.locomotion = 'airborne';
+        this.coyoteTimer = 0;
+        this.sound.playUiSwitch();
+      } else if (this.locomotion === 'airborne') {
+        this.locomotion = 'gliding';
+      } else if (this.locomotion === 'gliding') {
+        this.locomotion = 'airborne';
+      }
+    }
+
+    // Gravity & Updraft lift
+    if (this.locomotion === 'gliding') {
+      if (inUpdraft) {
+        this.velocity.y = Math.min(11.5, this.velocity.y + RULES.sandbox.updraftLiftAccel * dt);
+      } else {
+        this.velocity.y = Math.max(-2.6, this.velocity.y - 6.5 * dt);
+      }
+    } else {
+      this.velocity.y -= 24.0 * dt;
+    }
+
+    // Integrate & resolve collisions against ground/platforms/walls
+    this.position.addScaledVector(this.velocity, dt);
+    this.resolveGroundCollision(dt);
+    this.clampArenaBounds();
+
+    // Update character facing
+    if (this.lockedTarget) {
+      const toT = this.physics.getBodyPos(this.lockedTarget).sub(this.position);
+      this.group.rotation.y = Math.atan2(-toT.x, -toT.z);
+    } else if (input.aimHeld) {
+      this.group.rotation.y = this.yaw;
+    } else if (moveDir.lengthSq() > 0.02) {
+      const targetYaw = Math.atan2(-moveDir.x, -moveDir.z);
+      let diff = targetYaw - this.group.rotation.y;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      this.group.rotation.y += diff * Math.min(1, 12 * dt);
+    }
+  }
+
+  private resolveGroundCollision(_dt: number): void {
+    // Raycast straight down from chest to stand cleanly on terrain, towers, ice cubes, and bridges
+    const origin = new THREE.Vector3(this.position.x, this.position.y + 1.1, this.position.z);
+    const hit = this.physics.raycast(origin, new THREE.Vector3(0, -1, 0), 1.45);
+    if (hit && this.velocity.y <= 0.1) {
+      const groundY = hit.point.y;
+      if (this.position.y <= groundY + 0.18) {
+        this.position.y = groundY;
+        this.velocity.y = 0;
+        this.locomotion = 'grounded';
+        return;
+      }
+    }
+
+    // Water wading safety floor (player can wade in shallow lake or jump onto ice bridges)
+    if (this.position.y < 0.0) {
+      this.position.y = 0.0;
+      this.velocity.y = 0;
+      this.locomotion = 'grounded';
+    } else if (this.locomotion === 'grounded' && (!hit || this.position.y > hit.point.y + 0.35)) {
+      this.locomotion = 'airborne';
+    }
+  }
+
+  private clampArenaBounds(): void {
+    this.position.x = Math.max(-47, Math.min(47, this.position.x));
+    this.position.z = Math.max(-47, Math.min(47, this.position.z));
+  }
+
+  private updateCasting(dt: number, input: InputSnapshot): void {
+    const cfg = PHASE_CONFIGS[this.activePhase];
+
+    if (input.aimHeld) {
+      // Holding RMB: tap LMB -> T1 flick, hold LMB -> fill charge ring -> T2 High Arts!
+      if (input.lmbHeld) {
+        this.chargeRatio = Math.min(1, this.chargeRatio + dt / 0.55);
+      }
+      if (input.lmbReleased) {
+        if (this.chargeRatio >= 0.92) {
+          this.castTier2();
+        } else {
+          this.castTier1();
+        }
+        this.chargeRatio = 0;
+      }
+    } else {
+      this.chargeRatio = Math.max(0, this.chargeRatio - dt * 4);
+      // Not aiming: tap LMB -> T0 melee strike, hold >= 0.42s -> 360 Spin Attack!
+      if (input.lmbReleased) {
+        const isSpin = input.lmbHoldDuration >= 0.42;
+        this.performMelee(isSpin, cfg.t0.baseDamage);
+      }
+    }
+  }
+
+  private getAimRay(): { origin: THREE.Vector3; dir: THREE.Vector3 } {
+    const dir = new THREE.Vector3();
+    this.camera.getWorldDirection(dir);
+    const origin = this.camera.position.clone().addScaledVector(dir, 1.5);
+    return { origin, dir };
+  }
+
+  private performMelee(isSpin: boolean, baseDamage: number): void {
+    this.swingTimer = isSpin ? 0.45 : 0.25;
+    this.sound.playMelee(this.activePhase);
+    const cfg = PHASE_CONFIGS[this.activePhase];
+    const radius = isSpin ? 4.4 : 3.4;
+    const forward = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+    const center = this.position.clone().add(new THREE.Vector3(0, 1.0, 0));
+
+    this.physics.spawnBurst(
+      center.clone().addScaledVector(forward, isSpin ? 0 : 1.6),
+      new THREE.Color(cfg.colorHex).getHex(),
+      isSpin ? 18 : 8
+    );
+
+    for (const sb of [...this.physics.bodies]) {
+      if (sb.state.destroyed) continue;
+      const bPos = this.physics.getBodyPos(sb);
+      const toB = bPos.clone().sub(center);
+      const dist = toB.length();
+      if (dist > radius) continue;
+      if (!isSpin && dist > 1.2 && toB.clone().normalize().dot(forward) < 0.15) continue;
+
+      this.physics.applyStimulusToBody(
+        sb,
+        {
+          phase: this.activePhase,
+          tier: 't0',
+          thermalDelta: cfg.t0.thermalDelta * (isSpin ? 1.4 : 1.0),
+          kineticImpulse: cfg.t0.kineticImpulse * (isSpin ? 1.5 : 1.0),
+          baseDamage: Math.round(baseDamage * (isSpin ? 1.45 : 1.0)),
+          isPhysicalImpact: true,
+        },
+        forward
+      );
+    }
+  }
+
+  private castTier1(): void {
+    if (!this.energy.trySpend(this.activePhase, 't1')) {
+      this.onCastEffect?.('该相位技力（SP）不足！请切换相位或采集源石簇', this.activePhase);
+      return;
+    }
+    this.sound.playCast(this.activePhase, false);
+    const { origin, dir } = this.getAimRay();
+    const hit = this.physics.raycast(origin, dir, 48);
+    const cfg = PHASE_CONFIGS[this.activePhase];
+
+    if (!hit) return;
+    this.physics.spawnBurst(hit.point, new THREE.Color(cfg.colorHex).getHex(), 10);
+
+    if (this.activePhase === 'thermal') {
+      if (hit.body) {
+        this.physics.applyStimulusToBody(
+          hit.body,
+          {
+            phase: 'thermal',
+            tier: 't1',
+            thermalDelta: cfg.t1.thermalDelta,
+            kineticImpulse: cfg.t1.kineticImpulse,
+            baseDamage: cfg.t1.baseDamage,
+          },
+          dir
+        );
+      } else {
+        this.physics.spawnSurfacePatch('burning_zone', hit.point, hit.normal, 2.0, false);
+      }
+    } else if (this.activePhase === 'cryo') {
+      if (this.physics.isInWater(hit.point)) {
+        this.physics.spawnIceCube(hit.point);
+      } else if (hit.body && hit.body.state.traits.has('CombatUnit')) {
+        this.physics.applyStimulusToBody(
+          hit.body,
+          {
+            phase: 'cryo',
+            tier: 't1',
+            thermalDelta: cfg.t1.thermalDelta,
+            kineticImpulse: cfg.t1.kineticImpulse,
+            baseDamage: cfg.t1.baseDamage,
+          },
+          dir
+        );
+      } else {
+        this.physics.spawnSurfacePatch('ice_slide', hit.point, hit.normal, 3.0, false);
+        this.onCastEffect?.('凝霜滑道铺设完成！（超低摩擦滑行 & 冰壶推箱）', 'cryo', 'cryo_ice_slide');
+      }
+    } else if (this.activePhase === 'kinetic') {
+      this.physics.spawnSurfacePatch('repulsion_pad', hit.point, hit.normal, 2.4, false);
+      this.onCastEffect?.('斥力弹跳场已部署！（可弹飞玩家、重物与敌方炮弹）', 'kinetic', 'kinetic_repulsion_pad');
+    } else if (this.activePhase === 'bio') {
+      if (hit.body) {
+        this.physics.applyStimulusToBody(
+          hit.body,
+          {
+            phase: 'bio',
+            tier: 't1',
+            thermalDelta: 0,
+            kineticImpulse: cfg.t1.kineticImpulse,
+            baseDamage: cfg.t1.baseDamage,
+          },
+          dir
+        );
+      }
+    }
+  }
+
+  private castTier2(): void {
+    if (!this.energy.trySpend(this.activePhase, 't2')) {
+      this.onCastEffect?.('高阶重构技力（12 SP）不足！', this.activePhase);
+      return;
+    }
+    this.sound.playCast(this.activePhase, true);
+    const { origin, dir } = this.getAimRay();
+    const hit = this.physics.raycast(origin, dir, 56);
+    const cfg = PHASE_CONFIGS[this.activePhase];
+    if (!hit) return;
+
+    if (this.activePhase === 'thermal') {
+      this.physics.triggerExplosion(hit.point, cfg.t2.explosionRadius ?? 5.5, cfg.t2.kineticImpulse, 'thermal');
+      const isGrass = hit.body?.state.traits.has('Flammable') || hit.point.y < 0.6;
+      this.physics.spawnSurfacePatch('burning_zone', hit.point, hit.normal, 3.2, isGrass);
+      if (isGrass) {
+        this.onCastEffect?.('炎爆熔弹点燃地表，生成上升热气流！（跳起按 Space 滑翔升空）', 'thermal', 'thermal_updraft');
+      }
+    } else if (this.activePhase === 'cryo') {
+      if (hit.body && hit.body.state.traits.has('CombatUnit')) {
+        this.physics.applyStimulusToBody(
+          hit.body,
+          {
+            phase: 'cryo',
+            tier: 't2',
+            thermalDelta: -100,
+            kineticImpulse: cfg.t2.kineticImpulse,
+            baseDamage: cfg.t2.baseDamage,
+          },
+          dir
+        );
+      } else {
+        this.physics.spawnIceCube(hit.point);
+      }
+    } else if (this.activePhase === 'kinetic') {
+      if (hit.body && (hit.body.state.traits.has('MovableBody') || hit.body.state.traits.has('CombatUnit'))) {
+        this.physics.applyStimulusToBody(
+          hit.body,
+          {
+            phase: 'kinetic',
+            tier: 't2',
+            thermalDelta: 0,
+            kineticImpulse: 0,
+            baseDamage: cfg.t2.baseDamage,
+          },
+          dir
+        );
+      } else {
+        // If aimed at terrain, deploy an extra-large repulsion trampoline!
+        this.physics.spawnSurfacePatch('repulsion_pad', hit.point, hit.normal, 3.3, false);
+      }
+    } else if (this.activePhase === 'bio') {
+      // Smart branching by hit surface trait: Wall -> Vine Ladder, Movable -> Spring Tether, Mechanical -> Jam!
+      if (Math.abs(hit.normal.y) < 0.35 && hit.body?.state.traits.has('ClimbableWall')) {
+        this.physics.spawnVineLadder(hit.point, hit.normal, 10.0);
+      } else if (hit.body && hit.body.state.traits.has('Mechanical')) {
+        this.physics.applyStimulusToBody(
+          hit.body,
+          { phase: 'bio', tier: 't2', thermalDelta: 0, kineticImpulse: 0, baseDamage: 0 },
+          dir
+        );
+      } else if (hit.body && (hit.body.state.traits.has('MovableBody') || hit.body.state.traits.has('CombatUnit'))) {
+        this.physics.tryLinkBioTether(hit.body);
+        if (hit.body.state.traits.has('CombatUnit')) {
+          this.physics.applyStimulusToBody(
+            hit.body,
+            { phase: 'bio', tier: 't2', thermalDelta: 0, kineticImpulse: 0, baseDamage: cfg.t2.baseDamage, bioBindSec: 4.0 },
+            dir
+          );
+        }
+      } else if (Math.abs(hit.normal.y) < 0.35) {
+        this.physics.spawnVineLadder(hit.point, hit.normal, 8.5);
+      } else {
+        this.physics.spawnBurst(hit.point, 0x34d399, 14);
+      }
+    }
+  }
+
+  private findNearestCombatUnit(maxRange: number): SandboxBody | null {
+    let best: SandboxBody | null = null;
+    let bestDist = maxRange;
+    for (const sb of this.physics.bodies) {
+      if (sb.state.destroyed || !sb.state.traits.has('CombatUnit')) continue;
+      const d = this.physics.getBodyPos(sb).distanceTo(this.position);
+      if (d < bestDist) {
+        bestDist = d;
+        best = sb;
+      }
+    }
+    return best;
+  }
+
+  private updateVisuals(dt: number, _input: InputSnapshot): void {
+    this.group.position.copy(this.position);
+    this.gliderMesh.visible = this.locomotion === 'gliding';
+
+    if (this.locomotion === 'riding') {
+      this.staffGroup.position.set(0, 0.32, 0);
+      this.staffGroup.rotation.set(Math.PI / 2, 0, 0);
+    } else if (this.swingTimer > 0) {
+      this.swingTimer = Math.max(0, this.swingTimer - dt);
+      const t = this.swingTimer / 0.25;
+      this.staffGroup.position.set(0.55, 0.6, -0.5);
+      this.staffGroup.rotation.set(-1.1, t * Math.PI * 1.4, 0.4);
+    } else {
+      this.staffGroup.position.set(0.55, 0.25 + Math.sin(this.elapsed * 3.5) * 0.05, -0.15);
+      this.staffGroup.rotation.set(0.15, 0, -0.12);
+    }
+  }
+
+  private updateCamera(aiming: boolean): void {
+    const dist = aiming ? 4.4 : this.locomotion === 'riding' ? 9.5 : 7.8;
+    const shoulderRight = aiming ? 1.15 : 0.35;
+    const heightOffset = aiming ? 2.15 : 2.55;
+
+    const camOffset = new THREE.Vector3(
+      Math.sin(this.yaw) * Math.cos(this.pitch) * dist + Math.cos(this.yaw) * shoulderRight,
+      Math.sin(this.pitch) * dist + heightOffset,
+      Math.cos(this.yaw) * Math.cos(this.pitch) * dist - Math.sin(this.yaw) * shoulderRight
+    );
+
+    const targetCamPos = this.position.clone().add(camOffset);
+    targetCamPos.y = Math.max(0.8, targetCamPos.y);
+    this.camera.position.lerp(targetCamPos, 0.25);
+
+    const lookAt = this.position.clone().add(new THREE.Vector3(0, 1.75, 0));
+    if (this.lockedTarget && !aiming) {
+      const tPos = this.physics.getBodyPos(this.lockedTarget);
+      lookAt.lerp(tPos, 0.45);
+    } else if (aiming) {
+      const forward = new THREE.Vector3(
+        -Math.sin(this.yaw) * Math.cos(this.pitch),
+        -Math.sin(this.pitch),
+        -Math.cos(this.yaw) * Math.cos(this.pitch)
+      );
+      lookAt.addScaledVector(forward, 18);
+    }
+    this.camera.lookAt(lookAt);
+  }
+
+  public getHudState(): PlayerHudState {
+    const deg = (((-this.yaw * 180) / Math.PI) % 360 + 360) % 360;
+    return {
+      phase: this.activePhase,
+      sp: this.energy.getAllSp(),
+      hp: this.hp,
+      maxHp: this.maxHp,
+      locomotion: this.locomotion,
+      aiming: this.chargeRatio > 0,
+      chargeRatio: this.chargeRatio,
+      lockedTargetLabel: this.lockedTarget ? this.lockedTarget.state.label : null,
+      yawDeg: deg,
+      position: this.position.clone(),
+      tacticalReflexTimer: this.tacticalReflexTimer,
+      pendingTetherLabel: this.physics.pendingTetherTarget
+        ? this.physics.pendingTetherTarget.state.label
+        : null,
+    };
+  }
+}

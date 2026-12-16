@@ -1,0 +1,1118 @@
+import RAPIER from '@dimforge/rapier3d-compat';
+import * as THREE from 'three';
+import chemistryRulesData from '../../data/chemistry_rules.json';
+import { calculateImpactDamage, resolveStimulus } from '../arts/ChemistryEngine';
+import type { PhaseId, SandboxEntityState, StimulusPayload, WorldTrait } from '../arts/types';
+
+const RULES = chemistryRulesData;
+
+export interface SandboxBody {
+  id: string;
+  mesh: THREE.Object3D;
+  body: RAPIER.RigidBody;
+  collider: RAPIER.Collider;
+  state: SandboxEntityState;
+  isDynamic: boolean;
+  baseColor: THREE.Color;
+  // Stasis fields
+  stasisStoredDir: THREE.Vector3;
+  stasisStoredPower: number;
+  stasisArrow?: THREE.Group;
+  stasisCage?: THREE.Mesh;
+  // Mechanical windmill helper
+  isWindmill?: boolean;
+  windmillAngle?: number;
+  // Respawn or special flags
+  isIceConstruct?: boolean;
+  prevVel: THREE.Vector3;
+  lastPadBounceTime: number;
+}
+
+export interface SurfacePatch {
+  id: string;
+  kind: 'ice_slide' | 'repulsion_pad' | 'burning_zone';
+  position: THREE.Vector3;
+  normal: THREE.Vector3;
+  radius: number;
+  remainingSec: number;
+  mesh: THREE.Group;
+  hasUpdraft: boolean;
+}
+
+export interface VineLadder {
+  id: string;
+  basePos: THREE.Vector3;
+  normal: THREE.Vector3;
+  height: number;
+  mesh: THREE.Group;
+}
+
+export interface BioTether {
+  id: string;
+  a: SandboxBody;
+  b: SandboxBody;
+  restLength: number;
+  mesh: THREE.Mesh;
+  remainingSec: number;
+}
+
+export interface EnemyProjectile {
+  id: string;
+  position: THREE.Vector3;
+  velocity: THREE.Vector3;
+  mesh: THREE.Mesh;
+  reflected: boolean;
+  life: number;
+}
+
+export interface ParticleBurst {
+  mesh: THREE.Mesh;
+  velocity: THREE.Vector3;
+  life: number;
+  maxLife: number;
+  gravity: number;
+}
+
+export interface SandboxEventCallbacks {
+  onReactionLog: (msg: string, phase?: PhaseId, comboId?: string) => void;
+  onFloatingNumber: (worldPos: THREE.Vector3, text: string, color: string) => void;
+  onSound: (kind: 'explosion' | 'shatter' | 'bounce' | 'cast' | 'reflex') => void;
+  onSpRefill: (phase: PhaseId, amount: number) => void;
+}
+
+export class PhysicsWorld {
+  public world!: RAPIER.World;
+  public readonly scene: THREE.Scene;
+  public readonly callbacks: SandboxEventCallbacks;
+
+  public bodies: SandboxBody[] = [];
+  public bodyByHandle = new Map<number, SandboxBody>();
+  public patches: SurfacePatch[] = [];
+  public ladders: VineLadder[] = [];
+  public tethers: BioTether[] = [];
+  public enemyProjectiles: EnemyProjectile[] = [];
+  public particles: ParticleBurst[] = [];
+
+  public readonly waterBounds = { minX: -40, maxX: -12, minZ: -18, maxZ: 14, surfaceY: 0.15 };
+  public pendingTetherTarget: SandboxBody | null = null;
+
+  private iceConstructs: SandboxBody[] = [];
+  private nextId = 1;
+  private elapsed = 0;
+
+  constructor(scene: THREE.Scene, callbacks: SandboxEventCallbacks) {
+    this.scene = scene;
+    this.callbacks = callbacks;
+  }
+
+  public async init(): Promise<void> {
+    await RAPIER.init();
+    this.world = new RAPIER.World({ x: 0, y: -22.0, z: 0 });
+  }
+
+  public clearDynamicWorld(): void {
+    for (const b of this.bodies) {
+      this.scene.remove(b.mesh);
+      if (b.stasisArrow) this.scene.remove(b.stasisArrow);
+      if (b.stasisCage) this.scene.remove(b.stasisCage);
+    }
+    for (const p of this.patches) this.scene.remove(p.mesh);
+    for (const l of this.ladders) this.scene.remove(l.mesh);
+    for (const t of this.tethers) this.scene.remove(t.mesh);
+    for (const ep of this.enemyProjectiles) this.scene.remove(ep.mesh);
+    for (const pt of this.particles) this.scene.remove(pt.mesh);
+
+    this.bodies = [];
+    this.bodyByHandle.clear();
+    this.patches = [];
+    this.ladders = [];
+    this.tethers = [];
+    this.enemyProjectiles = [];
+    this.particles = [];
+    this.iceConstructs = [];
+    this.pendingTetherTarget = null;
+    this.world = new RAPIER.World({ x: 0, y: -22.0, z: 0 });
+  }
+
+  public addStaticBox(
+    pos: THREE.Vector3,
+    halfExtents: THREE.Vector3,
+    mesh: THREE.Object3D,
+    label: string,
+    traits: WorldTrait[] = [],
+    rotation?: THREE.Quaternion
+  ): SandboxBody {
+    const rbDesc = RAPIER.RigidBodyDesc.fixed().setTranslation(pos.x, pos.y, pos.z);
+    if (rotation) {
+      rbDesc.setRotation({ x: rotation.x, y: rotation.y, z: rotation.z, w: rotation.w });
+    }
+    const body = this.world.createRigidBody(rbDesc);
+    const colDesc = RAPIER.ColliderDesc.cuboid(halfExtents.x, halfExtents.y, halfExtents.z)
+      .setFriction(RULES.sandbox.defaultFriction)
+      .setRestitution(0.08);
+    const collider = this.world.createCollider(colDesc, body);
+
+    mesh.position.copy(pos);
+    if (rotation) mesh.quaternion.copy(rotation);
+    this.scene.add(mesh);
+
+    const sb = this.registerBody(body, collider, mesh, label, traits, false, 0, 5);
+    return sb;
+  }
+
+  public addDynamicBox(
+    pos: THREE.Vector3,
+    halfExtents: THREE.Vector3,
+    mesh: THREE.Object3D,
+    label: string,
+    traits: WorldTrait[],
+    mass: number,
+    weightTier: number,
+    friction = RULES.sandbox.defaultFriction
+  ): SandboxBody {
+    const rbDesc = RAPIER.RigidBodyDesc.dynamic()
+      .setTranslation(pos.x, pos.y, pos.z)
+      .setLinearDamping(0.22)
+      .setAngularDamping(0.35);
+    const body = this.world.createRigidBody(rbDesc);
+    const colDesc = RAPIER.ColliderDesc.cuboid(halfExtents.x, halfExtents.y, halfExtents.z)
+      .setDensity(Math.max(0.2, mass / (8 * halfExtents.x * halfExtents.y * halfExtents.z)))
+      .setFriction(friction)
+      .setRestitution(0.18);
+    const collider = this.world.createCollider(colDesc, body);
+
+    mesh.position.copy(pos);
+    this.scene.add(mesh);
+
+    return this.registerBody(body, collider, mesh, label, traits, true, mass, weightTier);
+  }
+
+  public addDynamicSphere(
+    pos: THREE.Vector3,
+    radius: number,
+    mesh: THREE.Object3D,
+    label: string,
+    traits: WorldTrait[],
+    mass: number,
+    weightTier: number,
+    friction = 0.65
+  ): SandboxBody {
+    const rbDesc = RAPIER.RigidBodyDesc.dynamic()
+      .setTranslation(pos.x, pos.y, pos.z)
+      .setLinearDamping(0.18)
+      .setAngularDamping(0.25);
+    const body = this.world.createRigidBody(rbDesc);
+    const vol = (4 / 3) * Math.PI * radius * radius * radius;
+    const colDesc = RAPIER.ColliderDesc.ball(radius)
+      .setDensity(Math.max(0.2, mass / vol))
+      .setFriction(friction)
+      .setRestitution(0.28);
+    const collider = this.world.createCollider(colDesc, body);
+
+    mesh.position.copy(pos);
+    this.scene.add(mesh);
+
+    return this.registerBody(body, collider, mesh, label, traits, true, mass, weightTier);
+  }
+
+  private registerBody(
+    body: RAPIER.RigidBody,
+    collider: RAPIER.Collider,
+    mesh: THREE.Object3D,
+    label: string,
+    traits: WorldTrait[],
+    isDynamic: boolean,
+    mass: number,
+    weightTier: number
+  ): SandboxBody {
+    const id = `sb_${this.nextId++}`;
+    let baseColor = new THREE.Color('#cbd5e1');
+    if (mesh instanceof THREE.Mesh && mesh.material instanceof THREE.MeshStandardMaterial) {
+      baseColor = mesh.material.color.clone();
+    }
+
+    const sb: SandboxBody = {
+      id,
+      mesh,
+      body,
+      collider,
+      isDynamic,
+      baseColor,
+      stasisStoredDir: new THREE.Vector3(0, 0.3, -1),
+      stasisStoredPower: 0,
+      prevVel: new THREE.Vector3(),
+      lastPadBounceTime: -10,
+      state: {
+        id,
+        label,
+        traits: new Set(traits),
+        temperature: 0,
+        hp: traits.includes('Armored') ? 180 : 100,
+        maxHp: traits.includes('Armored') ? 180 : 100,
+        mass,
+        weightTier,
+        isBurning: false,
+        isFrozen: false,
+        isScorched: traits.includes('Scorched'),
+        isBound: false,
+        boundTimer: 0,
+        isJammed: false,
+        jamTimer: 0,
+        isStasis: false,
+        stasisTimer: 0,
+        volatileArmed: false,
+        volatileTimer: 0,
+        destroyed: false,
+      },
+    };
+    this.bodies.push(sb);
+    this.bodyByHandle.set(collider.handle, sb);
+    return sb;
+  }
+
+  public raycast(
+    origin: THREE.Vector3,
+    dir: THREE.Vector3,
+    maxDist: number
+  ): {
+    point: THREE.Vector3;
+    normal: THREE.Vector3;
+    body?: SandboxBody;
+    distance: number;
+  } | null {
+    const ray = new RAPIER.Ray(
+      { x: origin.x, y: origin.y, z: origin.z },
+      { x: dir.x, y: dir.y, z: dir.z }
+    );
+    const hit = this.world.castRayAndGetNormal(ray, maxDist, true);
+    if (!hit) return null;
+    const dist = hit.timeOfImpact;
+    const point = origin.clone().addScaledVector(dir, dist);
+    const normal = new THREE.Vector3(hit.normal.x, hit.normal.y, hit.normal.z).normalize();
+    const sb = this.bodyByHandle.get(hit.collider.handle);
+    return { point, normal, body: sb, distance: dist };
+  }
+
+  public isInWater(pos: THREE.Vector3): boolean {
+    const w = this.waterBounds;
+    return pos.x >= w.minX && pos.x <= w.maxX && pos.z >= w.minZ && pos.z <= w.maxZ && pos.y <= w.surfaceY + 0.35;
+  }
+
+  public spawnSurfacePatch(
+    kind: SurfacePatch['kind'],
+    pos: THREE.Vector3,
+    normal: THREE.Vector3,
+    radius = 2.6,
+    hasUpdraft = false
+  ): void {
+    const group = new THREE.Group();
+    const color =
+      kind === 'ice_slide' ? 0x38bdf8 : kind === 'repulsion_pad' ? 0xfacc15 : 0xff5b3a;
+
+    // Stylized graphic Rhodes Island patch ring + core
+    const discGeo = new THREE.CylinderGeometry(radius, radius * 1.04, 0.08, 24);
+    const discMat = new THREE.MeshStandardMaterial({
+      color,
+      emissive: color,
+      emissiveIntensity: kind === 'burning_zone' ? 0.85 : 0.45,
+      transparent: true,
+      opacity: kind === 'ice_slide' ? 0.72 : 0.82,
+      roughness: kind === 'ice_slide' ? 0.05 : 0.4,
+    });
+    const disc = new THREE.Mesh(discGeo, discMat);
+    group.add(disc);
+
+    const ringGeo = new THREE.RingGeometry(radius * 0.72, radius * 0.94, 24);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.75,
+    });
+    const ring = new THREE.Mesh(ringGeo, ringMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.05;
+    group.add(ring);
+
+    if (kind === 'repulsion_pad') {
+      // Tactile chevron upward arrow cue
+      const cone = new THREE.Mesh(
+        new THREE.ConeGeometry(0.45, 0.7, 4),
+        new THREE.MeshBasicMaterial({ color: 0x18181b })
+      );
+      cone.position.y = 0.45;
+      group.add(cone);
+    }
+
+    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), normal.clone().normalize());
+    group.quaternion.copy(q);
+    group.position.copy(pos).addScaledVector(normal, 0.05);
+    this.scene.add(group);
+
+    const duration =
+      kind === 'ice_slide' ? 10.0 : kind === 'repulsion_pad' ? 12.0 : 6.5;
+
+    this.patches.push({
+      id: `patch_${this.nextId++}`,
+      kind,
+      position: pos.clone(),
+      normal: normal.clone().normalize(),
+      radius,
+      remainingSec: duration,
+      mesh: group,
+      hasUpdraft,
+    });
+
+    if (this.patches.length > 26) {
+      const oldest = this.patches.shift();
+      if (oldest) this.scene.remove(oldest.mesh);
+    }
+  }
+
+  public spawnIceCube(pos: THREE.Vector3): SandboxBody {
+    const size = 1.65;
+    const group = new THREE.Group();
+    const mat = new THREE.MeshStandardMaterial({
+      color: 0x7dd3fc,
+      emissive: 0x0284c7,
+      emissiveIntensity: 0.28,
+      roughness: 0.08,
+      metalness: 0.1,
+      transparent: true,
+      opacity: 0.88,
+    });
+    const cube = new THREE.Mesh(new THREE.BoxGeometry(size, size, size), mat);
+    cube.castShadow = true;
+    cube.receiveShadow = true;
+    group.add(cube);
+
+    // Crisp graphic wireframe border (Amonitto pop-industrial vibe)
+    const edges = new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.BoxGeometry(size * 1.01, size * 1.01, size * 1.01)),
+      new THREE.LineBasicMaterial({ color: 0xe0f2fe })
+    );
+    group.add(edges);
+
+    const spawnPos = pos.clone();
+    spawnPos.y = Math.max(spawnPos.y + size * 0.55, this.waterBounds.surfaceY + 0.3);
+
+    const sb = this.addDynamicBox(
+      spawnPos,
+      new THREE.Vector3(size / 2, size / 2, size / 2),
+      group,
+      '凝霜冰立方',
+      ['MovableBody', 'Buoyant', 'Meltable', 'LowFriction'],
+      3.0,
+      2,
+      RULES.sandbox.iceFriction
+    );
+    sb.isIceConstruct = true;
+    this.iceConstructs.push(sb);
+
+    // Enforce max 3 ice cubes
+    while (this.iceConstructs.length > 3) {
+      const oldest = this.iceConstructs.shift();
+      if (oldest && !oldest.state.destroyed) {
+        this.destroyBody(oldest);
+      }
+    }
+
+    this.spawnBurst(spawnPos, 0x38bdf8, 12);
+    this.callbacks.onReactionLog('凝霜构筑：生成可推可浮的实心冰立方（最多3块）', 'cryo', 'cryo_construct');
+    return sb;
+  }
+
+  public spawnVineLadder(hitPoint: THREE.Vector3, normal: THREE.Vector3, height = 9.5): void {
+    const group = new THREE.Group();
+    const vineMat = new THREE.MeshStandardMaterial({
+      color: 0x22c55e,
+      emissive: 0x15803d,
+      emissiveIntensity: 0.35,
+      roughness: 0.55,
+    });
+    const rungMat = new THREE.MeshStandardMaterial({
+      color: 0xa7f3d0,
+      emissive: 0x34d399,
+      emissiveIntensity: 0.4,
+    });
+
+    // Two vertical crystal vine rails
+    for (const xOff of [-0.45, 0.45]) {
+      const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, height, 6), vineMat);
+      rail.position.set(xOff, height / 2, 0.16);
+      group.add(rail);
+    }
+    // Glowing climb rungs
+    const rungCount = Math.floor(height / 0.85);
+    for (let i = 0; i < rungCount; i++) {
+      const rung = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.12, 0.14), rungMat);
+      rung.position.set(0, 0.45 + i * 0.85, 0.18);
+      group.add(rung);
+    }
+
+    const basePos = hitPoint.clone();
+    basePos.y = Math.max(0.1, hitPoint.y - 1.2);
+    const flatNormal = new THREE.Vector3(normal.x, 0, normal.z).normalize();
+    const yaw = Math.atan2(flatNormal.x, flatNormal.z);
+    group.position.copy(basePos);
+    group.rotation.y = yaw;
+    this.scene.add(group);
+
+    this.ladders.push({
+      id: `ladder_${this.nextId++}`,
+      basePos,
+      normal: flatNormal,
+      height,
+      mesh: group,
+    });
+
+    while (this.ladders.length > 3) {
+      const oldest = this.ladders.shift();
+      if (oldest) this.scene.remove(oldest.mesh);
+    }
+
+    this.spawnBurst(hitPoint, 0x34d399, 14);
+    this.callbacks.onReactionLog('生息藤梯已沿墙面生长！（靠近自动攀爬，C 键脱离）', 'bio', 'bio_vine_ladder');
+  }
+
+  public tryLinkBioTether(target: SandboxBody): void {
+    if (!this.pendingTetherTarget || this.pendingTetherTarget.state.destroyed || this.pendingTetherTarget === target) {
+      this.pendingTetherTarget = target;
+      this.spawnBurst(this.getBodyPos(target), 0x34d399, 8);
+      this.callbacks.onReactionLog(
+        `生息藤索已锚定 [${target.state.label}] — 请对第二个物体施放 T2 完成弹性捆绑！`,
+        'bio'
+      );
+      return;
+    }
+
+    const a = this.pendingTetherTarget;
+    const b = target;
+    this.pendingTetherTarget = null;
+
+    const posA = this.getBodyPos(a);
+    const posB = this.getBodyPos(b);
+    const dist = Math.max(1.6, posA.distanceTo(posB) * 0.72);
+
+    const ropeMat = new THREE.MeshStandardMaterial({
+      color: 0x34d399,
+      emissive: 0x10b981,
+      emissiveIntensity: 0.65,
+    });
+    const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 1, 8), ropeMat);
+    this.scene.add(rope);
+
+    this.tethers.push({
+      id: `tether_${this.nextId++}`,
+      a,
+      b,
+      restLength: dist,
+      mesh: rope,
+      remainingSec: 18.0,
+    });
+
+    while (this.tethers.length > 2) {
+      const oldest = this.tethers.shift();
+      if (oldest) this.scene.remove(oldest.mesh);
+    }
+
+    this.spawnBurst(posB, 0x34d399, 14);
+    this.callbacks.onReactionLog(
+      `弹性藤索已捆绑 [${a.state.label}] ↔ [${b.state.label}]！`,
+      'bio',
+      'bio_spring_tether'
+    );
+  }
+
+  public applyStimulusToBody(
+    sb: SandboxBody,
+    stimulus: StimulusPayload,
+    hitDir: THREE.Vector3
+  ): void {
+    if (sb.state.destroyed) return;
+
+    // If object is currently in Stasis, hits accumulate massive directional kinetic energy!
+    if (sb.state.isStasis && (stimulus.tier === 't0' || stimulus.isExplosion || stimulus.phase === 'kinetic')) {
+      const addPow = stimulus.isExplosion
+        ? RULES.sandbox.stasisHitImpulse * 2.1
+        : RULES.sandbox.stasisHitImpulse;
+      sb.stasisStoredPower = Math.min(RULES.sandbox.stasisMaxImpulse, sb.stasisStoredPower + addPow);
+      const flatDir = hitDir.clone().normalize();
+      flatDir.y = Math.max(0.22, flatDir.y + 0.25);
+      sb.stasisStoredDir.copy(flatDir.normalize());
+      this.updateStasisVisual(sb);
+      this.spawnBurst(this.getBodyPos(sb), 0xfacc15, 10);
+      this.callbacks.onFloatingNumber(
+        this.getBodyPos(sb).add(new THREE.Vector3(0, 1.4, 0)),
+        `蓄能 ${Math.round(sb.stasisStoredPower)}`,
+        '#facc15'
+      );
+      this.callbacks.onSound('bounce');
+      return;
+    }
+
+    const res = resolveStimulus(sb.state, stimulus);
+
+    // Visual & physics reactions
+    if (res.tags.includes('STASIS_LOCKED') && sb.isDynamic) {
+      this.enterStasis(sb, hitDir);
+    }
+    if (res.tags.includes('UPDRAFT_CREATED')) {
+      this.spawnSurfacePatch('burning_zone', this.getBodyPos(sb), new THREE.Vector3(0, 1, 0), 3.4, true);
+    }
+    if (res.tags.includes('SHATTERED')) {
+      this.callbacks.onSound('shatter');
+      this.spawnBurst(this.getBodyPos(sb), 0x38bdf8, 22);
+      this.callbacks.onFloatingNumber(
+        this.getBodyPos(sb).add(new THREE.Vector3(0, 1.8, 0)),
+        `SHATTER ${res.damageDealt}!`,
+        '#38bdf8'
+      );
+    } else if (res.damageDealt > 0) {
+      this.callbacks.onFloatingNumber(
+        this.getBodyPos(sb).add(new THREE.Vector3(0, 1.6, 0)),
+        `${res.damageDealt}`,
+        res.tags.includes('BURN_BURST') ? '#ff5b3a' : '#f8fafc'
+      );
+    }
+
+    if (res.tags.includes('SCORCHED_REGROWN')) {
+      this.spawnBurst(this.getBodyPos(sb), 0x34d399, 16);
+      this.setMeshColor(sb.mesh, 0x4ade80);
+    }
+
+    if (res.tags.includes('BRITTLE_BROKEN') || sb.state.destroyed) {
+      this.destroyBody(sb);
+    } else if (sb.isDynamic && !sb.state.isStasis && stimulus.kineticImpulse > 0) {
+      // Apply real directional knockback scaled by weight tier
+      const weightDiv = 1 + sb.state.weightTier * 0.45;
+      const push = hitDir
+        .clone()
+        .normalize()
+        .multiplyScalar((stimulus.kineticImpulse * sb.state.mass) / weightDiv);
+      push.y = Math.max(push.y, stimulus.phase === 'kinetic' ? 5.5 * sb.state.mass / weightDiv : 1.5);
+      sb.body.applyImpulse({ x: push.x, y: push.y, z: push.z }, true);
+    }
+
+    if (res.logMessage) {
+      this.callbacks.onReactionLog(res.logMessage, stimulus.phase, res.discoveredComboId);
+    }
+  }
+
+  public triggerExplosion(center: THREE.Vector3, radius: number, impulseStrength: number, sourcePhase: PhaseId): void {
+    this.callbacks.onSound('explosion');
+    this.spawnBurst(center, 0xff5b3a, 28);
+    this.spawnBurst(center, 0xfacc15, 14);
+
+    // Expanding shockwave ring visual
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.4, radius * 0.85, 24),
+      new THREE.MeshBasicMaterial({ color: 0xff7b54, side: THREE.DoubleSide, transparent: true, opacity: 0.75 })
+    );
+    ring.position.copy(center).add(new THREE.Vector3(0, 0.25, 0));
+    ring.rotation.x = -Math.PI / 2;
+    this.scene.add(ring);
+    this.particles.push({
+      mesh: ring,
+      velocity: new THREE.Vector3(0, 0.4, 0),
+      life: 0.35,
+      maxLife: 0.35,
+      gravity: 0,
+    });
+
+    for (const sb of [...this.bodies]) {
+      if (sb.state.destroyed) continue;
+      const bPos = this.getBodyPos(sb);
+      const dist = bPos.distanceTo(center);
+      if (dist > radius) continue;
+
+      const falloff = Math.max(0.25, 1 - dist / radius);
+      const dir = bPos.clone().sub(center);
+      if (dir.lengthSq() < 0.01) dir.set(0, 1, 0);
+      dir.normalize();
+      dir.y = Math.max(0.45, dir.y);
+      dir.normalize();
+
+      this.applyStimulusToBody(
+        sb,
+        {
+          phase: sourcePhase,
+          tier: 't2',
+          thermalDelta: 85 * falloff,
+          kineticImpulse: impulseStrength * falloff,
+          baseDamage: Math.round(48 * falloff),
+          isExplosion: true,
+        },
+        dir
+      );
+    }
+  }
+
+  private enterStasis(sb: SandboxBody, initialDir: THREE.Vector3): void {
+    sb.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    sb.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    sb.body.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
+    sb.stasisStoredPower = 8;
+    sb.stasisStoredDir.copy(initialDir.clone().normalize());
+    sb.stasisStoredDir.y = Math.max(0.25, sb.stasisStoredDir.y);
+    sb.stasisStoredDir.normalize();
+
+    if (!sb.stasisCage) {
+      const cage = new THREE.Mesh(
+        new THREE.IcosahedronGeometry(1.35, 1),
+        new THREE.MeshBasicMaterial({ color: 0xfacc15, wireframe: true, transparent: true, opacity: 0.85 })
+      );
+      this.scene.add(cage);
+      sb.stasisCage = cage;
+    }
+    if (!sb.stasisArrow) {
+      const arrow = new THREE.Group();
+      const shaft = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.11, 0.11, 1.8, 8),
+        new THREE.MeshBasicMaterial({ color: 0xfacc15 })
+      );
+      shaft.rotation.x = Math.PI / 2;
+      shaft.position.z = 0.9;
+      const head = new THREE.Mesh(
+        new THREE.ConeGeometry(0.32, 0.65, 8),
+        new THREE.MeshBasicMaterial({ color: 0xff5b3a })
+      );
+      head.rotation.x = Math.PI / 2;
+      head.position.z = 2.05;
+      arrow.add(shaft, head);
+      this.scene.add(arrow);
+      sb.stasisArrow = arrow;
+    }
+    this.updateStasisVisual(sb);
+  }
+
+  private updateStasisVisual(sb: SandboxBody): void {
+    const pos = this.getBodyPos(sb);
+    if (sb.stasisCage) {
+      sb.stasisCage.position.copy(pos);
+      sb.stasisCage.rotation.y += 0.04;
+    }
+    if (sb.stasisArrow) {
+      sb.stasisArrow.position.copy(pos);
+      const target = pos.clone().add(sb.stasisStoredDir);
+      sb.stasisArrow.lookAt(target);
+      const scaleLen = 0.6 + (sb.stasisStoredPower / RULES.sandbox.stasisMaxImpulse) * 2.0;
+      sb.stasisArrow.scale.set(1, 1, scaleLen);
+      const ratio = sb.stasisStoredPower / RULES.sandbox.stasisMaxImpulse;
+      const shaftColor = ratio > 0.65 ? 0xff3b30 : ratio > 0.35 ? 0xf97316 : 0xfacc15;
+      const shaft = sb.stasisArrow.children[0] as THREE.Mesh;
+      (shaft.material as THREE.MeshBasicMaterial).color.setHex(shaftColor);
+    }
+  }
+
+  private releaseStasis(sb: SandboxBody): void {
+    sb.state.isStasis = false;
+    sb.state.stasisTimer = 0;
+    if (sb.stasisCage) {
+      this.scene.remove(sb.stasisCage);
+      sb.stasisCage = undefined;
+    }
+    if (sb.stasisArrow) {
+      this.scene.remove(sb.stasisArrow);
+      sb.stasisArrow = undefined;
+    }
+    if (!sb.isDynamic || sb.state.destroyed) return;
+    sb.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
+    const impulse = sb.stasisStoredDir
+      .clone()
+      .multiplyScalar(sb.stasisStoredPower * Math.max(1.2, sb.state.mass * 0.72));
+    sb.body.applyImpulse({ x: impulse.x, y: impulse.y, z: impulse.z }, true);
+    this.spawnBurst(this.getBodyPos(sb), 0xfacc15, 20);
+    this.callbacks.onSound('explosion');
+  }
+
+  public spawnEnemyProjectile(origin: THREE.Vector3, velocity: THREE.Vector3): void {
+    const mesh = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.42, 0),
+      new THREE.MeshStandardMaterial({
+        color: 0xff3b5c,
+        emissive: 0xff1e42,
+        emissiveIntensity: 0.9,
+      })
+    );
+    mesh.position.copy(origin);
+    this.scene.add(mesh);
+    this.enemyProjectiles.push({
+      id: `ep_${this.nextId++}`,
+      position: origin.clone(),
+      velocity: velocity.clone(),
+      mesh,
+      reflected: false,
+      life: 6.0,
+    });
+  }
+
+  public spawnBurst(pos: THREE.Vector3, colorHex: number, count: number): void {
+    for (let i = 0; i < count; i++) {
+      const size = 0.12 + Math.random() * 0.16;
+      const mesh = new THREE.Mesh(
+        new THREE.BoxGeometry(size, size, size),
+        new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.95 })
+      );
+      mesh.position.copy(pos);
+      this.scene.add(mesh);
+      const vel = new THREE.Vector3(
+        (Math.random() - 0.5) * 9,
+        2 + Math.random() * 7,
+        (Math.random() - 0.5) * 9
+      );
+      this.particles.push({
+        mesh,
+        velocity: vel,
+        life: 0.4 + Math.random() * 0.45,
+        maxLife: 0.85,
+        gravity: 16,
+      });
+    }
+  }
+
+  public destroyBody(sb: SandboxBody): void {
+    if (sb.state.destroyed && !this.bodyByHandle.has(sb.collider.handle)) return;
+    sb.state.destroyed = true;
+    const pos = this.getBodyPos(sb);
+    this.spawnBurst(pos, sb.state.traits.has('Meltable') ? 0x7dd3fc : 0xf97316, 18);
+
+    if (sb.state.traits.has('CombatUnit')) {
+      // Defeated targets refill SP across phases!
+      this.callbacks.onSpRefill('thermal', 20);
+      this.callbacks.onSpRefill('cryo', 20);
+      this.callbacks.onSpRefill('kinetic', 20);
+      this.callbacks.onSpRefill('bio', 20);
+      this.callbacks.onReactionLog(`击败 ${sb.state.label}！回收纯化源石微粒（全相 SP +20）`);
+    }
+
+    this.scene.remove(sb.mesh);
+    if (sb.stasisArrow) this.scene.remove(sb.stasisArrow);
+    if (sb.stasisCage) this.scene.remove(sb.stasisCage);
+    this.bodyByHandle.delete(sb.collider.handle);
+    try {
+      this.world.removeRigidBody(sb.body);
+    } catch {
+      // Already removed
+    }
+  }
+
+  public getBodyPos(sb: SandboxBody): THREE.Vector3 {
+    const t = sb.body.translation();
+    return new THREE.Vector3(t.x, t.y, t.z);
+  }
+
+  private setMeshColor(obj: THREE.Object3D, hex: number): void {
+    obj.traverse((child) => {
+      if (child instanceof THREE.Mesh && child.material instanceof THREE.MeshStandardMaterial) {
+        child.material.color.setHex(hex);
+      }
+    });
+  }
+
+  public step(dt: number): void {
+    this.elapsed += dt;
+    const clampedDt = Math.min(dt, 0.05);
+    this.world.timestep = clampedDt;
+
+    // 1. Apply Bio-Tether SpringJoint forces
+    for (let i = this.tethers.length - 1; i >= 0; i--) {
+      const t = this.tethers[i];
+      t.remainingSec -= clampedDt;
+      if (t.remainingSec <= 0 || t.a.state.destroyed || t.b.state.destroyed) {
+        this.scene.remove(t.mesh);
+        this.tethers.splice(i, 1);
+        continue;
+      }
+      const posA = this.getBodyPos(t.a);
+      const posB = this.getBodyPos(t.b);
+      const delta = posB.clone().sub(posA);
+      const dist = delta.length();
+      if (dist > 0.05) {
+        const dir = delta.clone().divideScalar(dist);
+        const stretch = dist - t.restLength;
+        if (stretch > 0) {
+          const k = RULES.sandbox.tetherStiffness;
+          const forceMag = Math.min(85, stretch * k);
+          const f = dir.multiplyScalar(forceMag * clampedDt);
+          if (t.a.isDynamic && !t.a.state.isStasis) {
+            t.a.body.applyImpulse({ x: f.x, y: f.y, z: f.z }, true);
+          }
+          if (t.b.isDynamic && !t.b.state.isStasis) {
+            t.b.body.applyImpulse({ x: -f.x, y: -f.y, z: -f.z }, true);
+          }
+        }
+        // Update 3D glowing vine rope visual
+        const mid = posA.clone().add(posB).multiplyScalar(0.5);
+        t.mesh.position.copy(mid);
+        t.mesh.scale.set(1, dist, 1);
+        t.mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), delta.normalize());
+      }
+    }
+
+    // 2. Per-body physics forces (buoyancy, ice friction, repulsion pads, volatile timers, stasis)
+    for (const sb of [...this.bodies]) {
+      if (sb.state.destroyed) continue;
+      const pos = this.getBodyPos(sb);
+
+      // Volatile crystal detonation countdown
+      if (sb.state.volatileArmed) {
+        sb.state.volatileTimer -= clampedDt;
+        const pulse = Math.sin(this.elapsed * 32) > 0 ? 0xffffff : 0xff2a00;
+        this.setMeshColor(sb.mesh, pulse);
+        if (sb.state.volatileTimer <= 0) {
+          sb.state.volatileArmed = false;
+          this.destroyBody(sb);
+          this.triggerExplosion(pos, 6.2, 34, 'thermal');
+          continue;
+        }
+      }
+
+      // Stasis countdown
+      if (sb.state.isStasis) {
+        sb.state.stasisTimer -= clampedDt;
+        this.updateStasisVisual(sb);
+        if (sb.state.stasisTimer <= 0) {
+          this.releaseStasis(sb);
+        }
+      }
+
+      // Mechanical windmill rotation
+      if (sb.isWindmill) {
+        if (sb.state.isJammed) {
+          sb.state.jamTimer -= clampedDt;
+          if (sb.state.jamTimer <= 0) sb.state.isJammed = false;
+        } else {
+          const speed = sb.state.temperature <= -30 ? 0.35 : 1.65;
+          sb.windmillAngle = (sb.windmillAngle ?? 0) + speed * clampedDt;
+          const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), sb.windmillAngle);
+          sb.body.setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }, true);
+        }
+      }
+
+      // Bound timer
+      if (sb.state.isBound) {
+        sb.state.boundTimer -= clampedDt;
+        if (sb.state.boundTimer <= 0) sb.state.isBound = false;
+        if (sb.isDynamic && !sb.state.isStasis) {
+          const v = sb.body.linvel();
+          sb.body.setLinvel({ x: v.x * 0.7, y: v.y, z: v.z * 0.7 }, true);
+        }
+      }
+
+      // Burning particle trail & scorch
+      if (sb.state.isBurning && Math.random() < 0.25) {
+        this.spawnBurst(pos.clone().add(new THREE.Vector3(0, 0.5, 0)), 0xff6b35, 1);
+      }
+
+      // Frozen tint vs base color
+      if (sb.state.isFrozen) {
+        this.setMeshColor(sb.mesh, 0x38bdf8);
+      } else if (sb.state.isBound) {
+        this.setMeshColor(sb.mesh, 0x34d399);
+      } else if (!sb.state.volatileArmed && !sb.state.isScorched && sb.state.traits.has('CombatUnit')) {
+        this.setMeshColor(sb.mesh, sb.baseColor.getHex());
+      }
+
+      if (sb.isDynamic && !sb.state.isStasis) {
+        // Water buoyancy or drowning
+        if (this.isInWater(pos)) {
+          if (sb.state.traits.has('Buoyant')) {
+            const submerge = Math.min(1.5, this.waterBounds.surfaceY + 0.65 - pos.y);
+            if (submerge > 0) {
+              sb.body.applyImpulse({ x: 0, y: submerge * sb.state.mass * 29 * clampedDt, z: 0 }, true);
+              const v = sb.body.linvel();
+              sb.body.setLinvel({ x: v.x * 0.94, y: v.y * 0.86, z: v.z * 0.94 }, true);
+            }
+          } else if (sb.state.traits.has('CombatUnit') && pos.y < this.waterBounds.surfaceY - 0.45) {
+            this.callbacks.onReactionLog(
+              `地形杀！${sb.state.label} 坠入寒湖失效`,
+              'cryo',
+              'water_drown_kill'
+            );
+            this.destroyBody(sb);
+            continue;
+          }
+        }
+
+        // Check Surface Patches (Ice friction & Repulsion pads)
+        let onIce = sb.state.traits.has('LowFriction');
+        for (const patch of this.patches) {
+          const dist = pos.distanceTo(patch.position);
+          if (dist <= patch.radius + 0.85) {
+            if (patch.kind === 'ice_slide') {
+              onIce = true;
+            } else if (patch.kind === 'repulsion_pad' && this.elapsed - sb.lastPadBounceTime > 0.35) {
+              sb.lastPadBounceTime = this.elapsed;
+              const launch = patch.normal.clone().multiplyScalar(RULES.sandbox.repulsionLaunchSpeed * 0.85);
+              sb.body.setLinvel({ x: launch.x, y: launch.y, z: launch.z }, true);
+              this.callbacks.onSound('bounce');
+              this.spawnBurst(pos, 0xfacc15, 10);
+              this.callbacks.onReactionLog(`斥力弹板弹飞了 ${sb.state.label}！`, 'kinetic', 'repulsion_launch_obj');
+            }
+          }
+        }
+        sb.collider.setFriction(onIce ? RULES.sandbox.iceFriction : RULES.sandbox.defaultFriction);
+
+        // Save velocity pre-step for impact damage detection
+        const lv = sb.body.linvel();
+        sb.prevVel.set(lv.x, lv.y, lv.z);
+      }
+    }
+
+    // 3. Step Rapier physics
+    this.world.step();
+
+    // 4. Sync Three.js transforms & detect high-speed physical collisions (Golf / Bowling / Brittle smash!)
+    for (const sb of [...this.bodies]) {
+      if (sb.state.destroyed) continue;
+      const t = sb.body.translation();
+      const r = sb.body.rotation();
+      sb.mesh.position.set(t.x, t.y, t.z);
+      sb.mesh.quaternion.set(r.x, r.y, r.z, r.w);
+
+      // High-speed movable object colliding with CombatUnit or BrittleRock
+      if (sb.isDynamic && sb.prevVel.length() >= RULES.damage.impactMinSpeed) {
+        const curPos = new THREE.Vector3(t.x, t.y, t.z);
+        for (const other of [...this.bodies]) {
+          if (other === sb || other.state.destroyed) continue;
+          if (!other.state.traits.has('CombatUnit') && !other.state.traits.has('BrittleRock')) continue;
+          const oPos = this.getBodyPos(other);
+          const dist = curPos.distanceTo(oPos);
+          if (dist < 2.25) {
+            const speed = sb.prevVel.length();
+            if (other.state.traits.has('BrittleRock')) {
+              this.applyStimulusToBody(
+                other,
+                {
+                  phase: 'kinetic',
+                  tier: 't2',
+                  thermalDelta: 0,
+                  kineticImpulse: speed * sb.state.mass * 0.65,
+                  baseDamage: 0,
+                  isPhysicalImpact: true,
+                },
+                sb.prevVel.clone().normalize()
+              );
+            } else {
+              const dmg = calculateImpactDamage(sb.state.mass, speed, 28);
+              if (dmg > 0) {
+                this.applyStimulusToBody(
+                  other,
+                  {
+                    phase: 'kinetic',
+                    tier: 't0',
+                    thermalDelta: 0,
+                    kineticImpulse: speed * 1.4,
+                    baseDamage: dmg,
+                    isPhysicalImpact: true,
+                  },
+                  sb.prevVel.clone().normalize()
+                );
+                this.callbacks.onReactionLog(
+                  `重物动能砸伤！${sb.state.label} 撞击 ${other.state.label}（${dmg} 伤害）`,
+                  'kinetic',
+                  'physics_impact_smash'
+                );
+                sb.prevVel.multiplyScalar(0.35);
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // 5. Update Surface Patches (decay & updraft particles)
+    for (let i = this.patches.length - 1; i >= 0; i--) {
+      const p = this.patches[i];
+      p.remainingSec -= clampedDt;
+      if (p.hasUpdraft && Math.random() < 0.4) {
+        const rx = (Math.random() - 0.5) * p.radius * 1.5;
+        const rz = (Math.random() - 0.5) * p.radius * 1.5;
+        const ribbon = new THREE.Mesh(
+          new THREE.BoxGeometry(0.08, 0.9, 0.08),
+          new THREE.MeshBasicMaterial({ color: 0xffb38a, transparent: true, opacity: 0.75 })
+        );
+        ribbon.position.set(p.position.x + rx, p.position.y + 0.4, p.position.z + rz);
+        this.scene.add(ribbon);
+        this.particles.push({
+          mesh: ribbon,
+          velocity: new THREE.Vector3(0, 8.5, 0),
+          life: 1.1,
+          maxLife: 1.1,
+          gravity: -2.0,
+        });
+      }
+      if (p.remainingSec <= 0) {
+        this.scene.remove(p.mesh);
+        this.patches.splice(i, 1);
+      }
+    }
+
+    // 6. Update Enemy Projectiles (including Repulsion Pad deflection!)
+    for (let i = this.enemyProjectiles.length - 1; i >= 0; i--) {
+      const ep = this.enemyProjectiles[i];
+      ep.life -= clampedDt;
+      ep.position.addScaledVector(ep.velocity, clampedDt);
+      ep.mesh.position.copy(ep.position);
+      ep.mesh.rotation.y += 6 * clampedDt;
+
+      // Check reflection off any repulsion pad!
+      if (!ep.reflected) {
+        for (const patch of this.patches) {
+          if (patch.kind === 'repulsion_pad' && ep.position.distanceTo(patch.position) < patch.radius + 0.6) {
+            ep.reflected = true;
+            ep.velocity.reflect(patch.normal).multiplyScalar(RULES.sandbox.projectileReflectMultiplier);
+            (ep.mesh.material as THREE.MeshStandardMaterial).color.setHex(0xfacc15);
+            (ep.mesh.material as THREE.MeshStandardMaterial).emissive.setHex(0xfacc15);
+            this.callbacks.onSound('bounce');
+            this.spawnBurst(ep.position, 0xfacc15, 12);
+            this.callbacks.onReactionLog('斥力弹板弹反敌方炮弹！', 'kinetic', 'repulsion_reflect_bullet');
+            break;
+          }
+        }
+      } else {
+        // Reflected bullet damages combat units!
+        for (const sb of [...this.bodies]) {
+          if (sb.state.destroyed || !sb.state.traits.has('CombatUnit')) continue;
+          if (ep.position.distanceTo(this.getBodyPos(sb)) < 1.8) {
+            this.applyStimulusToBody(
+              sb,
+              {
+                phase: 'kinetic',
+                tier: 't2',
+                thermalDelta: 0,
+                kineticImpulse: 22,
+                baseDamage: 65,
+                isPhysicalImpact: true,
+              },
+              ep.velocity.clone().normalize()
+            );
+            ep.life = 0;
+            break;
+          }
+        }
+      }
+
+      if (ep.life <= 0 || ep.position.y < -2) {
+        this.scene.remove(ep.mesh);
+        this.enemyProjectiles.splice(i, 1);
+      }
+    }
+
+    // 7. Update Particles
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const pt = this.particles[i];
+      pt.life -= clampedDt;
+      pt.velocity.y -= pt.gravity * clampedDt;
+      pt.mesh.position.addScaledVector(pt.velocity, clampedDt);
+      const alpha = Math.max(0, pt.life / pt.maxLife);
+      const mat = pt.mesh.material as THREE.Material & { opacity?: number };
+      if (typeof mat.opacity === 'number') mat.opacity = alpha;
+      if (pt.life <= 0) {
+        this.scene.remove(pt.mesh);
+        this.particles.splice(i, 1);
+      }
+    }
+  }
+}

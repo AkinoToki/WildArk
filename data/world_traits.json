@@ -1,0 +1,100 @@
+{
+  "archetypes": [
+    {
+      "id": "dry_grass_bundle",
+      "label": "枯草/荆棘簇",
+      "traits": ["Flammable", "Regrowable"],
+      "mass": 0.5,
+      "friction": 0.8,
+      "weightTier": 0
+    },
+    {
+      "id": "scorched_patch",
+      "label": "焦土地表",
+      "traits": ["Scorched"],
+      "mass": 0,
+      "friction": 0.8,
+      "weightTier": 5
+    },
+    {
+      "id": "water_body",
+      "label": "寒湖水面",
+      "traits": ["Liquid", "Freezable", "Conductive"],
+      "mass": 0,
+      "friction": 0.1,
+      "weightTier": 5
+    },
+    {
+      "id": "ice_cube",
+      "label": "凝霜冰立方",
+      "traits": ["MovableBody", "Buoyant", "Meltable", "LowFriction"],
+      "mass": 3.0,
+      "friction": 0.04,
+      "weightTier": 2
+    },
+    {
+      "id": "boulder",
+      "label": "巨石 / 重箱",
+      "traits": ["MovableBody"],
+      "mass": 5.5,
+      "friction": 0.78,
+      "weightTier": 3
+    },
+    {
+      "id": "volatile_originium",
+      "label": "活性爆裂源石簇",
+      "traits": ["MovableBody", "Flammable", "VolatileOriginium"],
+      "mass": 2.0,
+      "friction": 0.65,
+      "weightTier": 1
+    },
+    {
+      "id": "brittle_wall",
+      "label": "脆性结晶岩墙",
+      "traits": ["BrittleRock"],
+      "mass": 0,
+      "friction": 0.8,
+      "weightTier": 5
+    },
+    {
+      "id": "climbable_cliff",
+      "label": "绝壁高墙",
+      "traits": ["ClimbableWall"],
+      "mass": 0,
+      "friction": 0.85,
+      "weightTier": 5
+    },
+    {
+      "id": "windmill_blade",
+      "label": "运转风车 / 跷跷板",
+      "traits": ["Mechanical"],
+      "mass": 8.0,
+      "friction": 0.5,
+      "weightTier": 4
+    },
+    {
+      "id": "conductive_node",
+      "label": "蓄电桩 / 金属导块",
+      "traits": ["Conductive", "MovableBody"],
+      "mass": 4.0,
+      "friction": 0.65,
+      "weightTier": 3
+    },
+    {
+      "id": "originium_slug",
+      "label": "活性源石虫靶机",
+      "traits": ["CombatUnit", "MovableBody"],
+      "mass": 1.6,
+      "friction": 0.6,
+      "weightTier": 1
+    },
+    {
+      "id": "heavy_shield_dummy",
+      "label": "重装盾卫靶机",
+      "traits": ["CombatUnit", "MovableBody", "Armored"],
+      "mass": 6.5,
+      "friction": 0.85,
+      "weightTier": 4
+    }
+  ]
+}

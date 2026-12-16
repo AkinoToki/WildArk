@@ -1,0 +1,157 @@
+{
+  "phases": [
+    {
+      "id": "thermal",
+      "slot": 1,
+      "code": "PH-01",
+      "name": "熔燃相",
+      "enName": "THERMAL",
+      "colorHex": "#ff5b3a",
+      "accentHex": "#ff9e5e",
+      "shortDesc": "点燃草木生热气流 · 融化冰块 · 链式引爆源石",
+      "t0": {
+        "name": "灼热杖击",
+        "spCost": 0,
+        "delivery": "MeleeArc",
+        "thermalDelta": 35,
+        "kineticImpulse": 6,
+        "baseDamage": 18
+      },
+      "t1": {
+        "name": "火花术式弹",
+        "spCost": 4,
+        "delivery": "Projectile",
+        "thermalDelta": 65,
+        "kineticImpulse": 4,
+        "baseDamage": 14,
+        "desc": "精准点燃草堆/源石簇，融化冰块与冰桥"
+      },
+      "t2": {
+        "name": "炎爆熔弹",
+        "spCost": 12,
+        "delivery": "Projectile",
+        "secondaryDelivery": "ImpulseField",
+        "surfaceDuration": 6.0,
+        "thermalDelta": 100,
+        "kineticImpulse": 24,
+        "explosionRadius": 5.5,
+        "baseDamage": 42,
+        "desc": "抛物线爆炸火球：物理冲击波 + 燃烧草地生成上升热气流"
+      }
+    },
+    {
+      "id": "cryo",
+      "slot": 2,
+      "code": "PH-02",
+      "name": "凝霜相",
+      "enName": "CRYO-SOLID",
+      "colorHex": "#38bdf8",
+      "accentHex": "#a5f3fc",
+      "shortDesc": "零摩擦冰滑道 · 凝结浮力冰块 · 冻结碎冰 2.5x",
+      "t0": {
+        "name": "寒霜杖击",
+        "spCost": 0,
+        "delivery": "MeleeArc",
+        "thermalDelta": -35,
+        "kineticImpulse": 5,
+        "baseDamage": 16
+      },
+      "t1": {
+        "name": "霜涂滑道",
+        "spCost": 4,
+        "delivery": "SurfaceField",
+        "surfaceDuration": 10.0,
+        "thermalDelta": -65,
+        "kineticImpulse": 2,
+        "baseDamage": 12,
+        "desc": "陆地铺设零摩擦冰滑道；水面生成小型浮冰垫脚"
+      },
+      "t2": {
+        "name": "凝晶造块 / 冰枪",
+        "spCost": 12,
+        "delivery": "Construct",
+        "maxConstructs": 3,
+        "thermalDelta": -100,
+        "kineticImpulse": 8,
+        "baseDamage": 34,
+        "desc": "凝结可推可浮的实心冰立方（上限3块）；命中敌人直接冻结"
+      }
+    },
+    {
+      "id": "kinetic",
+      "slot": 3,
+      "code": "PH-03",
+      "name": "重力动能相",
+      "enName": "KINETIC",
+      "colorHex": "#facc15",
+      "accentHex": "#fef08a",
+      "shortDesc": "任意表面斥力弹板 · 定影蓄动能炮弹轰飞",
+      "t0": {
+        "name": "动能重击",
+        "spCost": 0,
+        "delivery": "MeleeArc",
+        "thermalDelta": 0,
+        "kineticImpulse": 15,
+        "baseDamage": 18
+      },
+      "t1": {
+        "name": "斥力弹跳场",
+        "spCost": 4,
+        "delivery": "SurfaceField",
+        "surfaceDuration": 12.0,
+        "thermalDelta": 0,
+        "kineticImpulse": 18,
+        "baseDamage": 10,
+        "desc": "在地面/斜坡/墙面部署法线弹板，可弹飞刚体与敌方子弹"
+      },
+      "t2": {
+        "name": "重力滞留（定影）",
+        "spCost": 12,
+        "delivery": "ImpulseField",
+        "stasisDuration": 5.0,
+        "thermalDelta": 0,
+        "kineticImpulse": 28,
+        "baseDamage": 20,
+        "desc": "失重锁定刚体/敌人5秒：期间敲击蓄满方向箭头，结束炮弹轰飞"
+      }
+    },
+    {
+      "id": "bio",
+      "slot": 4,
+      "code": "PH-04",
+      "name": "生息联结相",
+      "enName": "BIO-LINK",
+      "colorHex": "#34d399",
+      "accentHex": "#a7f3d0",
+      "shortDesc": "墙面结晶藤梯 · 两点弹性藤索捆绑 · 束缚复绿",
+      "t0": {
+        "name": "蔓击杖扫",
+        "spCost": 0,
+        "delivery": "MeleeArc",
+        "thermalDelta": 0,
+        "kineticImpulse": 5,
+        "baseDamage": 15
+      },
+      "t1": {
+        "name": "生息孢子弹",
+        "spCost": 4,
+        "delivery": "Projectile",
+        "thermalDelta": 0,
+        "kineticImpulse": 3,
+        "baseDamage": 12,
+        "desc": "催化焦土复绿、轻度束缚敌人或卡缓机械"
+      },
+      "t2": {
+        "name": "蔓生藤索",
+        "spCost": 12,
+        "delivery": "Construct",
+        "maxLadders": 3,
+        "maxTethers": 2,
+        "thermalDelta": 0,
+        "kineticImpulse": 10,
+        "baseDamage": 24,
+        "desc": "对墙面拉出可攀爬藤梯；对两物体发射生成弹性物理藤索捆绑"
+      }
+    }
+  ]
+}

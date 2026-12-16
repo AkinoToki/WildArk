@@ -1,0 +1,41 @@
+{
+  "energy": {
+    "maxSp": 100,
+    "outOfCombatFloorSp": 20,
+    "outOfCombatRegenPerSec": 5.5,
+    "outOfCombatDelaySec": 3.0,
+    "resonanceCoreMultiplier": 0.5
+  },
+  "thermal": {
+    "igniteThreshold": 50,
+    "meltThreshold": 25,
+    "chillThreshold": -30,
+    "freezeThreshold": -60,
+    "ambientDecayPerSec": 6.0,
+    "volatileDetonateDelaySec": 0.55,
+    "fireSpreadRadius": 2.4
+  },
+  "damage": {
+    "meleeBaseMultiplier": 1.0,
+    "burnBurstDamage": 45,
+    "shatterTrueDamageMultiplier": 2.5,
+    "impactDamageK": 0.45,
+    "impactMinSpeed": 4.5,
+    "impactMaxMultiplier": 4.0,
+    "brittleBreakImpulse": 18.0
+  },
+  "sandbox": {
+    "updraftRadius": 4.5,
+    "updraftHeight": 12.5,
+    "updraftLiftAccel": 30.0,
+    "iceFriction": 0.02,
+    "defaultFriction": 0.72,
+    "repulsionLaunchSpeed": 17.5,
+    "projectileReflectMultiplier": 1.35,
+    "stasisDurationSec": 5.0,
+    "stasisHitImpulse": 12.0,
+    "stasisMaxImpulse": 48.0,
+    "tetherStiffness": 18.0,
+    "tetherDamping": 2.2
+  }
+}
