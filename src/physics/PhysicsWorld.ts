@@ -7,6 +7,8 @@ import { createArcPulse, releaseArcPulse, updateArcPulse } from '../visuals/ArcP
 import type { ImpactEvent } from '../core/ImpactEvent';
 import { buildIceFloe } from '../visuals/IceFloe';
 import { FLOE_HALF, FLOE_DEPTH } from './IcePlacement';
+import type { WeatherState } from '../core/Weather';
+import { FieldClimate } from './FieldClimate';
 import { MeadowReactions } from './MeadowReactions';
 
 const RULES = chemistryRulesData;
@@ -90,6 +92,7 @@ export interface ParticleBurst {
 }
 
 export interface SandboxEventCallbacks {
+  onWeatherEffect?: (phase: PhaseId, point: THREE.Vector3, radius: number) => void;
   onImpact?: (event: ImpactEvent) => void;
   onReactionLog: (msg: string, phase?: PhaseId, comboId?: string) => void;
   onFloatingNumber: (worldPos: THREE.Vector3, text: string, color: string) => void;
@@ -120,14 +123,17 @@ export class PhysicsWorld {
   private readonly spareParticles: ParticleBurst[] = [];
 
   public readonly waterBounds = { minX: -40, maxX: -12, minZ: -18, maxZ: 14, surfaceY: 0.15 };
-  public readonly meadow = new MeadowReactions(this.waterBounds);
+  public readonly meadow: MeadowReactions;
+  public readonly climate: FieldClimate;
   public pendingTetherTarget: SandboxBody | null = null;
 
   private iceConstructs: SandboxBody[] = [];
   private nextId = 1;
   private elapsed = 0;
 
-  constructor(scene: THREE.Scene, callbacks: SandboxEventCallbacks) {
+  constructor(scene: THREE.Scene, callbacks: SandboxEventCallbacks, weather?: Readonly<WeatherState>) {
+    this.meadow = new MeadowReactions(this.waterBounds,weather);
+    this.climate = new FieldClimate(this,weather);
     this.scene = scene;
     this.callbacks = callbacks;
   }
@@ -158,6 +164,7 @@ export class PhysicsWorld {
     this.particles.length = 0;
     this.iceConstructs = [];
     this.meadow.reset();
+    this.climate.reset();
     this.world.free();
     this.pendingTetherTarget = null;
     this.world = new RAPIER.World({ x: 0, y: -22.0, z: 0 });
@@ -329,7 +336,9 @@ export class PhysicsWorld {
 
   public reactMeadow(phase: PhaseId, point: THREE.Vector3, radius: number): number {
     const fires = this.meadow.burning.size;
-    const changed = this.meadow.react(phase, point, radius);
+    if (phase === 'cryo') radius *= this.climate.frostScale;
+    const changed = this.meadow.react(phase,point,radius);
+    this.climate.surface(phase,point,radius,changed);
     if (phase === 'cryo') {
       // Aiming beside an ignited shrub must also extinguish its thermal column.
       for (const sb of this.bodies) {
@@ -341,7 +350,9 @@ export class PhysicsWorld {
         }
       }
     }
-    if (phase === 'thermal' && changed) {
+    if (phase === 'thermal' && changed && this.climate.state.rain > .5) {
+      this.callbacks.onReactionLog('雨势压住了草火，火焰不会继续蔓延',phase);
+    } else if (phase === 'thermal' && changed) {
       if (this.meadow.hasUpdraft(point)) {
         this.callbacks.onReactionLog('草火顺风蔓延，跳起滑翔可乘上升气流', phase, 'thermal_updraft');
       } else {
@@ -350,8 +361,8 @@ export class PhysicsWorld {
     } else if (phase === 'cryo' && this.meadow.burning.size < fires) {
       this.callbacks.onReactionLog('凝霜扑灭草火，霜带能阻断蔓延', phase);
     } else if (phase === 'bio' && changed) {
-      this.callbacks.onReactionLog('焦土复绿，草芽重新生长', phase, 'bio_regrow_scorched');
-    } else if (phase === 'kinetic' && changed) {
+      this.callbacks.onReactionLog(this.climate.state.wet > .45 ? '湿润焦土加速复绿，吸引了萤火' : '草芽重新生长，吸引了萤火', phase, 'bio_regrow_scorched');
+    } else if (phase === 'kinetic' && changed && this.climate.state.rain <= .5) {
       this.callbacks.onReactionLog('冲击掀起火星，加速草火蔓延', phase);
     }
     return changed;
@@ -635,6 +646,9 @@ export class PhysicsWorld {
     const res = resolveStimulus(sb.state, stimulus);
 
     // Visual & physics reactions
+    if (res.tags.includes('MELTED') && sb.state.traits.has('Meltable')) {
+      this.climate.steam(this.getBodyPos(sb),2.45);
+    }
     if (res.tags.includes('STASIS_LOCKED') && sb.isDynamic) {
       this.enterStasis(sb, hitDir);
     }
@@ -905,6 +919,7 @@ export class PhysicsWorld {
   public step(dt: number, player?: PulseTarget): void {
     this.elapsed += dt;
     const clampedDt = Math.min(dt, 0.05);
+    this.climate.step(clampedDt);
     this.world.timestep = clampedDt;
     const transferHeat = this.meadow.step(clampedDt);
 
@@ -1006,7 +1021,9 @@ export class PhysicsWorld {
       // Burning particle trail & scorch
       if (sb.state.isBurning) {
         if (Math.random() < 0.25) this.spawnBurst(pos.clone().add(new THREE.Vector3(0, 0.5, 0)), 0xff6b35, 1);
-        if (sb.burnRemaining !== undefined) sb.burnRemaining -= clampedDt;
+        if (sb.burnRemaining !== undefined) {
+          sb.burnRemaining -= clampedDt * (this.climate.state.rain > .5 ? 3 : 1);
+        }
         if (sb.burnRemaining !== undefined && (sb.burnRemaining <= 0 || this.isInWater(pos))) {
           sb.burnRemaining = undefined;
           sb.state.isBurning = false;
@@ -1062,7 +1079,7 @@ export class PhysicsWorld {
               onIce = true;
             } else if (patch.kind === 'repulsion_pad' && this.elapsed - sb.lastPadBounceTime > 0.35) {
               sb.lastPadBounceTime = this.elapsed;
-              const launch = patch.normal.clone().multiplyScalar(RULES.sandbox.repulsionLaunchSpeed * 0.85);
+              const launch = patch.normal.clone().multiplyScalar(RULES.sandbox.repulsionLaunchSpeed * 0.85 * this.climate.padScale);
               sb.body.setLinvel({ x: launch.x, y: launch.y, z: launch.z }, true);
               this.callbacks.onSound('bounce');
               this.spawnBurst(pos, 0xfacc15, 10);
@@ -1155,7 +1172,7 @@ export class PhysicsWorld {
     // 5. Update Surface Patches (decay & updraft particles)
     for (let i = this.patches.length - 1; i >= 0; i--) {
       const p = this.patches[i];
-      p.remainingSec -= clampedDt;
+      p.remainingSec -= clampedDt * (p.kind === 'burning_zone' && this.climate.state.rain > .5 ? 3 : 1);
       if (p.hasUpdraft && this.particles.length < this.particleLimit && Math.random() < 24 * clampedDt) {
         const rx = (Math.random() - 0.5) * p.radius * 1.5;
         const rz = (Math.random() - 0.5) * p.radius * 1.5;

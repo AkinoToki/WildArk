@@ -18,7 +18,7 @@ export function aimCast(physics: PhysicsWorld, camera: THREE.Camera, heavy: bool
   let water = false;
   // The lake is rendered above the Rapier bed. At grazing angles the two
   // intersections can be metres apart, even on opposite sides of the bank.
-  if (phase === 'cryo' && dir.y < -1e-5) {
+  if ((phase === 'cryo' || phase === 'thermal') && dir.y < -1e-5) {
     const distance = (physics.waterBounds.surfaceY-origin.y) / dir.y;
     const targeted = isFrostMachine(hit?.body) || hit?.body?.state.traits.has('CombatUnit');
     if (!targeted && distance >= 0 && distance <= (hit?.distance ?? range)) {
@@ -29,6 +29,6 @@ export function aimCast(physics: PhysicsWorld, camera: THREE.Camera, heavy: bool
       }
     }
   }
-  const floe = water && hit && !heavy ? floeSite(physics,hit.point) : undefined;
+  const floe = phase === 'cryo' && water && hit && !heavy ? floeSite(physics,hit.point) : undefined;
   return { dir, hit, water, floe };
 }

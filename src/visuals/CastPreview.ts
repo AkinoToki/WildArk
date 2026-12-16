@@ -192,7 +192,8 @@ export class CastPreview {
       const center = point.clone().addScaledVector(normal,.115);
       if (wet) center.y = Math.max(center.y,this.physics.waterBounds.surfaceY+.12);
       if (phase === 'thermal') {
-        this.label = heavy ? '炎爆' : traits?.has('Meltable') ? '融冰' : '引燃';
+        this.label = heavy ? '炎爆' : traits?.has('Meltable') ? '融冰' :
+          !traits?.has('Flammable') && !unit && this.physics.climate.canSteam(point) ? '蒸汽升流' : '引燃';
         this.ring(center,normal,heavy ? PHASE_CONFIGS.thermal.t2.explosionRadius ?? 5.5 : 1.65);
       } else if (phase === 'cryo') {
         if (body && isFrostMachine(body)) {
@@ -208,18 +209,18 @@ export class CastPreview {
           this.label = heavy ? '冻结' : '寒冷';
           this.anchor(body);
         } else {
-          this.label = '冰滑道';
-          this.ring(center,normal,3);
+          this.label = this.physics.climate.frostScale > 1.04 ? '湿地冰道' : '冰滑道';
+          this.ring(center,normal,3*this.physics.climate.frostScale);
         }
       } else if (phase === 'kinetic') {
         if (heavy && body && movable) {
           this.label = '定影';
           this.anchor(body);
         } else {
-          this.label = '斥力板';
+          this.label = this.physics.climate.state.wind > .65 ? '强风弹板' : '斥力板';
           const r = heavy ? 3.3 : 2.4;
           this.ring(center,normal,r);
-          this.arrow(center,normal,r);
+          this.arrow(center,normal,r*this.physics.climate.padScale);
         }
       } else if (heavy && wall && traits?.has('ClimbableWall')) {
         this.label = '藤梯';

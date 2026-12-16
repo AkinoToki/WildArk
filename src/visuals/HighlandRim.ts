@@ -1,6 +1,7 @@
 import { SurfacePaint, weatherSurface } from './Weathering';
 import { reflectInLake } from './LakeReflection';
 import * as THREE from 'three';
+import { landscapeLod } from './LandscapeLod';
 
 type Point = [number, number, number];
 
@@ -63,6 +64,7 @@ function moorland(): THREE.Mesh {
   const mesh = new THREE.Mesh(geometry, new THREE.MeshLambertMaterial({ vertexColors: true }));
   weatherSurface(mesh.material, SurfacePaint.Growth);
   mesh.receiveShadow = true;
+  landscapeLod(mesh);
   return mesh;
 }
 
@@ -276,6 +278,7 @@ export function buildHighlandRim(): THREE.Group {
     weatherSurface(mesh.material, plants ? SurfacePaint.Growth : 'mixed');
     mesh.castShadow = !plants;
     mesh.receiveShadow = true;
+    landscapeLod(mesh);
     group.add(mesh);
   }
   reflectInLake(group);

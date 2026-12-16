@@ -1,5 +1,6 @@
 import { StructureLight } from './CloudLight';
 import { highlandWind } from './HighlandWind';
+import { advanceGroundWeather, fieldWeather } from './WeatherGround';
 import * as THREE from 'three';
 import { isGrass, meadowHeight, roadX, type MeadowReactions } from '../physics/MeadowReactions';
 import { meadowGrowth, meadowReactions, meadowShade, meadowWave } from './MeadowShade';
@@ -119,6 +120,7 @@ export class FoliageField {
         uMeadow: { value: this.reactionTexture },
         uLean: { value: this.wind.texture },
         uTime: this.time,
+        uFieldWeather: fieldWeather,
         uPlayer: { value: this.player },
         uSun: { value: this.sun },
         uAmbient: { value: this.ambient },
@@ -156,9 +158,14 @@ export class FoliageField {
           vec3 world = (instanceMatrix * vec4(position * vec3(width, growth, width), 1.)).xyz;
           // All instances bend in world space, independently of tuft yaw.
           // Slow, broad lanes travel in the same direction as the lake gusts.
-          vec2 sweep = windFront(root.xz, uTime);
-          float flutter = sin(root.x * 1.7 + root.z * .18 - uTime * 4.8);
+          vec2 sweep = windFront(root.xz);
+          float gust = uFieldWeather.x;
+          float flutter = sin(root.x * 1.7 + root.z * .18 - uTime * 3.1 - uFieldWeather.w * 1.7);
           float wind = .12 + .46 * sweep.x + (.13 + .07 * sweep.x) * sweep.y + flutter * .05;
+          // Keep the gust crest short of a fully trampled stalk. Narrowing
+          // the wake at the crest avoids a clipped, uniform dark band.
+          float squall = .28 + .47 * sweep.x + (.14 - .06 * sweep.x) * sweep.y + .035 * flutter;
+          wind = mix(wind, squall, gust);
           wind += (.86 * pulse - .47) * heat;
           vec2 memory = leanAt(root.xz);
           float laid = min(1., length(memory));
@@ -195,10 +202,15 @@ export class FoliageField {
           float shadow = smoothstep(.67,.98,beta);
           tint = leaves * illumination * (.82 + .29*instanceColor.r + .10*sweep.y) * (1. - .50 * shadow);
           float edge = tip * (.21 * rim + .17 * pigment.w + .51 * sheen) * (1. - .92 * shadow);
+          edge += gust * .57 * tip * sheen * (1. - shadow);
           tint += mix(vec3(.055,.113,.066), vec3(.74,.67,.23), pigment.x) * uSun * edge;
           float moon = moonWash(uSun);
           vec3 twilight = vec3(.010,.022,.033) + (tip + .51*edge) * vec3(.016,.041,.058);
           tint = mix(tint, twilight * (1. - .42 * shadow), moon * .97);
+          // The wet base groups the blades into cool shapes. Dew picks out
+          // only a few lifted tips as the wind front rolls past.
+          tint *= mix(vec3(1.),vec3(.67,.77,.84),uFieldWeather.y * (1. - .6 * tip));
+          tint += uFieldWeather.y * uAmbient * (.054 + .19 * pigment.w) * edge;
           if (petal > .5) {
             vec3 bloom = petal > 1.5 ? vec3(.77,.39,.043) : instanceColor;
             tint = bloom * mix(illumination * (.93 + .34*pigment.x), fill * vec3(.14,.18,.27), moon);
@@ -348,11 +360,12 @@ export class FoliageField {
 
   private addSteam(): void {
     const steam = new THREE.ShaderMaterial({
-      uniforms: { uTime: this.time, uAmbient: { value: this.ambient } },
+      uniforms: { uTime: this.time, uAmbient: { value: this.ambient }, uFieldWeather: fieldWeather },
       transparent: true,
       depthWrite: false,
       vertexShader: `
         uniform float uTime;
+        uniform vec4 uFieldWeather;
         varying vec2 point;
         varying float alpha;
         ${highlandWind}
@@ -360,7 +373,9 @@ export class FoliageField {
           float id = float(gl_InstanceID);
           float t = fract(uTime / 5.4 + id / 20.0);
           vec3 plume = vec3(9.0 * t * t + sin(id * 23.0) * t, 7.6 * t - t * t, -4.3 * t * t);
-          plume.xz += (highlandFlow(modelMatrix[3].xz, uTime) - vec2(.8, -.6)) * t * 2.;
+          vec2 flow = highlandFlow(modelMatrix[3].xz, uFieldWeather.w);
+          plume.xz += (flow - vec2(.8, -.6)) * t * 2. + flow * uFieldWeather.x * 3. * t;
+          plume.y -= uFieldWeather.x * t * t * 2.6;
           vec4 mv = modelViewMatrix * vec4(plume, 1.0);
           mv.xy += position.xy * (0.96 + t * 4.6);
           gl_Position = projectionMatrix * mv;
@@ -394,6 +409,7 @@ export class FoliageField {
 
   public update(dt: number, playerPos: THREE.Vector3, sunColor: THREE.Color, hemiSky: THREE.Color, sunDir: THREE.Vector3): void {
     this.time.value += dt;
+    advanceGroundWeather(dt);
     this.player.copy(playerPos);
     if (Math.abs(playerPos.y - meadowHeight(playerPos.x, playerPos.z)) > .18) this.player.y = 1000;
     this.sun.copy(sunColor);

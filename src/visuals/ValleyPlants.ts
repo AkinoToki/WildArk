@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { isGrass, meadowHeight, roadX } from '../physics/MeadowReactions';
 import { highlandWind } from './HighlandWind';
+import { fieldWeather } from './WeatherGround';
 import { meadowReactions, meadowShade, meadowWave } from './MeadowShade';
 import { getBrushField } from './BrushField';
 import type { WaterBounds } from './InteractiveWater';
@@ -98,15 +99,17 @@ function plantMaterial(uniforms: Record<string,THREE.IUniform>) {
         float ice = smoothstep(.23,.72,field.b);
         vec3 delta = root - uPlayer;
         float push = 1. - smoothstep(.18,1.2,length(delta));
-        vec2 wave = windFront(root.xz,uTime);
-        float ripple = sin(6.*position.x + 3.*root.z - 3.*uTime);
+        vec2 wave = windFront(root.xz);
+        float ripple = sin(6.*position.x + 3.*root.z - 1.3*uTime - 1.7*uFieldWeather.w);
         vec2 wind = vec2(.8,-.6)*(.06 + .19*wave.x + .05*wave.y + .03*ripple);
+        wind += vec2(.8,-.6) * uFieldWeather.x * (.12 + .29*wave.x + .04*wave.y);
         vec2 lean = leanAt(root.xz);
         lean += push * delta.xz / max(.1,length(delta.xz));
         float press = min(1.,length(lean)) * (1.-ice);
         vec3 branch = mat3(instanceMatrix) * position;
         float bend = branch.y*min(position.y,1.);
         branch.xz += (wind + lean*.38) * bend * (1.-ice);
+        branch.y -= .54 * uFieldWeather.x * dot(wind,wind) * bend * (1. - ice);
         branch.y *= 1. - .68*press;
         vec4 worldPosition = vec4(root + branch*(1.-.96*ash),1.);
         vec4 mvPosition = viewMatrix*worldPosition;
@@ -124,6 +127,8 @@ function plantMaterial(uniforms: Record<string,THREE.IUniform>) {
         leaf += .11*tip*rim*ink.x*vec3(.75,1.,.22);
         paint = mix(leaf,vec3(.98,.79,.41)*(.46+.56*ink.x),ink.y);
         paint *= mix(light,vec3(.12,.20,.32),moon)*(1.-.4*press);
+        paint *= mix(vec3(1.), vec3(.71,.78,.86), uFieldWeather.y * (1. - .66 * tip));
+        paint += uFieldWeather.y * uAmbient * tip * (.052 * wave.x + .076 * rim);
         paint = mix(paint, vec3(.012,.008,.004),ash);
         paint = mix(paint, vec3(.4,1.2,1.54)*tip*light,ice);
         glow = vec3(1.8,.31,.017)*field.r*tip + vec3(.16,1.11,.34)*field.a*tip;
@@ -168,7 +173,7 @@ function drift(uniforms: Record<string,THREE.IUniform>, plumes: THREE.InstancedM
   const mat = new THREE.ShaderMaterial({
     uniforms, transparent: true, depthWrite: false,
     vertexShader: `
-      uniform float uTime;
+      uniform vec4 uFieldWeather;
       uniform vec3 uSun, uAmbient;
       varying vec2 coord;
       varying vec4 tint;
@@ -177,7 +182,8 @@ function drift(uniforms: Record<string,THREE.IUniform>, plumes: THREE.InstancedM
       void main(){
         vec3 root = instanceMatrix[3].xyz;
         float seed = float(gl_InstanceID) * 11.73;
-        float t = fract(seed + uTime*(.068+.021*sin(seed)));
+        float driftTime = uFieldWeather.w;
+        float t = fract(seed + driftTime*(.068+.021*sin(seed)));
         float d = t*(8.+5.*sin(seed));
         vec3 p = root;
         p.xz += vec2(.8,-.6)*d + vec2(.6,.8)*sin(seed+t*8.)*t;
@@ -187,11 +193,11 @@ function drift(uniforms: Record<string,THREE.IUniform>, plumes: THREE.InstancedM
         float fade = smoothstep(0.,.14,t)*(1.-smoothstep(.54,1.,t));
         fade *= (1.-smoothstep(11.,24.,-mv.z))*smoothstep(.8,3.,-mv.z);
         fade *= 1.-smoothstep(.06,.55,max(max(state.r,state.g),state.b));
-        float a = .9 + sin(seed + .97*uTime) + .5*sin(gustLane(p.xz,uTime));
+        float a = .9 + sin(seed + .97*driftTime) + .5*sin(gustLane(p.xz,driftTime));
         coord = uv*2.-1.;
         mv.xy += mat2(cos(a),sin(a),-sin(a),cos(a))*position.xy*vec2(.086,.129);
         gl_Position = projectionMatrix*mv;
-        tint = vec4(uSun*1.34 + uAmbient*.48,fade*.82);
+        tint = vec4(uSun*1.34 + uAmbient*.48,fade*.82*(1. - .95*uFieldWeather.z));
       }
     `,
     fragmentShader: `
@@ -227,6 +233,7 @@ export class ValleyPlants {
 
   constructor(water: WaterBounds, reactions: THREE.DataTexture, lean: THREE.DataTexture) {
     const uniforms = {
+      uFieldWeather: fieldWeather,
       uTime: this.time, uPlayer:{value:this.player}, uSun:{value:this.sun}, uLight:{value:this.light},
       uAmbient:{value:this.ambient}, uMeadow:{value:reactions}, uLean:{value:lean},
     };

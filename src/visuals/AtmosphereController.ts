@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { DRY, type WeatherState } from '../core/Weather';
 import { EnvironmentBackdrop, type SkyPalette } from './EnvironmentBackdrop';
 
 export type TimeOfDayMode = 'day' | 'dusk' | 'night';
@@ -118,6 +119,8 @@ export class AtmosphereController {
   private readonly reflections = new Map<TimeOfDayMode, THREE.WebGLRenderTarget>();
   private windowLampMat: THREE.MeshStandardMaterial;
   private elapsed = 0;
+  private readonly weather = { ...DRY };
+  private readonly frame = this.lerpPreset(PRESETS.day, PRESETS.day, 1);
 
   // Live interpolated colors exposed for InteractiveWater
   public readonly liveHorizonColor = new THREE.Color('#d7e9f7');
@@ -202,8 +205,8 @@ export class AtmosphereController {
       this.backdrop.setLight(PRESETS[mode]);
       rt = this.pmrem.fromScene(this.backdrop.reflectionScene, 0, 0.1, 100, { size: 64 });
       this.reflections.set(mode, rt);
-      const progress = this.smoothstep(this.transitionProgress);
-      this.backdrop.setLight(this.lerpPreset(this.fromPreset, this.toPreset, progress));
+      // Only a dry sky is ever baked into the three cached probes.
+      this.backdrop.setLight(this.frame, this.weather);
     }
     this.probeMode = mode;
     this.scene.environment = rt.texture;
@@ -349,41 +352,66 @@ export class AtmosphereController {
     return c * c * (3 - 2 * c);
   }
 
-  private lerpPreset(a: AtmospherePreset, b: AtmospherePreset, t: number): AtmospherePreset {
-    return {
-      dusk: THREE.MathUtils.lerp(a.dusk, b.dusk, t),
-      night: THREE.MathUtils.lerp(a.night, b.night, t),
-      zenith: a.zenith.clone().lerp(b.zenith, t),
-      horizon: a.horizon.clone().lerp(b.horizon, t),
-      groundBounce: a.groundBounce.clone().lerp(b.groundBounce, t),
-      fogColor: a.fogColor.clone().lerp(b.fogColor, t),
-      fogDensity: THREE.MathUtils.lerp(a.fogDensity, b.fogDensity, t),
-      sunColor: a.sunColor.clone().lerp(b.sunColor, t),
-      sunIntensity: THREE.MathUtils.lerp(a.sunIntensity, b.sunIntensity, t),
-      sunPos: a.sunPos.clone().lerp(b.sunPos, t),
-      hemiSky: a.hemiSky.clone().lerp(b.hemiSky, t),
-      hemiGround: a.hemiGround.clone().lerp(b.hemiGround, t),
-      hemiIntensity: THREE.MathUtils.lerp(a.hemiIntensity, b.hemiIntensity, t),
-      rimColor: a.rimColor.clone().lerp(b.rimColor, t),
-      rimIntensity: THREE.MathUtils.lerp(a.rimIntensity, b.rimIntensity, t),
-      exposure: THREE.MathUtils.lerp(a.exposure, b.exposure, t),
-      starOpacity: THREE.MathUtils.lerp(a.starOpacity, b.starOpacity, t),
-      nightGlow: THREE.MathUtils.lerp(a.nightGlow, b.nightGlow, t),
-      fireflyOpacity: THREE.MathUtils.lerp(a.fireflyOpacity, b.fireflyOpacity, t),
-      cloudTint: a.cloudTint.clone().lerp(b.cloudTint, t),
-    };
+  // Reuse the per-frame palette as weather blends. Keep snapshots of the
+  // dry cycle independent so an interrupted sunset never applies rain twice.
+  private lerpPreset(a: AtmospherePreset, b: AtmospherePreset, t: number, out: AtmospherePreset = {
+    ...a, zenith: a.zenith.clone(), horizon: a.horizon.clone(), groundBounce: a.groundBounce.clone(),
+    fogColor: a.fogColor.clone(), sunColor: a.sunColor.clone(), sunPos: a.sunPos.clone(),
+    hemiSky: a.hemiSky.clone(), hemiGround: a.hemiGround.clone(), rimColor: a.rimColor.clone(),
+    cloudTint: a.cloudTint.clone()
+  }): AtmospherePreset {
+    out.dusk = THREE.MathUtils.lerp(a.dusk, b.dusk, t);
+    out.night = THREE.MathUtils.lerp(a.night, b.night, t);
+    out.zenith.lerpColors(a.zenith, b.zenith, t);
+    out.horizon.lerpColors(a.horizon, b.horizon, t);
+    out.groundBounce.lerpColors(a.groundBounce, b.groundBounce, t);
+    out.fogColor.lerpColors(a.fogColor, b.fogColor, t);
+    out.fogDensity = THREE.MathUtils.lerp(a.fogDensity, b.fogDensity, t);
+    out.sunColor.lerpColors(a.sunColor, b.sunColor, t);
+    out.sunIntensity = THREE.MathUtils.lerp(a.sunIntensity, b.sunIntensity, t);
+    out.sunPos.lerpVectors(a.sunPos, b.sunPos, t);
+    out.hemiSky.lerpColors(a.hemiSky, b.hemiSky, t);
+    out.hemiGround.lerpColors(a.hemiGround, b.hemiGround, t);
+    out.hemiIntensity = THREE.MathUtils.lerp(a.hemiIntensity, b.hemiIntensity, t);
+    out.rimColor.lerpColors(a.rimColor, b.rimColor, t);
+    out.rimIntensity = THREE.MathUtils.lerp(a.rimIntensity, b.rimIntensity, t);
+    out.exposure = THREE.MathUtils.lerp(a.exposure, b.exposure, t);
+    out.starOpacity = THREE.MathUtils.lerp(a.starOpacity, b.starOpacity, t);
+    out.nightGlow = THREE.MathUtils.lerp(a.nightGlow, b.nightGlow, t);
+    out.fireflyOpacity = THREE.MathUtils.lerp(a.fireflyOpacity, b.fireflyOpacity, t);
+    out.cloudTint.lerpColors(a.cloudTint, b.cloudTint, t);
+    return out;
   }
 
   private applyInterpolated(tRaw: number): void {
     const t = this.smoothstep(tRaw);
-    const p = this.lerpPreset(this.fromPreset, this.toPreset, t);
+    const p = this.lerpPreset(this.fromPreset, this.toPreset, t, this.frame);
+    const { rain, mist, wet } = this.weather;
+    // A passing bank takes away direct light, while the open part of
+    // the sky continues to fill the operator, the water and the ruins.
+    p.zenith.lerp(p.horizon, .15*mist+.05*wet).multiplyScalar(1-.53*rain);
+    p.horizon.lerp(p.hemiSky, .27*rain).multiplyScalar(1-.32*rain);
+    p.cloudTint.lerp(p.horizon, .32*rain);
+    p.fogColor.lerp(p.horizon, .47*mist+.23*rain);
+    p.fogDensity += .0011*rain + .0031*mist;
+    p.sunIntensity *= 1-.40*rain-.06*mist;
+    p.sunColor.r *= 1-.26*rain;
+    p.sunColor.g *= 1-.18*rain;
+    p.sunColor.b *= 1-.08*rain;
+    p.hemiIntensity *= 1+.23*rain+.07*mist;
+    p.hemiGround.multiplyScalar(1-.17*wet);
+    p.groundBounce.multiplyScalar(1-.18*wet);
+    p.rimIntensity *= 1+.19*mist;
+    p.starOpacity *= 1-.95*rain;
+    p.fireflyOpacity *= 1-.68*rain;
+    p.nightGlow += .1*(1-p.nightGlow)*rain;
 
     this.liveZenithColor.copy(p.zenith);
     this.liveHorizonColor.copy(p.horizon);
     this.liveSunColor.copy(p.sunColor);
     this.liveSunDir.copy(p.sunPos).normalize();
 
-    this.backdrop.setLight(p);
+    this.backdrop.setLight(p, this.weather);
 
     const fog = this.scene.fog as THREE.FogExp2;
     fog.color.copy(p.fogColor);
@@ -422,16 +450,19 @@ export class AtmosphereController {
     }
   }
 
-  public update(dt: number): void {
+  public update(dt: number, weather: Readonly<WeatherState> = DRY): void {
     this.elapsed += dt;
     this.starMat.uniforms.uTime.value = this.elapsed;
     this.fireflyMat.uniforms.uTime.value = this.elapsed;
 
-    this.backdrop.update(this.elapsed);
-
-    if (this.transitionProgress < 1) {
+    const { rain, mist, wet, wind } = weather;
+    const prev = this.weather;
+    if (this.transitionProgress < 1 || rain !== prev.rain || mist !== prev.mist ||
+        wet !== prev.wet || wind !== prev.wind) {
+      Object.assign(prev, weather);
       this.transitionProgress = Math.min(1, this.transitionProgress + dt / this.transitionDuration);
       this.applyInterpolated(this.transitionProgress);
     }
+    this.backdrop.update(this.elapsed);
   }
 }

@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { reflectInLake } from './LakeReflection';
+import { highlandWind } from './HighlandWind';
+import { meadowWave } from './MeadowShade';
+import { fieldWeather } from './WeatherGround';
 
 // The red channel holds the ink wash and the green channel marks the dry,
 // lit ridges. Broad strokes retain their shape when the canopy recedes.
@@ -139,7 +142,7 @@ export function createWindbreak(light: Record<string, THREE.IUniform>): THREE.Gr
   geo.instanceCount = sizes.length/4;
   geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(),91);
   const mat = new THREE.ShaderMaterial({
-    side: THREE.DoubleSide, uniforms: {...light, uBrush:{value:sprayMap()}},
+    side: THREE.DoubleSide, uniforms: {...light, uBrush:{value:sprayMap()}, uFieldWeather:fieldWeather},
     vertexShader: `
       attribute vec3 root;
       attribute vec4 spray;
@@ -147,12 +150,16 @@ export function createWindbreak(light: Record<string, THREE.IUniform>): THREE.Gr
       varying vec2 vUv;
       varying vec3 vSeed;
       varying vec3 vAxis;
+      ${highlandWind}
+      ${meadowWave}
       void main() {
         float a = spray.y;
         vec3 face = normalize(vec3(cameraPosition.x-root.x,.001,cameraPosition.z-root.z));
         vec3 right = vec3(face.z,.10*sin(a)-.03,-face.x) + face * .44*cos(a);
         vec3 rise = vec3(0.,.43+.16*spray.w,0.) + face * .18*sin(a);
         float sway = .017*sin(dot(root.xz,vec2(.48,-.31)) - uTime*1.69) + .005*sin(a+uTime*4.4);
+        vec2 front = windFront(root.xz);
+        sway += uFieldWeather.x * (.065 + .098 * front.x + .045 * front.y);
         vec3 p = root + .60*spray.x*(position.x*right+position.y*rise + sway*(1.+position.y)*vec3(.77,.1,-.65));
         vUv = vec2(position.x * mix(-1.,1.,step(.38,spray.w)), position.y) * .5+.5;
         vSeed = vec3(spray.zw, distance(cameraPosition,root));
@@ -164,6 +171,7 @@ export function createWindbreak(light: Record<string, THREE.IUniform>): THREE.Gr
       varying vec3 vSeed;
       varying vec3 vAxis;
       uniform sampler2D uBrush;
+      uniform vec4 uFieldWeather;
       uniform vec3 uHorizon,uSunDir,uSunColor;
       uniform float uNight;
       void main() {
@@ -180,6 +188,7 @@ export function createWindbreak(light: Record<string, THREE.IUniform>): THREE.Gr
         float edge = smoothstep(.7,.98,sun) * (1.-smoothstep(.52,.97,stamp.a));
         leaf += vec3(.40,.48,.096)*uSunColor * edge;
         leaf = mix(leaf,vec3(.009,.018,.029)+wash*vec3(.008,.013,.014)+catchlight*.025,uNight);
+        leaf *= mix(vec3(1.),vec3(.75,.82,.92),uFieldWeather.y*(1.-catchlight));
         vec3 air = uHorizon*vec3(.42,.52,.59);
         gl_FragColor = vec4(mix(leaf, air, smoothstep(28.,125.,vSeed.z)*.33),1.);
         #include <tonemapping_fragment>
@@ -203,16 +212,17 @@ function windblownLeaves(light: Record<string, THREE.IUniform>): THREE.Mesh {
   geometry.instanceCount = 74;
   geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(-26,6,-8),40);
   return new THREE.Mesh(geometry, new THREE.ShaderMaterial({
-    uniforms: light, side: THREE.DoubleSide, forceSinglePass: true,
+    uniforms: {...light, uFieldWeather:fieldWeather}, side: THREE.DoubleSide, forceSinglePass: true,
     vertexShader: `
-      uniform float uTime;
+      uniform vec4 uFieldWeather;
       varying float lightness;
       void main(){
         float id = float(gl_InstanceID);
         float seed = fract(id * .618);
-        float t = fract(.105*uTime + .061*id + .006*seed*uTime);
-        float a = 3.7*uTime + 2.*id;
-        float yaw = .83*uTime+seed*9.;
+        float driftTime = uFieldWeather.w;
+        float t = fract(.105*driftTime + .061*id + .006*seed*driftTime);
+        float a = 3.7*driftTime + 2.*id;
+        float yaw = .83*driftTime+seed*9.;
         vec3 p = position;
         p.yz = mat2(cos(a),sin(a),-sin(a),cos(a))*p.yz;
         p.xz = mat2(cos(yaw),sin(yaw),-sin(yaw),cos(yaw))*p.xz;

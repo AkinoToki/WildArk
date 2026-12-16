@@ -1,3 +1,9 @@
+import { WeatherCycle, weatherNames } from './core/Weather';
+import { WeatherPanel } from './ui/WeatherPanel';
+import { RainField } from './visuals/RainField';
+import { setGroundWeather } from './visuals/WeatherGround';
+import { WeatherBursts } from './visuals/WeatherBursts';
+import { ValleyFalls } from './visuals/ValleyFalls';
 import { CastPreview } from './visuals/CastPreview';
 import { ValleyPlants } from './visuals/ValleyPlants';
 import { GrassFire } from './visuals/GrassFire';
@@ -34,7 +40,7 @@ import type { ImpactEvent } from './core/ImpactEvent';
 import { ArtsVfx } from './visuals/ArtsVfx';
 
 const TIME_LABELS: Record<TimeOfDayMode, string> = {
-  day: '晴昼（泰拉高原日光）',
+  day: '白昼',
   dusk: '火烧云黄昏（4.6s 平滑过渡中）',
   night: '通透星夜（窗灯与草尖萤火点亮）',
 };
@@ -59,6 +65,8 @@ async function bootstrap(): Promise<void> {
   let bloom: HighlightBloom | undefined;
   let samples = 0, frameTime = 0;
   function draw(dt: number, view = camera): void {
+    rainField.update(dt,view,weather.state,highEffects);
+    falls.update(dt,view,weather.state);
     if (bloom) {
       water.reflection.capture(renderer, scene, view);
       bloom.render(renderer, scene, view, atmosphere.sunLight);
@@ -85,6 +93,10 @@ async function bootstrap(): Promise<void> {
   const energy = new EnergyCircuit();
   const sound = new SoundSynth();
   const hud = new PrtsHud(app);
+  const weather = new WeatherCycle();
+  const weatherPanel = new WeatherPanel(app,weather,() => sound.playUiSwitch());
+  const weatherBursts = new WeatherBursts(scene);
+  let highEffects = true;
   const input = new InputManager(renderer.domElement);
   const rabbit = new GLTFLoader().loadAsync(rabbitUrl).catch(error => {
     console.warn('Unable to load the Web rabbit. Using the field operator.', error);
@@ -111,6 +123,7 @@ async function bootstrap(): Promise<void> {
 
   const physics = new PhysicsWorld(scene, {
     onImpact: impact,
+    onWeatherEffect: (phase,point,radius) => weatherBursts.trigger(phase,point,radius,physics.isInWater(point)),
     onReactionLog: (msg, phase, comboId) => hud.pushLog(msg, phase, comboId),
     onFloatingNumber: (pos, text, color) => hud.spawnFloatingNumber(pos, text, color),
     onSound: (kind) => {
@@ -121,8 +134,10 @@ async function bootstrap(): Promise<void> {
     },
     onSpRefill: (phase, amount) => energy.refill(phase, amount),
     onWaterRipple: (x, z, strength) => water?.addRipple(x, z, strength),
-  });
+  },weather.state);
   await physics.init();
+  const rainField = new RainField(scene,physics);
+  const falls = new ValleyFalls(scene);
 
   // 4. Interactive GLSL Water & Wind-Swept Meadow Foliage
   water = new InteractiveWater(physics.waterBounds, atmosphere.skyline);
@@ -159,6 +174,7 @@ async function bootstrap(): Promise<void> {
     hud.clearTransient();
     flashes.reset();
     feedback.reset();
+    weatherBursts.reset();
     foliage.wind.reset();
     sound.reset();
     arena.rebuild();
@@ -211,6 +227,7 @@ async function bootstrap(): Promise<void> {
   // Explicit FX tiers are independent of GI+, so the high tier also works
   // without float targets. Keep the same light count at either tier.
   hud.setupFeedback((high, motion) => {
+    highEffects = high;
     feedback.art.setQuality(high);
     feedback.motion = motion;
     physics.particleLimit = high ? 640 : 192;
@@ -230,6 +247,8 @@ async function bootstrap(): Promise<void> {
   }
 
   hud.onStartClick = (lake) => {
+    // Keep title-screen lighting changes out of the field reaction log.
+    hud.clearTransient();
     lakeStart = lake;
     player.group.visible = true;
     camera.fov = 60;
@@ -251,7 +270,7 @@ async function bootstrap(): Promise<void> {
   hud.onTimeModeChange = (mode) => {
     atmosphere.setMode(mode);
     sound.playUiSwitch();
-    hud.pushLog(`气候演算切换：${TIME_LABELS[mode]}`);
+    hud.pushLog(`时段 · ${TIME_LABELS[mode]}`);
   };
 
   hud.onToggleGiIbl = () => {
@@ -303,7 +322,12 @@ async function bootstrap(): Promise<void> {
       const next = atmosphere.cycleMode();
       hud.setTimeModeVisual(next);
       sound.playUiSwitch();
-      hud.pushLog(`气候演算切换：${TIME_LABELS[next]}`);
+      hud.pushLog(`时段 · ${TIME_LABELS[next]}`);
+    }
+    if (snap.cycleWeatherPressed) {
+      weather.cycle();
+      sound.playUiSwitch();
+      if (!hud.isTitleVisible()) hud.pushLog('天气 · '+weatherNames[weather.mode]);
     }
     if (snap.toggleMutePressed) {
       sound.enabled = !sound.enabled;
@@ -311,7 +335,11 @@ async function bootstrap(): Promise<void> {
     }
 
     // Keep the 4.6 s sky blend independent of the simulation timestep clamp.
-    atmosphere.update(elapsed);
+    weather.update(elapsed);
+    weatherPanel.update();
+    atmosphere.update(elapsed,weather.state);
+    setGroundWeather(weather.state, atmosphere.liveHorizonColor);
+    water.setWeather(weather.state);
     arena.updateDecor(rawDt, hud.isTitleVisible());
     water.update(
       rawDt,
@@ -391,6 +419,7 @@ async function bootstrap(): Promise<void> {
     water.syncContacts(physics.bodies);
     contact.update(player.position);
     artsVfx.update(scaledDt, player);
+    weatherBursts.update(scaledDt,weather.state,highEffects);
     arena.update(
       scaledDt,
       player.position,

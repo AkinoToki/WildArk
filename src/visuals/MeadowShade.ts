@@ -2,6 +2,7 @@ import { cloudLight } from './CloudLight';
 import type { DataTexture, Material, IUniform } from 'three';
 import { getBrushField } from './BrushField';
 import { highlandWind } from './HighlandWind';
+import { fieldHorizon, fieldWeather, waterFilm } from './WeatherGround';
 
 // Broad variation in the height of the canopy and the turf beneath it.
 export function meadowGrowth(x: number, z: number): number {
@@ -21,14 +22,16 @@ export function meadowGrowth(x: number, z: number): number {
 // A curved front and its softer wake travel down the valley. Evaluate on the
 // ground grid too, so the moving light continues through gaps in the grass.
 export const meadowWave = `
-  vec2 windFront(vec2 p, float time) {
+  uniform vec4 uFieldWeather;
+  vec2 windFront(vec2 p) {
+    float time = uFieldWeather.w;
     float across = dot(p, vec2(.6, .8));
     float lane = gustLane(p, time);
     float arc = .78 * sin(across * .32 + lane * .26) + .32 * sin(across * .63 - time * .54);
     float roll = sin(lane + arc);
     float wake = sin(2.27 * lane + arc - time * .74);
     float lead = smoothstep(.08, .91, roll);
-    return vec2(lead, wake);
+    return vec2(mix(lead, smoothstep(.28,.93,roll), uFieldWeather.x), wake);
   }
 `;
 
@@ -94,35 +97,42 @@ export function shadeGround(mat: Material, time: IUniform<number>, field?: { rea
   mat.customProgramCacheKey = () => field ? 'meadow' : 'path';
   mat.onBeforeCompile = shader => {
     shader.uniforms.uWindTime = time;
+    shader.uniforms.uFieldWeather = fieldWeather;
+    shader.uniforms.uFieldHorizon = fieldHorizon;
     if (field) {
       shader.uniforms.uMeadow = { value: field.reactions };
       shader.uniforms.uLean = { value: field.lean };
     }
     shader.uniforms.uPigment = { value: getBrushField() };
     const wave = field ? 'varying vec2 sweep;\n' : '';
-    shader.vertexShader = (field ? highlandWind + meadowWave + wave + 'uniform float uWindTime;\n' : '') +
+    shader.vertexShader = (field ? highlandWind + meadowWave + wave : '') +
       'varying vec2 meadowXZ;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
       #include <begin_vertex>
       meadowXZ = (modelMatrix * vec4(position, 1.)).xz;
-      ${field ? 'sweep = windFront(meadowXZ, uWindTime);' : ''}
+      ${field ? 'sweep = windFront(meadowXZ);' : ''}
     `);
     shader.fragmentShader = meadowShade + (field ? meadowReactions + wave : '') +
-      'varying vec2 meadowXZ; uniform float uWindTime;\n' +
+      'varying vec2 meadowXZ; uniform float uWindTime; uniform vec4 uFieldWeather; uniform vec3 uFieldHorizon;\n' +
       (field ? shader.fragmentShader.replace('#include <color_fragment>', `
         #include <color_fragment>
         vec4 pigment = meadowPigment(meadowXZ, uWindTime);
         diffuseColor.rgb *= meadowTurf(pigment) * (.88 + .21 * pigment.z + .045 * sweep.y);
         diffuseColor.rgb += vec3(.080, .060, .012) * pigment.x * (sweep.x + .38 * pigment.w);
+        diffuseColor.rgb *= 1. + uFieldWeather.x * (.11 * sweep.y - .31 * sweep.x);
         // The shadow-casting sun/moon is the first directional light.
         #if NUM_DIR_LIGHTS > 0
           vec3 nightTurf = vec3(.063,.111,.135) * (.72 + .36*pigment.x + .16*pigment.y + .14*sweep.x);
           diffuseColor.rgb = mix(diffuseColor.rgb, nightTurf, moonWash(directionalLights[0].color));
         #endif
-      `).replace('#include <opaque_fragment>', soilReactions + '\n#include <opaque_fragment>') :
-        shader.fragmentShader.replace('#include <opaque_fragment>', `
+      `).replace('#include <opaque_fragment>', waterFilm(true) + soilReactions + '\n#include <opaque_fragment>') :
+        shader.fragmentShader.replace('#include <roughnessmap_fragment>', `
+          #include <roughnessmap_fragment>
+          roughnessFactor *= 1. - .43 * uFieldWeather.y;
+        `).replace('#include <opaque_fragment>', `
           vec4 pigment = meadowPigment(meadowXZ, uWindTime);
           outgoingLight *= mix(vec3(.27,.32,.45), vec3(.96,.94,.83), pigment.x);
           outgoingLight *= .87 + .25*pigment.g + .18*pigment.a;
+          ${waterFilm(false)}
           #include <opaque_fragment>
         `));
   };

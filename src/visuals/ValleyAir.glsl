@@ -1,11 +1,13 @@
 // Ridges and towers share a low, wind-driven bank of haze. Only integrate
 // the far part of the ray here: the near mist shells already cover the meadow.
+uniform vec4 uWeather;
 vec3 throughValley(vec3 radiance, vec3 point, float layer) {
   vec3 ray = point - cameraPosition;
   float reach = max(length(ray), .01);
   float path = min(.48 * reach, 70.);
   vec3 start = point - ray * (path / reach);
   vec2 flow = (start.xz + point.xz) * .0028 - vec2(.0026, .0007) * uTime;
+  flow -= vec2(.004,-.003)*uWeather.w;
   float bank = texture2D(uNoise, flow).r;
 
   // Mean exponential density over the segment. Evaluate from the lower
@@ -14,7 +16,9 @@ vec3 throughValley(vec3 radiance, vec3 point, float layer) {
   float dh = abs(h.y - h.x);
   float mean = dh < .01 ? 1. - .5 * dh : (1. - exp(-dh)) / dh;
   float mist = path * exp(-min(h.x, h.y)) * mean * (.019 + .017 * bank);
-  float air = reach * (.00068 + .00112 * layer);
+  mist *= 1. + .54*uWeather.y + .19*uWeather.x;
+  float air = reach * (.00068 + .00112 * layer + .0011*uWeather.x);
+  radiance *= mix(vec3(1.),vec3(.64,.74,.86),uWeather.x);
   float day = 1. - uDusk - uNight;
   float transmission = exp(-air - mist * (1.-.3*day));
 

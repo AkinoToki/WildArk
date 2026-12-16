@@ -1,4 +1,5 @@
 import { highlandWind } from './HighlandWind';
+import { fieldWeather } from './WeatherGround';
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { buildHighlandRim } from './HighlandRim';
@@ -159,13 +160,15 @@ function wayfinding(group: THREE.Group, mats: ProceduralMaterialSet, time: THREE
   const flagMat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, vertexColors: true });
   flagMat.onBeforeCompile = shader => {
     shader.uniforms.uWindTime = time;
-    shader.vertexShader = highlandWind + 'uniform float uWindTime;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
+    shader.uniforms.uFieldWeather = fieldWeather;
+    shader.vertexShader = highlandWind + 'uniform float uWindTime; uniform vec4 uFieldWeather;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
       #include <begin_vertex>
-      vec2 flow = highlandFlow(instanceMatrix[3].xz, uWindTime);
-      float phase = uv.x * 9.0 - uWindTime * 6.6 + instanceMatrix[3].z;
+      vec2 flow = highlandFlow(instanceMatrix[3].xz, uFieldWeather.w);
+      float phase = uv.x * 9.0 - (uWindTime + uFieldWeather.w) * 3.3 + instanceMatrix[3].z;
       vColor.rgb *= 0.72 + 0.23 * cos(phase);
       transformed.z += uv.x * flow.x * (0.19 * sin(phase) + 0.1 * cos(phase * 0.51));
       transformed.y += uv.x * (0.10 * cos(phase * 0.67) - 0.25 + .12 * flow.x);
+      transformed.xyz += uv.x * uFieldWeather.x * vec3(-.18, .15, -.37 + .06 * sin(phase));
     `);
   };
   const flags = new THREE.InstancedMesh(cloth, flagMat, markers.length);

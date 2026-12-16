@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { landscapeLod } from './LandscapeLod';
 import ruinsUrl from '../assets/HighriseRuins.webp?inline';
 import { reflectInLake } from './LakeReflection';
 import valleyAir from './ValleyAir.glsl?raw';
@@ -137,6 +138,7 @@ export function addRuinedSkyline(scene: THREE.Scene, lighting: Record<string, TH
   });
 
   const skyline = new THREE.Mesh(buildSkylineGeometry(), material);
+  landscapeLod(skyline);
   reflectInLake(skyline);
   scene.add(skyline);
   const planes = districts.slice(0, 2).map(([bearing, radius, height]) => {

@@ -1,5 +1,6 @@
 import { SurfacePaint, weatherSurface } from './Weathering';
 import * as THREE from 'three';
+import { LANDSCAPE_DETAIL_SIZE, landscapeLod } from './LandscapeLod';
 
 type Point = [number, number, number];
 type BeltGeometry = { positions: number[]; colors: number[]; paint: number[] };
@@ -36,6 +37,7 @@ export function createRuinBelt(lamps: THREE.MeshStandardMaterial): THREE.Group {
   const roll = () => (seed = seed * 16807 % 2147483647) / 2147483647;
   const batch: BeltGeometry = { positions: [], colors: [], paint: [] };
   const color = new THREE.Color();
+  const nearOnly = new Set<number>();
   const lampPositions: Point[] = [];
 
   function tri(a: Point, b: Point, c: Point, hex: number, shade = 1, paint = SurfacePaint.Concrete): void {
@@ -77,6 +79,10 @@ export function createRuinBelt(lamps: THREE.MeshStandardMaterial): THREE.Group {
     );
     const start = [corner(a, -1, 1, 1), corner(a, 1, 1, 1), corner(a, 1, -1, 1), corner(a, -1, -1, 1)];
     const end = [corner(b, -1, 1, taper), corner(b, 1, 1, taper), corner(b, 1, -1, taper), corner(b, -1, -1, taper)];
+    // The four long faces keep a cable's silhouette at every distance.
+    const first = batch.positions.length / 9;
+    if (Math.max(height, depth) <= LANDSCAPE_DETAIL_SIZE) nearOnly.add(first).add(first + 1);
+    if (Math.max(height, depth) * taper <= LANDSCAPE_DETAIL_SIZE) nearOnly.add(first + 2).add(first + 3);
     quad(start[0], start[1], start[2], start[3], hex, 0.77);
     quad(end[3], end[2], end[1], end[0], hex, 0.77);
     for (let i = 0; i < 4; i++) {
@@ -146,11 +152,16 @@ export function createRuinBelt(lamps: THREE.MeshStandardMaterial): THREE.Group {
   function leaf(stem: Point, dx: number, dy: number, r: number, hex: number): void {
     const tip = offset(stem, r * dx, r * dy, r * 0.28);
     const middle = interpolate(stem, tip, 0.52);
-    const ridge = offset(middle, 0, 0, r * 0.22);
+    const fold = r * 0.22;
+    const ridge = offset(middle, 0, 0, fold);
     const a = offset(middle, -dy * r * 0.26, dx * r * 0.26, r * 0.08);
     const b = offset(middle, dy * r * 0.26, -dx * r * 0.26, 0);
-    quad(stem, a, tip, ridge, hex, 1.00, SurfacePaint.Growth);
-    quad(stem, ridge, tip, b, hex, 0.76, SurfacePaint.Growth);
+    // Keep the outline at every distance. A single double-sided triangle
+    // forms the raised fold without z-fighting at close range.
+    tri(stem, a, tip, hex, 1.00, SurfacePaint.Growth);
+    if (fold <= LANDSCAPE_DETAIL_SIZE) nearOnly.add(batch.positions.length / 9);
+    tri(stem, ridge, tip, hex, 0.76, SurfacePaint.Growth);
+    tri(stem, tip, b, hex, 0.76, SurfacePaint.Growth);
   }
 
   // The vines follow a ledge and then peel away in curved, tapered strands.
@@ -377,6 +388,8 @@ export function createRuinBelt(lamps: THREE.MeshStandardMaterial): THREE.Group {
     const mesh = new THREE.Mesh(geo, mat);
     mesh.rotation.y = angle;
     mesh.castShadow = mesh.receiveShadow = true;
+    landscapeLod(mesh, nearOnly);
+    nearOnly.clear();
     ruins.add(mesh);
     batch.positions.length = batch.colors.length = batch.paint.length = 0;
   }

@@ -1,3 +1,4 @@
+import { DRY, type WeatherState } from '../core/Weather';
 import { createWindbreak } from './Windbreak';
 import * as THREE from 'three';
 import { addRuinedSkyline, type SkylineReflection } from './RuinedSkyline';
@@ -91,7 +92,10 @@ const skyUniforms = `
   uniform vec3 uHorizon, uZenith, uGround, uSunDir, uSunColor, uCloud;
 `;
 
-const skyFragment = skyUniforms + `
+// The same weather vector is shared with ValleyAir.glsl, which is also
+// compiled by the separate skyline material.
+const cloudUniforms = skyUniforms + 'uniform vec4 uWeather;\n';
+const skyFragment = cloudUniforms + `
   varying vec3 vRay;
   void main() {
     vec3 d = normalize(vRay);
@@ -109,9 +113,13 @@ const skyFragment = skyUniforms + `
     // Project onto a curved cloud layer. Offset density samples shade billow
     // bottoms and pick out the sunward edges against the low evening light.
     vec2 uv = d.xz * vec2(0.40, 0.49) / (elevation + 0.24);
-    uv.x -= uTime * 0.003;
-    float detail = texture2D(uNoise, uv * 3.1 + uTime * 0.001).r;
-    float wisp = texture2D(uNoise, uv * 8.3 + .11*detail).r;
+    // Shear the higher cloud along the prevailing valley wind. The drift
+    // is integrated in time so changing speed never teleports a cloud.
+    vec2 wind = vec2(.8,-.6);
+    vec2 shear = .32 * uWeather.z * dot(uv,wind) * wind;
+    uv -= vec2(uTime*.003,0.) + wind*uWeather.w*.006;
+    float detail = texture2D(uNoise, (uv-.38*shear) * 3.1 + uTime * 0.001).r;
+    float wisp = texture2D(uNoise, (uv-shear) * 8.3 + .11*detail).r;
     float n = texture2D(uNoise, uv).r + (detail - 0.5) * .35 + (wisp - .5) * .115;
     float occlusion = texture2D(uNoise, uv + uSunDir.xz*.032 - d.xz*.018).r;
     float cover = smoothstep(.59, .75, n) * smoothstep(.025, .21, elevation);
@@ -152,6 +160,19 @@ const skyFragment = skyUniforms + `
       col += vec3(.025,.051,.10) * uNight * belt * dust * (1.-cover*.76);
       col += vec3(.048,.13,.23) * uNight * (pow(alignment,137.) + pow(alignment,770.));
     }
+    // Cool rain shelf, bright scalloped openings and a dark lower lip.
+    // Re-light the existing noise octaves instead of marching another volume.
+    if (uWeather.x > 0.) {
+      float mass = bank + .15*(1.-height) - .11*halo;
+      float edge = smoothstep(.22,.51,mass);
+      float bright = 1.-smoothstep(.33,.60,mass);
+      float light = clamp(.35 + .82*(n-occlusion) + .24*(detail-.5) + .5*bright,0.,1.);
+      vec3 base = mix(uZenith*.60, uHorizon*.70, .15+.66*light);
+      vec3 silver = uCloud * (.41+.57*light) + uSunColor*(.12+halo*.64)*(1.-.8*uNight);
+      vec3 storm = mix(base,silver,clamp(.23*key+bright,0.,1.));
+      storm += .15*uHorizon*max(0.,stroke+detail-.4);
+      col = mix(col,storm,uWeather.x * (.54+.45*edge) * smoothstep(.02,.20,elevation));
+    }
     gl_FragColor = vec4(col, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -184,13 +205,13 @@ const ridgesFragment = skyUniforms + valleyAir + `
   }
 `;
 
-const mistFragment = skyUniforms + `
+const mistFragment = cloudUniforms + `
   varying vec3 vWorld;
   varying vec2 vUv;
   void main() {
     float outer = step(120.0, length(vWorld.xz));
     vec2 uv = vUv * vec2(4.0 + outer, 1.15) + outer * vec2(0.22, 0.7);
-    uv.x -= uTime * (0.005 - 0.002 * outer);
+    uv.x -= (uTime + 2.1*uWeather.w) * (0.005 - 0.002 * outer);
     float base = texture2D(uNoise, uv).r;
     float detail = texture2D(uNoise, uv * 3.0 + vec2(.002*uTime,0.)).r;
     float density = base + .31*(detail-.5);
@@ -213,6 +234,8 @@ const mistFragment = skyUniforms + `
     beam = smoothstep(.39,.78,beam+.24*(tooth.r-.5)+.1*(tooth.g-.5));
     float reach = smoothstep(0.,12.,vWorld.y)*(1.-smoothstep(38.,71.,vWorld.y));
     float shafts = (day + .57*uDusk) * beam * reach * (.118+.28*sun);
+    shafts *= (1.-.77*uWeather.x) * (1.+.45*uWeather.y);
+    alpha *= 1. + .40*uWeather.x + .32*uWeather.y;
     col += uCloud * shafts * 1.32;
     gl_FragColor = vec4(col, min(.86,alpha * (.58-.21*day) + shafts));
     #include <tonemapping_fragment>
@@ -222,14 +245,15 @@ const mistFragment = skyUniforms + `
 
 // Thin banks of low drifting haze separate the cliff foot from the
 // meadow. Fade by travel length, so flying through a shell has no hard cut.
-const valleyFragment = skyUniforms + `
+const valleyFragment = cloudUniforms + `
   varying vec3 vWorld;
   void main() {
     vec3 v = vWorld - cameraPosition;
     vec3 dir = normalize(v);
     vec2 uv = (vWorld.xz + vWorld.y * vec2(1.6, 1.1)) * .009;
-    uv.x -= uTime * .003;
-    float density = texture2D(uNoise, uv).r + .17 * texture2D(uNoise, uv * 3.8).r;
+    uv -= vec2(uTime*.003,0.) + vec2(.009,-.006)*uWeather.w;
+    float detail = texture2D(uNoise, uv*3.8).r;
+    float density = texture2D(uNoise, uv).r + .17*detail;
     float h = vWorld.y / (7. + 11. * density);
     float fog = (1. - smoothstep(.08, 1., h)) * smoothstep(0., .85, density);
     float phase = pow(max(0., dot(dir, uSunDir)), 8.);
@@ -241,7 +265,15 @@ const valleyFragment = skyUniforms + `
     float light = smoothstep(.51,.72,brush.r + .17*(brush.g-.5));
     float beam = light * smoothstep(1.,7.,vWorld.y) * (1.-smoothstep(15.,24.,vWorld.y));
     float alpha = fog * (.16 + .21 * phase) + beam * (.068 + .19*phase) * (1.-uDusk-uNight);
-    gl_FragColor = vec4(mist, alpha * smoothstep(8., 50., length(v)));
+    // A broken blanket of cooler mist lies below the moving sun shafts.
+    // Keep the cloud tops distinct so tall structures emerge in silhouette.
+    float altitude = 2. + 7.*density + 2.*detail;
+    float cluster = smoothstep(.21,.81,density+.24*(detail-.5));
+    float ribbon = 1.-smoothstep(.09,1.,abs(vWorld.y-altitude)/(2.7+4.3*cluster));
+    float veil = uWeather.y * (.36*fog + .46*ribbon*cluster);
+    mist += uCloud * beam * veil * (1.4-uNight);
+    alpha += veil + uWeather.x * fog * .17;
+    gl_FragColor = vec4(mist, min(alpha,.81) * smoothstep(8., 50., length(v)));
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }
@@ -297,6 +329,7 @@ export class EnvironmentBackdrop {
     uNoise: { value: cloudNoise() },
     uPigment: { value: getBrushField() },
     uTime: { value: 0 },
+    uWeather: { value: new THREE.Vector4(0,0,0,0) },
     uDusk: { value: 0 },
     uNight: { value: 0 },
     uZenith: { value: new THREE.Color() },
@@ -377,7 +410,7 @@ export class EnvironmentBackdrop {
     }
   }
 
-  setLight(p: SkyPalette): void {
+  setLight(p: SkyPalette, weather: Readonly<WeatherState> = DRY): void {
     const u = this.uniforms;
     u.uZenith.value.copy(p.zenith);
     u.uHorizon.value.copy(p.horizon);
@@ -387,9 +420,12 @@ export class EnvironmentBackdrop {
     u.uCloud.value.copy(p.cloudTint);
     u.uDusk.value = p.dusk;
     u.uNight.value = p.night;
+    u.uWeather.value.set(weather.rain, weather.mist, weather.wind, u.uWeather.value.w);
   }
 
   update(seconds: number): void {
-    this.uniforms.uTime.value = seconds;
+    const { uWeather, uTime } = this.uniforms;
+    uWeather.value.w += (seconds-uTime.value) * uWeather.value.z;
+    uTime.value = seconds;
   }
 }

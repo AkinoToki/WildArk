@@ -25,7 +25,7 @@
   position: absolute; transform: translate(-50%,-100%);
   white-space: nowrap; background: #0d2433cf; font: 600 11px/20px var(--font-ui);
 }
-.wa-locator { padding-right: 6px; }
+.wa-locator { padding-right: 6px; z-index: -1; }
 .wa-locator::after {
   content: ''; position: absolute; top: calc(100% + 3px); left: calc(50% - 5px);
   border-top: 5px solid var(--yellow); border-inline: 5px solid transparent;

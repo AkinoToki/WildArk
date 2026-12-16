@@ -81,7 +81,7 @@ export class PrtsHud {
           </div>
           <div class="wa-disclaimer">明日方舟非官方同人作品　·　免费非营利</div>
         </div>
-        <div class="wa-shortcuts"><kbd>T</kbd> 切换时段　 <kbd>H</kbd> 演练中查看操作</div>
+        <div class="wa-shortcuts"><kbd>T</kbd> 时段　 <kbd>Y</kbd> 天气　 <kbd>H</kbd> 操作</div>
       </div>
 
       <div class="wa-reflex" id="wa-reflex">
@@ -95,7 +95,7 @@ export class PrtsHud {
         </div>
 
         <div class="wa-env-bar">
-          <button class="wa-env-btn active" data-time="day">晴昼</button>
+          <button class="wa-env-btn active" data-time="day">白昼</button>
           <button class="wa-env-btn" data-time="dusk">黄昏</button>
           <button class="wa-env-btn" data-time="night">星夜</button>
           <button class="wa-env-btn" id="wa-gi-btn" aria-pressed="false" title="湖面实时倒影、环境反射、体积光与柔光（独立显卡推荐）">GI+</button>
@@ -150,7 +150,7 @@ export class PrtsHud {
           <div class="wa-hint-row"><span>锁定 / 完美闪避</span><span class="wa-kbd">Q / Space</span></div>
           <div class="wa-hint-row"><span>反重力御杖飞行</span><span class="wa-kbd">R</span></div>
           <div class="wa-hint-row" id="wa-clip-hint"><span>预览 / 退出倒地动作</span><span class="wa-kbd">K</span></div>
-          <div class="wa-hint-row"><span>昼夜切换 / 音效</span><span class="wa-kbd">T / M</span></div>
+          <div class="wa-hint-row"><span>昼夜 / 天气 / 音效</span><span class="wa-kbd">T / Y / M</span></div>
           <div class="wa-hint-row"><span>重置实验场</span><span class="wa-kbd">Backspace</span></div>
           <div class="wa-field-tip">走进草地，切相后点按左键挥杖。<br>1 点燃　2 灭火　3 助燃　4 复绿<br>在火场上方展开滑翔翼，借热气流升空。</div>
         </div>

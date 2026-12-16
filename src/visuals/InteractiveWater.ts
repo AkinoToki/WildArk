@@ -4,6 +4,7 @@ import { highlandWind } from './HighlandWind';
 import * as THREE from 'three';
 import type { SkylineReflection } from './RuinedSkyline';
 import type { SandboxBody } from '../physics/PhysicsWorld';
+import type { WeatherState } from '../core/Weather';
 import { LakeReflection, reflectInLake } from './LakeReflection';
 
 const MAX_RIPPLES = 8;
@@ -213,6 +214,7 @@ export class InteractiveWater {
         uToBox: { value: this.toBox },
         uFrost: { value: this.frost },
         uSurfaceY: { value: bounds.surfaceY },
+        uRain: { value: 0 },
       },
       vertexShader: `
         ${WAVE_GLSL}
@@ -271,6 +273,7 @@ export class InteractiveWater {
       fragmentShader: `
         ${highlandWind}
         uniform float uTime;
+        uniform float uRain;
         uniform sampler2D uMirror;
         uniform mat4 uMirrorVP;
         uniform float uMirrorWeight;
@@ -313,6 +316,27 @@ export class InteractiveWater {
           return vec3(cut,nextD-d,shade);
         }
 
+        // Separate, world-locked capillary waves. A fresh centre each cycle,
+        // with the entire ring kept inside its cell to avoid visible seams.
+        vec3 rainRing(vec2 p, float clock, float pixel) {
+          vec2 tile = floor(p);
+          float phase = fract(dot(tile,vec2(.618,.413)));
+          float tick = clock + phase;
+          vec2 seed = fract((tile + floor(tick)*vec2(.7,-1.3)) * vec2(.127,.683));
+          seed += dot(seed,seed.yx+15.9);
+          vec2 d = fract(p)-.25-.5*fract(seed*seed.x+seed.yx);
+          float r = length(d);
+          float age = fract(tick);
+          float wave = r-.018-(.158+.055*fract(seed.x))*age;
+          float w = .018+min(.065,pixel*.35);
+          float crest = 1.-smoothstep(0.,w,abs(wave));
+          float trough = 1.-smoothstep(0.,w,abs(wave+.032));
+          float fade = smoothstep(.0,.08,age) * (1.-smoothstep(.24,.93,age));
+          vec2 dir = d/max(.004,r);
+          float glint = .66 + .31*dot(dir,vec2(-.6,.8));
+          return vec3(dir*.058,glint) * ((crest-.57*trough)*fade);
+        }
+
         void main() {
           vec2 p = vWorldPos.xz;
           vec3 V = normalize(cameraPosition - vWorldPos);
@@ -328,6 +352,16 @@ export class InteractiveWater {
           float gust = .5 + .5 * sin(gustLane(p, uTime) + warp.x * .35);
           capillary *= 1.0 - smoothstep(0.09, 0.46, footprint);
           vec2 slope = vSlope + capillary * mix(.004, .016, gust);
+          float rain = uRain * smoothstep(.26,.46,vIceEdge) * (1.-smoothstep(.041,.19,footprint));
+          float drops = 0.;
+          if (rain > .001) {
+            vec3 impact = rainRing(p*1.12,uTime*1.72,footprint);
+            mat2 grid = mat2(.8,.6,-.6,.8);
+            vec3 fine = rainRing(grid*p*1.63,uTime*2.31,footprint);
+            impact += .67*vec3(fine.xy*grid,fine.z);
+            slope += impact.xy * rain;
+            drops = impact.z * rain;
+          }
           vec3 N = normalize(vec3(-slope.x, 1.0, -slope.y));
           float fresnel = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 3.6);
 
@@ -417,6 +451,8 @@ export class InteractiveWater {
           float foam = clamp(shoreFoam + contact * (0.58 + capillary.y * 0.18)
                              + breaker * (.12+.47*lace+.35*rim), 0., 1.);
           col = mix(col, vec3(0.86, 0.98, 1.0) * tint, foam);
+          col *= 1. + .45*min(drops,0.);
+          col += vec3(.27,.44,.56) * tint * max(drops,0.);
           float alpha = mix(0.59, 0.98, clamp(depth + fresnel + foam + gold + reflection, 0.0, 1.0));
           if (vIceEdge < .26) {
             vec3 cell = crystals(p*1.46);
@@ -534,6 +570,10 @@ export class InteractiveWater {
     this.mat.uniforms.uContactCount.value = 0;
     this.contactState = new WeakMap();
     for (const edge of this.frost) edge.w = 0;
+  }
+
+  public setWeather(weather: WeatherState): void {
+    this.mat.uniforms.uRain.value = weather.rain;
   }
 
   /** Read only the rendered pose after physics synchronization; never alter buoyancy. */

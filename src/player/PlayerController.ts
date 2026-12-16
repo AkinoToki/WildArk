@@ -397,7 +397,7 @@ export class PlayerController {
 
     // Check Surface Patches under player (ice slide / repulsion pad / thermal updraft)
     let onIce = false;
-    let inUpdraft = this.physics.meadow.hasUpdraft(this.position);
+    let inUpdraft = this.physics.meadow.hasUpdraft(this.position) || this.physics.climate.hasSteam(this.position);
     for (const patch of this.physics.patches) {
       const horiz = Math.hypot(this.position.x - patch.position.x, this.position.z - patch.position.z);
       const dy = this.position.y - patch.position.y;
@@ -413,7 +413,7 @@ export class PlayerController {
         this.coyoteTimer = 0;
         this.rollProgress = 0;
         this.nextGrabAt = this.elapsed + .45;
-        this.velocity.copy(patch.normal).multiplyScalar(RULES.sandbox.repulsionLaunchSpeed);
+        this.velocity.copy(patch.normal).multiplyScalar(RULES.sandbox.repulsionLaunchSpeed * this.physics.climate.padScale);
         if (patch.normal.y < 0.4) {
           // Wall bounce gives upward boost for canyon wall-jumping!
           this.velocity.y = Math.max(this.velocity.y, 12.0);
@@ -421,7 +421,7 @@ export class PlayerController {
         this.locomotion = 'airborne';
         this.sound.playBounce();
         this.physics.spawnBurst(this.position, 0xfacc15, 12);
-        this.onCastEffect?.('斥力弹板跃迁！空中按 Space 可展开源石滑翔翼', 'kinetic', 'player_repulsion_jump');
+        this.onCastEffect?.(this.physics.climate.state.wind > .65 ? '强风助推　空中按 Space 展翼顺风滑翔' : '斥力弹板跃迁！空中按 Space 可展开源石滑翔翼', 'kinetic', 'player_repulsion_jump');
       } else if (
         patch.hasUpdraft &&
         horiz <= RULES.sandbox.updraftRadius &&
@@ -488,7 +488,11 @@ export class PlayerController {
     }
 
     // Horizontal movement (smooth friction vs slippery ice slide!)
-    const maxSpeed = crouching ? 3.1 : input.sprint ? 12.2 : 8.2;
+    // Tailwind helps an actively steered glide. Never drift when the player
+    // releases the keys or change the trajectory of a puzzle object in flight.
+    const tailwind = this.locomotion === 'gliding'
+      ? Math.max(0,.8*moveDir.x-.6*moveDir.z)*this.physics.climate.state.wind : 0;
+    const maxSpeed = (crouching ? 3.1 : input.sprint ? 12.2 : 8.2) + 4*tailwind;
     const accel = onIce ? 2.8 : grounded ? 18.0 : 7.5;
     const targetVx = moveDir.x * (onIce ? maxSpeed * 1.45 : maxSpeed);
     const targetVz = moveDir.z * (onIce ? maxSpeed * 1.45 : maxSpeed);
@@ -706,8 +710,10 @@ export class PlayerController {
           dir
         );
       } else {
-        this.physics.spawnSurfacePatch('ice_slide', hit.point, hit.normal, 3.0, false);
-        this.onCastEffect?.('凝霜滑道铺设完成！（超低摩擦滑行 & 冰壶推箱）', 'cryo', 'cryo_ice_slide');
+        const radius = 3*this.physics.climate.frostScale;
+        this.physics.spawnSurfacePatch('ice_slide', hit.point, hit.normal, radius, false);
+        this.onCastEffect?.(radius > 3.1 ? `湿地结霜　冰道半径扩大到 ${radius.toFixed(1)} 米` :
+          '凝霜滑道铺设完成，可以滑行或推箱', 'cryo', 'cryo_ice_slide');
       }
     } else if (this.activePhase === 'kinetic') {
       this.physics.spawnSurfacePatch('repulsion_pad', hit.point, hit.normal, 2.4, false);

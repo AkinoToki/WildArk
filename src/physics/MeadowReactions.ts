@@ -1,3 +1,4 @@
+import { DRY, type WeatherState } from '../core/Weather';
 import { insideSpur } from '../sandbox/SpurPlan';
 import { insideFooting } from '../sandbox/TransitPlan';
 import { MathUtils } from 'three';
@@ -103,7 +104,7 @@ export class MeadowReactions {
   private readonly growing = new Map<number, number>();
   private clock = 0;
 
-  constructor(private readonly water: WaterBounds) {
+  constructor(private readonly water: WaterBounds, private readonly weather: Readonly<WeatherState> = DRY) {
     for (let i = 0; i < this.grass.length; i++) {
       this.grass[i] = Number(isGrass(this.x(i), this.z(i), water));
     }
@@ -129,7 +130,7 @@ export class MeadowReactions {
     this.burning.add(i);
     this.fuel[i] = fuel;
     this.age[i] = 0;
-    this.spreadAt[i] = 6 + ((i * 17 ^ (i >>> 3)) % 5);
+    this.spreadAt[i] = 6 + ((i * 17 ^ (i >>> 3)) % 5) - Math.round(3*this.weather.wind);
     this.pixels[p] = 255;
     return true;
   }
@@ -140,6 +141,9 @@ export class MeadowReactions {
       || (x >= w.minX && x <= w.maxX && z >= w.minZ && z <= w.maxZ)) return 0;
 
     let changed = 0;
+    const {wet,wind} = this.weather;
+    const reach = Math.round(SPREAD_STEPS + 3*wind - 4*wet);
+    const growth = Math.round(GROW_TICKS*(1-.5*wet));
     const firstRow = Math.max(0, Math.floor(z - radius) + HALF);
     const lastRow = Math.min(SIZE - 1, Math.floor(z + radius) + HALF);
     const firstCol = Math.max(0, Math.floor(x - radius) + HALF);
@@ -150,7 +154,7 @@ export class MeadowReactions {
         if (!this.grass[i] || (x - this.x(i)) ** 2 + (z - this.z(i)) ** 2 > radius * radius) continue;
 
         if (phase === 'thermal') {
-          if (this.ignite(i, SPREAD_STEPS)) changed++;
+          if (this.ignite(i, Math.max(1,reach))) changed++;
         } else if (phase === 'cryo') {
           this.burning.delete(i);
           this.pixels[p] = 0;
@@ -161,7 +165,7 @@ export class MeadowReactions {
           // New shoots show through as green, damp turf. Retain the frost
           // timer as a firebreak even after the visible ice has melted.
           this.pixels[p + 2] = Math.min(42, this.pixels[p + 2]);
-          this.growing.set(i, GROW_TICKS);
+          this.growing.set(i, growth);
           this.pixels[p + 3] = 255;
           changed++;
         } else if (phase === 'kinetic' && this.burning.has(i) && this.fuel[i]) {
@@ -206,15 +210,18 @@ export class MeadowReactions {
       // A fixed frontier prevents freshly ignited cells advancing inside the
       // same tick. Downwind (+X, -Z) costs less fuel than crossing the wind.
       for (const i of [...this.burning]) {
-        const p = i * 4, age = ++this.age[i];
+        const p = i * 4;
+        const shower = this.weather.rain > .5;
+        const age = this.age[i] = Math.min(BURN_TICKS, this.age[i] + (shower ? 3 : 1));
         this.pixels[p + 1] = Math.min(255, age * 8);
         this.pixels[p] = Math.round(255 * (1 - (age / BURN_TICKS) ** 3));
         if (age >= BURN_TICKS) this.burning.delete(i);
-        if (age !== this.spreadAt[i] || !this.fuel[i]) continue;
+        if (shower || age !== this.spreadAt[i] || !this.fuel[i]) continue;
         const fuel = this.fuel[i];
         this.fuel[i] = 0;
         this.ignite(i + 1, fuel - 1);
         this.ignite(i - SIZE, fuel - 1);
+        if (this.weather.wind > .72) continue;
         if (fuel >= 2) this.ignite(i + SIZE, fuel - 2);
         if (fuel >= 3) this.ignite(i - 1, fuel - 3);
       }
@@ -228,7 +235,7 @@ export class MeadowReactions {
       for (const [i, ticks] of this.growing) {
         const p = i * 4;
         this.pixels[p + 1] = Math.round(this.pixels[p + 1] * (ticks - 1) / ticks);
-        this.pixels[p + 3] = Math.round(255 * (ticks - 1) / GROW_TICKS);
+        this.pixels[p + 3] = Math.round(this.pixels[p + 3] * (ticks - 1) / ticks);
         if (ticks === 1) this.growing.delete(i);
         else this.growing.set(i, ticks - 1);
       }
