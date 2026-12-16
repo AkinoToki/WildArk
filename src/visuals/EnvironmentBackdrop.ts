@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { addSkyRail } from './SkyRail';
+import { addRuinedSkyline, type SkylineReflection } from './RuinedSkyline';
 
 export interface SkyPalette {
   zenith: THREE.Color;
@@ -51,8 +51,8 @@ function cloudNoise(): THREE.DataTexture {
 function buildRidges(): THREE.BufferGeometry {
   const positions: number[] = [];
   const indices: number[] = [];
-  const segments = 288;
-  const rows = 6;
+  const segments = 640;
+  const rows = 8;
   for (const far of [false, true]) {
     const start = positions.length / 3;
     for (let j = 0; j <= rows; j++) {
@@ -62,8 +62,8 @@ function buildRidges(): THREE.BufferGeometry {
         const b = a + (far ? 0.74 : 0) + Math.sin(a * 9) * (1 - t) * 0.08;
         const foothill = Math.sin(b * 4 + 2) * 5 + Math.sin(b * 11) * 2;
         const crest = 1 - Math.abs(Math.sin(7 * b + 0.8 * Math.sin(b * 5 + 0.1)));
-        const edge = Math.sin(b * 31 + t) * 3 + Math.sin(b * 65 + 2) * 1.5 + Math.sin(b * 117);
-        const y = (far ? 32 + crest * 24 : 12 + crest * 14) + foothill + edge;
+        const edge = Math.sin(b * 31 + t) * 3 + Math.sin(b * 65 + 2) * 1.5 + Math.sin(b * 117) + .79 * Math.sin(b * 211 + 2*t);
+        const y = (far ? 27 + crest * 17 : 12 + crest * 10) + foothill + edge;
         const r = (far ? 137 + t * 51 : 95 + t * 32) + (foothill + edge) * t;
         positions.push(r * Math.sin(a), THREE.MathUtils.lerp(-19, y, t), -r * Math.cos(a));
         if (j > 0) {
@@ -91,7 +91,7 @@ const skyFragment = skyUniforms + `
   void main() {
     vec3 d = normalize(vRay);
     float elevation = max(d.y, 0.0);
-    vec3 col = mix(uHorizon, uZenith, 1.0 - exp(-6.6 * elevation));
+    vec3 col = mix(uHorizon, uZenith, 1.0 - exp(-4.8 * elevation));
     col = mix(col, uGround, smoothstep(0.0, 0.42, -d.y));
     float alignment = clamp(dot(d, uSunDir), 0.0, 1.0);
     float halo = pow(alignment, 18.0);
@@ -128,17 +128,18 @@ const ridgesFragment = skyUniforms + `
     float sun = clamp(0.50 + dot(normal, normalize(vec3(uSunDir.x, 0.55, uSunDir.z * 0.4))), 0.0, 1.0);
     float farRidge = smoothstep(134.0, 158.0, length(vWorld.xz));
     float noise = texture2D(uNoise, vWorld.xz * 0.036).r;
-    float line = vWorld.y + normal.y * 12.0 + noise * 13.0;
+    float ledge = texture2D(uNoise, vWorld.xz * .085 + .021*vWorld.y).r;
+    float line = vWorld.y + normal.y * 8.0 + noise * 10.0 + ledge * 9.;
     float snow = smoothstep(44.0, 46.0, line) * farRidge;
     vec3 face = mix(vec3(0.065,0.17,0.23), vec3(0.19,0.34,0.50), farRidge);
     face *= mix(vec3(1.0), vec3(0.75,0.35,0.54), uDusk);
     face *= 1.0 - uNight * 0.91;
-    vec3 cap = uCloud * (0.37 + 0.85 * sun) + uZenith * 0.15;
+    vec3 cap = uCloud * (0.36 + 0.51 * sun) + uZenith * 0.15;
     vec3 rock = mix(face * (0.65 + 0.6 * sun) + uSunColor * sun * 0.054, cap, snow);
     vec3 air = mix(uHorizon, uZenith, 0.36 + uDusk * 0.32);
     float haze = smoothstep(65.0, 265.0, distance(cameraPosition, vWorld));
     float valley = 1.0 - smoothstep(-7.0, 24.0, vWorld.y);
-    vec3 col = mix(rock, air, clamp(0.07 + haze * 0.58 + valley * 0.34, 0.0, 0.85));
+    vec3 col = mix(rock, air, clamp(0.13 + haze * 0.69 + valley * 0.36, 0.0, 0.85));
     gl_FragColor = vec4(col, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -177,13 +178,57 @@ const valleyFragment = skyUniforms + `
     float fog = (1. - smoothstep(.08, 1., h)) * smoothstep(0., .85, density);
     float phase = pow(max(0., dot(dir, uSunDir)), 8.);
     vec3 mist = mix(uHorizon, uCloud, .34) + uSunColor * (.06 + .5 * phase) * (1. - uNight);
-    gl_FragColor = vec4(mist, fog * (.34 + .2 * phase) * smoothstep(8., 50., length(v)));
+    gl_FragColor = vec4(mist, fog * (.39 + .24 * phase) * smoothstep(8., 50., length(v)));
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }
 `;
 
+// A small flock crossing the far viaduct gives the towers a scale cue.
+// The two wing sections fold independently between short gliding intervals.
+function cliffSwifts(uniforms: Record<string, THREE.IUniform>): THREE.Mesh {
+  const geometry = new THREE.InstancedBufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute([
+    0,0,.11, 0,0,-.2,
+    -.28,.07,.065, -.33,.055,-.075, -.67,0,-.18,
+     .28,.07,.065,  .33,.055,-.075,  .67,0,-.18,
+  ],3));
+  geometry.setIndex([0,1,2, 2,1,3, 2,3,4, 0,5,1, 5,6,1, 5,7,6]);
+  geometry.instanceCount = 9;
+  const material = new THREE.ShaderMaterial({
+    side: THREE.DoubleSide, uniforms,
+    vertexShader: `
+      uniform float uTime;
+      void main() {
+        float n = float(gl_InstanceID);
+        float a = uTime*.134 + .088*n + .03*cos(n*17.);
+        float flutter = .5+.5*sin(1.61*uTime+n);
+        float flap = sin(11.*uTime+n*4.)*smoothstep(.2,.7,flutter);
+        vec3 p = position;
+        p.y += abs(p.x)*(.15+flap*.57) - smoothstep(.35,.64,abs(p.x))*.105*cos(11.*uTime+n*4.);
+        p.y += p.x * .33 * sin(a*2.);
+        vec3 offset = vec3(sin(n*7.4)*3., cos(n*5.)*1.5+sin(a*3.), cos(n*1.3)*2.2);
+        vec3 dir = vec3(-sin(a),0.,cos(a));
+        vec3 radial = vec3(dir.z,0.,-dir.x);
+        vec3 world = vec3(-42.,22.,-49.) + offset + radial*(16.+p.x) + dir*p.z;
+        world.y += p.y;
+        gl_Position = projectionMatrix*viewMatrix*vec4(world,1.);
+      }`,
+    fragmentShader: `
+      uniform vec3 uHorizon;
+      void main() {
+        gl_FragColor = vec4(.13*uHorizon,1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  const flock = new THREE.Mesh(geometry, material);
+  geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(-42,22,-49),22);
+  return flock;
+}
+
 export class EnvironmentBackdrop {
+  readonly skyline: SkylineReflection;
   readonly reflectionScene = new THREE.Scene();
   private readonly uniforms = {
     uNoise: { value: cloudNoise() },
@@ -199,7 +244,7 @@ export class EnvironmentBackdrop {
   };
 
   constructor(scene: THREE.Scene) {
-    addSkyRail(scene, this.uniforms);
+    this.skyline = addRuinedSkyline(scene, this.uniforms);
     const sky = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 12), new THREE.ShaderMaterial({
       uniforms: this.uniforms,
       side: THREE.BackSide,
@@ -232,7 +277,7 @@ export class EnvironmentBackdrop {
     const ridges = new THREE.Mesh(buildRidges(), new THREE.ShaderMaterial({
       uniforms: this.uniforms, vertexShader, fragmentShader: ridgesFragment, side: THREE.DoubleSide,
     }));
-    scene.add(ridges);
+    scene.add(ridges, cliffSwifts(this.uniforms));
     const mist = new THREE.ShaderMaterial({
       uniforms: this.uniforms, vertexShader, fragmentShader: mistFragment,
       side: THREE.BackSide, transparent: true, depthWrite: false,

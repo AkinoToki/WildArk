@@ -5,10 +5,12 @@ import type { PhaseId } from '../arts/types';
 import type { InputSnapshot } from '../core/InputManager';
 import type { SoundSynth } from '../core/SoundSynth';
 import type { PhysicsWorld, SandboxBody } from '../physics/PhysicsWorld';
+import { Traversal } from './Traversal';
 
 const RULES = chemistryRulesData;
 
-export type LocomotionState = 'grounded' | 'airborne' | 'gliding' | 'climbing' | 'riding' | 'dodging';
+export type LocomotionState = 'grounded' | 'airborne' | 'gliding' | 'climbing' | 'riding' | 'dodging'
+  | 'crouching' | 'rolling';
 
 export interface PlayerHudState {
   phase: PhaseId;
@@ -35,9 +37,11 @@ export class PlayerController {
   public position = new THREE.Vector3(0, 1.5, 22);
   public velocity = new THREE.Vector3();
   public yaw = 0; // radians (0 faces -Z North)
-  public pitch = 0.24;
+  public pitch = 0.08;
   public activePhase: PhaseId = 'thermal';
   public locomotion: LocomotionState = 'grounded';
+  public rollProgress = 0;
+  public get mantleProgress(): number { return this.traversal.mantleProgress; }
   public hp = 5;
   public readonly maxHp = 5;
 
@@ -51,8 +55,11 @@ export class PlayerController {
   private swingTimer = 0;
   private dodgeTimer = 0;
   private dodgeDir = new THREE.Vector3();
+  private readonly traversal: Traversal;
+  private rollReadyAt = 0;
+  private nextGrabAt = 0;
+  private cameraDrop = 0;
   private coyoteTimer = 0;
-  private activeLadderIdx = -1;
   private lastPadBounce = -10;
   private elapsed = 0;
   private sensitivity = 0.0024;
@@ -68,6 +75,7 @@ export class PlayerController {
   ) {
     this.camera = camera;
     this.physics = physics;
+    this.traversal = new Traversal(physics);
     this.energy = energy;
     this.sound = sound;
     this.buildOperatorMesh();
@@ -79,8 +87,12 @@ export class PlayerController {
     this.position.set(0, 1.4, 22);
     this.velocity.set(0, 0, 0);
     this.yaw = 0;
-    this.pitch = 0.22;
+    this.pitch = 0.08;
     this.locomotion = 'grounded';
+    this.traversal.reset();
+    this.group.rotation.y = 0;
+    this.rollProgress = this.nextGrabAt = this.rollReadyAt = this.cameraDrop = 0;
+    this.coyoteTimer = this.dodgeTimer = this.swingTimer = 0;
     this.hp = this.maxHp;
     this.lockedTarget = null;
     this.tacticalReflexTimer = 0;
@@ -247,14 +259,17 @@ export class PlayerController {
     }
 
     // 4. Toggle R-Key Anti-Gravity Arts Skimmer (御杖飞行)
-    if (input.ridePressed) {
+    if (input.ridePressed && this.locomotion !== 'rolling' &&
+        (this.locomotion !== 'crouching' || this.traversal.canStand(this.position))) {
+      this.traversal.reset();
+      this.coyoteTimer = 0;
       if (this.locomotion === 'riding') {
         this.locomotion = 'airborne';
       } else {
         this.locomotion = 'riding';
         this.velocity.y = Math.max(this.velocity.y, 4.5);
         this.sound.playCast(this.activePhase, true);
-        this.onCastEffect?.('反重力御杖飞行启动！（Space 爬升 / Shift 加速 / R 降落）', this.activePhase, 'arts_skimmer_flight');
+        this.onCastEffect?.('御杖飞行 · Space 爬升 / C 下降 / Shift 加速 / R 降落', this.activePhase, 'arts_skimmer_flight');
       }
     }
 
@@ -262,14 +277,16 @@ export class PlayerController {
     this.updateLocomotion(dt, input);
 
     // 6. Combat & Originium Arts casting
-    if (!wheelOpen) {
+    if (this.locomotion === 'rolling') {
+      this.chargeRatio = 0;
+    } else if (!wheelOpen) {
       this.updateCasting(dt, input);
     }
 
     // 7. SP floor regen & visual updates
     this.energy.tick(dt);
     this.updateVisuals(dt, input);
-    this.updateCamera(input.aimHeld);
+    this.updateCamera(input.aimHeld, dt);
   }
 
   private updateLocomotion(dt: number, input: InputSnapshot): void {
@@ -282,8 +299,10 @@ export class PlayerController {
 
     // Check near-miss projectile for Tactical Reflex during dodge!
     if (this.locomotion === 'dodging') {
+      this.velocity.copy(this.dodgeDir).multiplyScalar(15.5);
+      const supported = this.traversal.move(this.position, this.velocity, Math.min(dt, this.dodgeTimer), false);
+      this.clampArenaBounds();
       this.dodgeTimer -= dt;
-      this.position.addScaledVector(this.dodgeDir, 15.5 * dt);
       for (const ep of this.physics.enemyProjectiles) {
         if (!ep.reflected && ep.position.distanceTo(this.position) < 3.6 && this.tacticalReflexTimer <= 0) {
           this.tacticalReflexTimer = 1.75;
@@ -292,9 +311,9 @@ export class PlayerController {
         }
       }
       if (this.dodgeTimer <= 0) {
-        this.locomotion = 'grounded';
+        this.locomotion = supported ? 'grounded' : 'airborne';
+        this.velocity.set(0, 0, 0);
       }
-      this.resolveGroundCollision(dt);
       return;
     }
 
@@ -305,11 +324,11 @@ export class PlayerController {
       const targetVz = moveDir.z * speed;
       this.velocity.x = THREE.MathUtils.lerp(this.velocity.x, targetVx, 6 * dt);
       this.velocity.z = THREE.MathUtils.lerp(this.velocity.z, targetVz, 6 * dt);
-      const climb = (input.jumpHeld ? 1 : 0) - (input.letGoPressed ? 1 : 0);
+      const climb = (input.jumpHeld ? 1 : 0) - (input.descendHeld ? 1 : 0);
       const targetVy = climb !== 0 ? climb * 9.5 : Math.sin(this.elapsed * 3) * 0.4;
       this.velocity.y = THREE.MathUtils.lerp(this.velocity.y, targetVy, 5 * dt);
 
-      this.position.addScaledVector(this.velocity, dt);
+      this.traversal.move(this.position, this.velocity, dt, false);
       this.position.y = Math.max(1.2, Math.min(34, this.position.y));
       if (Math.random() < 0.35) {
         const cfg = PHASE_CONFIGS[this.activePhase];
@@ -323,56 +342,9 @@ export class PlayerController {
       return;
     }
 
-    // Vine Ladder Climbing
-    if (this.locomotion === 'climbing') {
-      const ladder = this.physics.ladders[this.activeLadderIdx];
-      if (!ladder || input.letGoPressed) {
-        this.locomotion = 'airborne';
-        this.activeLadderIdx = -1;
-      } else if (input.jumpPressed) {
-        this.locomotion = 'airborne';
-        this.velocity.copy(ladder.normal).multiplyScalar(7.5);
-        this.velocity.y = 9.5;
-        this.activeLadderIdx = -1;
-      } else {
-        this.velocity.set(0, -input.moveZ * 6.5, 0);
-        this.position.y += this.velocity.y * dt;
-        if (this.position.y >= ladder.basePos.y + ladder.height) {
-          // Mantle onto top ledge!
-          this.position.addScaledVector(ladder.normal, -1.1);
-          this.position.y = ladder.basePos.y + ladder.height + 0.4;
-          this.locomotion = 'grounded';
-          this.activeLadderIdx = -1;
-        } else if (this.position.y <= ladder.basePos.y + 0.2 && input.moveZ > 0) {
-          this.locomotion = 'grounded';
-          this.activeLadderIdx = -1;
-        }
-        return;
-      }
-    } else {
-      // Auto-grab vine ladder when moving toward it
-      for (let i = 0; i < this.physics.ladders.length; i++) {
-        const l = this.physics.ladders[i];
-        const dx = this.position.x - l.basePos.x;
-        const dz = this.position.z - l.basePos.z;
-        const horiz = Math.hypot(dx, dz);
-        if (
-          horiz < 1.35 &&
-          this.position.y >= l.basePos.y - 0.5 &&
-          this.position.y <= l.basePos.y + l.height - 0.4 &&
-          input.moveZ < -0.1
-        ) {
-          this.locomotion = 'climbing';
-          this.activeLadderIdx = i;
-          this.velocity.set(0, 0, 0);
-          return;
-        }
-      }
-    }
-
     // Check Surface Patches under player (ice slide / repulsion pad / thermal updraft)
     let onIce = false;
-    let inUpdraft = false;
+    let inUpdraft = this.physics.meadow.hasUpdraft(this.position);
     for (const patch of this.physics.patches) {
       const horiz = Math.hypot(this.position.x - patch.position.x, this.position.z - patch.position.z);
       const dy = this.position.y - patch.position.y;
@@ -384,6 +356,10 @@ export class PlayerController {
         this.elapsed - this.lastPadBounce > 0.32
       ) {
         this.lastPadBounce = this.elapsed;
+        this.traversal.reset();
+        this.coyoteTimer = 0;
+        this.rollProgress = 0;
+        this.nextGrabAt = this.elapsed + .45;
         this.velocity.copy(patch.normal).multiplyScalar(RULES.sandbox.repulsionLaunchSpeed);
         if (patch.normal.y < 0.4) {
           // Wall bounce gives upward boost for canyon wall-jumping!
@@ -403,18 +379,64 @@ export class PlayerController {
       }
     }
 
+    if (this.locomotion === 'climbing') {
+      this.locomotion = this.traversal.climb(this.position, this.velocity, input, dt);
+      if (this.locomotion !== 'climbing') this.nextGrabAt = this.elapsed + .45;
+      return;
+    }
+
+    if (input.letGoPressed) {
+      if (this.locomotion === 'grounded') this.locomotion = 'crouching';
+      else if (this.locomotion === 'crouching' && this.traversal.canStand(this.position)) this.locomotion = 'grounded';
+    }
+    const crouching = this.locomotion === 'crouching';
+    const grounded = crouching || this.locomotion === 'grounded';
+    if (input.rollPressed && grounded && this.elapsed >= this.rollReadyAt) {
+      this.locomotion = 'rolling';
+      this.dodgeDir.copy(moveDir.lengthSq() > 0 ? moveDir : forward);
+      this.group.rotation.y = Math.atan2(-this.dodgeDir.x, -this.dodgeDir.z);
+      this.coyoteTimer = 0;
+      this.velocity.set(0, 0, 0);
+      this.sound.playUiSwitch();
+    }
+    if (this.locomotion === 'rolling') {
+      // Integrate a front-loaded ease curve for the same 4.2 m travel at every frame rate.
+      const start = this.rollProgress;
+      const end = this.rollProgress = Math.min(1, start + dt / .48);
+      const distance = (end - start) + .6 * (Math.sin(end * Math.PI) - Math.sin(start * Math.PI)) / Math.PI;
+      const fall = this.velocity.y - 24 * dt;
+      this.velocity.copy(this.dodgeDir).multiplyScalar(4.2 * distance / Math.max(dt, 1e-6)).setY(fall);
+      const supported = this.traversal.move(this.position, this.velocity, dt, true);
+      this.clampArenaBounds();
+      if (end >= 1) {
+        this.velocity.x = this.velocity.z = this.rollProgress = 0;
+        this.rollReadyAt = this.elapsed + .18;
+        this.locomotion = !supported ? 'airborne' : this.traversal.canStand(this.position) ? 'grounded' : 'crouching';
+      }
+      return;
+    }
+
     // Locked-on Dodge (Space)
     if (input.jumpPressed && this.lockedTarget && this.locomotion === 'grounded') {
       this.locomotion = 'dodging';
+      this.coyoteTimer = 0;
       this.dodgeTimer = 0.26;
       this.dodgeDir.copy(moveDir.lengthSq() > 0.01 ? moveDir : right);
       this.sound.playUiSwitch();
       return;
     }
 
+    if (!crouching && input.moveZ < 0 && !input.jumpPressed && !input.aimHeld &&
+        this.elapsed >= this.nextGrabAt && this.traversal.grab(this.position, moveDir, this.group)) {
+      this.locomotion = 'climbing';
+      this.velocity.set(0, 0, 0);
+      this.coyoteTimer = 0;
+      return;
+    }
+
     // Horizontal movement (smooth friction vs slippery ice slide!)
-    const maxSpeed = input.sprint ? 12.2 : 8.2;
-    const accel = onIce ? 2.8 : this.locomotion === 'grounded' ? 18.0 : 7.5;
+    const maxSpeed = crouching ? 3.1 : input.sprint ? 12.2 : 8.2;
+    const accel = onIce ? 2.8 : grounded ? 18.0 : 7.5;
     const targetVx = moveDir.x * (onIce ? maxSpeed * 1.45 : maxSpeed);
     const targetVz = moveDir.z * (onIce ? maxSpeed * 1.45 : maxSpeed);
 
@@ -422,7 +444,7 @@ export class PlayerController {
       this.velocity.x = THREE.MathUtils.lerp(this.velocity.x, targetVx, Math.min(1, accel * dt));
       this.velocity.z = THREE.MathUtils.lerp(this.velocity.z, targetVz, Math.min(1, accel * dt));
     } else if (!onIce) {
-      const damp = this.locomotion === 'grounded' ? 14.0 : 1.5;
+      const damp = grounded ? 14.0 : 1.5;
       this.velocity.x = THREE.MathUtils.lerp(this.velocity.x, 0, Math.min(1, damp * dt));
       this.velocity.z = THREE.MathUtils.lerp(this.velocity.z, 0, Math.min(1, damp * dt));
     } else {
@@ -432,13 +454,13 @@ export class PlayerController {
     }
 
     // Jump & Mid-air Glide
-    if (this.locomotion === 'grounded') {
+    if (grounded) {
       this.coyoteTimer = 0.14;
     } else {
       this.coyoteTimer = Math.max(0, this.coyoteTimer - dt);
     }
 
-    if (input.jumpPressed) {
+    if (input.jumpPressed && (!crouching || this.traversal.canStand(this.position))) {
       if (this.coyoteTimer > 0) {
         this.velocity.y = 10.6;
         this.locomotion = 'airborne';
@@ -463,8 +485,9 @@ export class PlayerController {
     }
 
     // Integrate & resolve collisions against ground/platforms/walls
-    this.position.addScaledVector(this.velocity, dt);
-    this.resolveGroundCollision(dt);
+    const supported = this.traversal.move(this.position, this.velocity, dt, this.locomotion === 'crouching');
+    if (supported && !crouching) this.locomotion = 'grounded';
+    else if (!supported && grounded) this.locomotion = 'airborne';
     this.clampArenaBounds();
 
     // Update character facing
@@ -479,30 +502,6 @@ export class PlayerController {
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
       this.group.rotation.y += diff * Math.min(1, 12 * dt);
-    }
-  }
-
-  private resolveGroundCollision(_dt: number): void {
-    // Raycast straight down from chest to stand cleanly on terrain, towers, ice cubes, and bridges
-    const origin = new THREE.Vector3(this.position.x, this.position.y + 1.1, this.position.z);
-    const hit = this.physics.raycast(origin, new THREE.Vector3(0, -1, 0), 1.45);
-    if (hit && this.velocity.y <= 0.1) {
-      const groundY = hit.point.y;
-      if (this.position.y <= groundY + 0.18) {
-        this.position.y = groundY;
-        this.velocity.y = 0;
-        this.locomotion = 'grounded';
-        return;
-      }
-    }
-
-    // Water wading safety floor (player can wade in shallow lake or jump onto ice bridges)
-    if (this.position.y < 0.0) {
-      this.position.y = 0.0;
-      this.velocity.y = 0;
-      this.locomotion = 'grounded';
-    } else if (this.locomotion === 'grounded' && (!hit || this.position.y > hit.point.y + 0.35)) {
-      this.locomotion = 'airborne';
     }
   }
 
@@ -552,6 +551,9 @@ export class PlayerController {
     const forward = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
     const center = this.position.clone().add(new THREE.Vector3(0, 1.0, 0));
 
+    const brush = this.position.clone().addScaledVector(forward, isSpin ? 0 : 1.75);
+    const brushRadius = this.activePhase === 'cryo' || this.activePhase === 'bio' ? 2.7 : 1.65;
+    this.physics.reactMeadow(this.activePhase, brush, isSpin ? 3.8 : brushRadius);
     this.physics.spawnBurst(
       center.clone().addScaledVector(forward, isSpin ? 0 : 1.6),
       new THREE.Color(cfg.colorHex).getHex(),
@@ -592,6 +594,7 @@ export class PlayerController {
     const cfg = PHASE_CONFIGS[this.activePhase];
 
     if (!hit) return;
+    this.physics.reactMeadow(this.activePhase, hit.point, this.activePhase === 'thermal' ? 1.65 : 3);
     this.physics.spawnBurst(hit.point, new THREE.Color(cfg.colorHex).getHex(), 10);
 
     if (this.activePhase === 'thermal') {
@@ -607,8 +610,6 @@ export class PlayerController {
           },
           dir
         );
-      } else {
-        this.physics.spawnSurfacePatch('burning_zone', hit.point, hit.normal, 2.0, false);
       }
     } else if (this.activePhase === 'cryo') {
       if (this.physics.isInWater(hit.point)) {
@@ -660,13 +661,10 @@ export class PlayerController {
     const cfg = PHASE_CONFIGS[this.activePhase];
     if (!hit) return;
 
+    // The explosion handles its own footprint, including secondary blasts.
+    if (this.activePhase !== 'thermal') this.physics.reactMeadow(this.activePhase, hit.point, 4.8);
     if (this.activePhase === 'thermal') {
       this.physics.triggerExplosion(hit.point, cfg.t2.explosionRadius ?? 5.5, cfg.t2.kineticImpulse, 'thermal');
-      const isGrass = hit.body?.state.traits.has('Flammable') || hit.point.y < 0.6;
-      this.physics.spawnSurfacePatch('burning_zone', hit.point, hit.normal, 3.2, isGrass);
-      if (isGrass) {
-        this.onCastEffect?.('炎爆熔弹点燃地表，生成上升热气流！（跳起按 Space 滑翔升空）', 'thermal', 'thermal_updraft');
-      }
     } else if (this.activePhase === 'cryo') {
       if (hit.body && hit.body.state.traits.has('CombatUnit')) {
         this.physics.applyStimulusToBody(
@@ -759,10 +757,12 @@ export class PlayerController {
     }
   }
 
-  private updateCamera(aiming: boolean): void {
+  private updateCamera(aiming: boolean, dt: number): void {
+    const low = this.locomotion === 'crouching' || this.locomotion === 'rolling';
+    this.cameraDrop = THREE.MathUtils.damp(this.cameraDrop, low ? .56 : 0, 12, dt);
     const dist = aiming ? 4.4 : this.locomotion === 'riding' ? 9.5 : 7.8;
     const shoulderRight = aiming ? 1.15 : 0.35;
-    const heightOffset = aiming ? 2.15 : 2.55;
+    const heightOffset = (aiming ? 2.15 : 2.55) - this.cameraDrop;
 
     const camOffset = new THREE.Vector3(
       Math.sin(this.yaw) * Math.cos(this.pitch) * dist + Math.cos(this.yaw) * shoulderRight,
@@ -772,9 +772,10 @@ export class PlayerController {
 
     const targetCamPos = this.position.clone().add(camOffset);
     targetCamPos.y = Math.max(0.8, targetCamPos.y);
-    this.camera.position.lerp(targetCamPos, 0.25);
+    this.camera.position.lerp(targetCamPos, 1 - Math.exp(-17.25 * dt));
+    this.traversal.constrainCamera(this.position, this.camera.position, low);
 
-    const lookAt = this.position.clone().add(new THREE.Vector3(0, 1.75, 0));
+    const lookAt = this.position.clone().add(new THREE.Vector3(0, 1.75 - this.cameraDrop, 0));
     if (this.lockedTarget && !aiming) {
       const tPos = this.physics.getBodyPos(this.lockedTarget);
       lookAt.lerp(tPos, 0.45);

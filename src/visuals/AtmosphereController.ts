@@ -23,13 +23,13 @@ const PROBE_INTENSITY = 0.58;
 const PRESETS: Record<TimeOfDayMode, AtmospherePreset> = {
   day: {
     dusk: 0, night: 0,
-    zenith: new THREE.Color('#287bdd'),
-    horizon: new THREE.Color('#b2ddff'),
+    zenith: new THREE.Color('#3682c1'),
+    horizon: new THREE.Color('#d7e9f7'),
     groundBounce: new THREE.Color('#8bb374'),
-    fogColor: new THREE.Color('#b7d8f7'),
-    fogDensity: 0.0071,
+    fogColor: new THREE.Color('#c2dce8'),
+    fogDensity: 0.0083,
     sunColor: new THREE.Color('#fff0cf'),
-    sunIntensity: 3.95,
+    sunIntensity: 4.28,
     sunPos: new THREE.Vector3(45, 38, -43),
     hemiSky: new THREE.Color('#a7d4ff'),
     hemiGround: new THREE.Color('#526967'),
@@ -107,6 +107,7 @@ export class AtmosphereController {
   private readonly transitionDuration = 4.6; // Smooth 4.6s cinematic sky shift
 
   private readonly backdrop: EnvironmentBackdrop;
+  get skyline() { return this.backdrop.skyline; }
   private starMat!: THREE.ShaderMaterial;
   private starPoints!: THREE.Points;
   private fireflyMat!: THREE.ShaderMaterial;
@@ -119,8 +120,8 @@ export class AtmosphereController {
   private elapsed = 0;
 
   // Live interpolated colors exposed for InteractiveWater
-  public readonly liveHorizonColor = new THREE.Color('#b2ddff');
-  public readonly liveZenithColor = new THREE.Color('#287bdd');
+  public readonly liveHorizonColor = new THREE.Color('#d7e9f7');
+  public readonly liveZenithColor = new THREE.Color('#3682c1');
   public readonly liveSunColor = new THREE.Color('#fff0cf');
   public readonly liveSunDir = new THREE.Vector3(0.5, 0.7, -0.4).normalize();
 

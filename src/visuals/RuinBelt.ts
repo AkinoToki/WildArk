@@ -7,7 +7,7 @@ type Point = [number, number, number];
  * north-facing frame. The solid forms start on or behind the 2.8 m wall cap.
  * Only the paper-thin hanging ivy projects in front of the collision plane.
  */
-export function createRuinBelt(): THREE.Group {
+export function createRuinBelt(lamps: THREE.MeshStandardMaterial): THREE.Group {
   const ruins = new THREE.Group();
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   mat.shadowSide = THREE.BackSide;
@@ -184,6 +184,17 @@ export function createRuinBelt(): THREE.Group {
     positions.length = colors.length = 0;
   }
 
+  // Keep the surviving maintenance lights close to the bridge rather than
+  // scattering windows uniformly across the abandoned city.
+  const bulbs = new THREE.InstancedMesh(new THREE.BoxGeometry(), lamps, 9);
+  const lamp = new THREE.Object3D();
+  for (let i = 0; i < 9; ++i) {
+    lamp.position.set(i < 6 ? -57 + i * 3.1 : -25.3, i < 6 ? 17.14 : 9.8 + (i-6)*1.47, i < 6 ? -52.08 : -52.42);
+    lamp.scale.set(i < 6 ? 1.4 : .21, i < 6 ? .22 : .62, .16);
+    lamp.updateMatrix();
+    bulbs.setMatrixAt(i, lamp.matrix);
+  }
+  ruins.add(bulbs);
   for (let side = 0; side < 4; ++side) {
     for (let i = 0; i < 7; i++) {
       const x = Math.sin(i * 2.38 + side) * 45;
@@ -196,6 +207,21 @@ export function createRuinBelt(): THREE.Group {
         ridge(-46, 18, 12);
         ridge(48, 15, 8);
         span(-41, -55, 18);
+        // Rusting inspection rails and buttresses on the broken span.
+        for (const x of [-53,-41,-24]) {
+          for (const side of [-1,1]) {
+            const rail = x + side*1.29;
+            const height = x === -24 ? 13.75 : 16.1;
+            beam([rail,2.4,-52.54],[rail,height,-52.54],.125,.19,iron);
+            for(let j=4;j<height;j+=2.7) beam([rail-.21,j,-52.4],[rail+.21,j,-52.4],.11,.17,rust);
+          }
+        }
+        for (let q=0;q<4;q++) {
+          const u=-51+q*3;
+          beam([u,17.1,-52.33],[u+1.5,15.74,-52.33],.16,.2,iron);
+          beam([u+1.5,15.74,-52.33],[u+3,17.1,-52.33],.16,.2,iron);
+        }
+        beam([-51,15.74,-52.33],[-39,15.74,-52.33],.2,.25,iron);
         break;
       case 1:
         ridge(10, 22, 15);

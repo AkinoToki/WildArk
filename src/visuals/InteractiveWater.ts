@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { SkylineReflection } from './RuinedSkyline';
 import type { SandboxBody } from '../physics/PhysicsWorld';
 
 const MAX_RIPPLES = 8;
@@ -58,7 +59,7 @@ export class InteractiveWater {
   private rippleCursor = 0;
   private elapsed = 0;
 
-  constructor(private readonly bounds: WaterBounds) {
+  constructor(private readonly bounds: WaterBounds, skyline?: SkylineReflection) {
     const w = bounds.maxX - bounds.minX;
     const d = bounds.maxZ - bounds.minZ;
     const cx = (bounds.minX + bounds.maxX) / 2;
@@ -84,6 +85,8 @@ export class InteractiveWater {
       transparent: true,
       uniforms: {
         uTime: { value: 0 },
+        uTowers: { value: skyline?.texture ?? null },
+        uPlanes: { value: skyline?.planes ?? [new THREE.Vector4(), new THREE.Vector4()] },
         uSkyHorizon: { value: new THREE.Color('#e8f2fc') },
         uSkyZenith: { value: new THREE.Color('#6db3f2') },
         uSunColor: { value: new THREE.Color('#fff9eb') },
@@ -147,6 +150,8 @@ export class InteractiveWater {
       `,
       fragmentShader: `
         uniform float uTime;
+        uniform sampler2D uTowers;
+        uniform vec4 uPlanes[2];
         uniform vec3 uSkyHorizon;
         uniform vec3 uSkyZenith;
         uniform vec3 uSunColor;
@@ -189,10 +194,26 @@ export class InteractiveWater {
           float caustic = 1.0 - smoothstep(0.02, 0.25, abs(lattice.x + lattice.y + 0.23 * warp.x));
           water += uSunColor * caustic * (0.01 + 0.082 * light) * (1.0 - 0.94 * depth);
 
-          float reflectedY = clamp(reflect(-V, N).y, 0.0, 1.0);
+          vec3 ray = reflect(-V, N);
+          float reflectedY = clamp(ray.y, 0.0, 1.0);
           vec3 sky = mix(uSkyHorizon, uSkyZenith, smoothstep(0.0, 0.9, reflectedY));
+          // Intersect the rippled reflected ray with the two lakeside cards.
+          // Sample their shared image directly, without rendering a mirror camera.
+          for (int i = 1; i >= 0; --i) {
+            vec4 plane = uPlanes[i];
+            float alignment = dot(ray.xz,plane.xy);
+            if (alignment < .25 || reflectedY <= .025) continue;
+            float distanceToCard = (plane.z-dot(p,plane.xy))/alignment;
+            vec3 hit = vWorldPos+distanceToCard*ray;
+            vec2 q = vec2(.5 + dot(hit.xz,vec2(-plane.y,plane.x))/(.95*plane.w), (hit.y+6.)/plane.w);
+            if (q.x < 0. || q.x > 1. || q.y > 1.) continue;
+            vec4 paint = textureLod(uTowers, vec2((float(i)+.002+.996*q.x)/3., .012+.988*q.y), 2.);
+            vec3 tower = paint.rgb * uSunColor * .57 + vec3(.023,.06,.085)*tint;
+            float veil = smoothstep(.04,.33,q.y) * (i == 0 ? .85 : .57);
+            sky = mix(sky,tower,veil*paint.a);
+          }
           float reflection = smoothstep(0.2, 0.8, vReflection + agitation * 1.8);
-          vec3 col = mix(water, sky, 0.045 + 0.43 * fresnel);
+          vec3 col = mix(water, sky, 0.052 + 0.53 * fresnel);
           col = mix(col, vec3(0.015, 0.024, 0.031) * tint, reflection * 0.86);
 
           // A low sunset produces a long warm, broken path toward the viewer.

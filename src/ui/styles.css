@@ -337,6 +337,12 @@ canvas {
   color: var(--yellow);
   display: none;
 }
+.wa-lock-banner.climbing {
+  top: 79%;
+  white-space: nowrap;
+  padding: 6px 12px;
+  background: rgba(12, 24, 36, .87);
+}
 .wa-lock-banner.on {
   display: block;
 }
@@ -547,4 +553,18 @@ canvas {
   .wa-compass { top: 126px; width: calc(100vw - 32px); }
   .wa-hints { top: 182px; }
   .wa-feed { bottom: 106px; width: 72vw; }
+}
+.wa-hints {
+  max-height: calc(100dvh - 85px);
+  overflow-y: auto;
+  pointer-events: auto;
+}
+.wa-field-tip {
+  border-top: 1px solid #18273344;
+  margin-top: 6px;
+  padding-top: 6px;
+  line-height: 1.6;
+}
+@media (max-width: 490px) {
+  .wa-hints { max-height: calc(100dvh - 198px); }
 }

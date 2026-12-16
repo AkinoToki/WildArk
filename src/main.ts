@@ -1,3 +1,4 @@
+import { GrassFire } from './visuals/GrassFire';
 import * as THREE from 'three';
 import { ContactShade } from './visuals/ContactShade';
 import { createRuinBelt } from './visuals/RuinBelt';
@@ -86,11 +87,12 @@ async function bootstrap(): Promise<void> {
   await physics.init();
 
   // 4. Interactive GLSL Water & Wind-Swept Meadow Foliage
-  water = new InteractiveWater(physics.waterBounds);
+  water = new InteractiveWater(physics.waterBounds, atmosphere.skyline);
   scene.add(water.group);
 
-  const foliage = new FoliageField(physics.waterBounds, mats);
-  scene.add(foliage.group, createRuinBelt());
+  const foliage = new FoliageField(physics.waterBounds, mats, physics.meadow);
+  const grassFire = new GrassFire(physics.meadow);
+  scene.add(foliage.group, grassFire.mesh, createRuinBelt(mats.nightWindowWarm));
 
   const arena = new SandboxArena(scene, physics, mats);
   arena.rebuild();
@@ -109,10 +111,10 @@ async function bootstrap(): Promise<void> {
     player.group.visible = true;
     camera.fov = 60;
     camera.updateProjectionMatrix();
-    camera.position.set(.35, 5.6, 29.6);
+    camera.position.set(.35, 4.55, 29.78);
     input.requestLock();
     sound.playUiSwitch();
-    hud.pushLog('欢迎来到 WildArk 泰拉物理沙盒！按 1-4 切相，按 T 切换晴昼/黄昏/星夜');
+    hud.pushLog('C 蹲行　V 翻滚　向前贴墙攀爬　H 查看操作');
   };
 
   hud.onSelectPhaseFromWheel = (phase) => {
@@ -194,12 +196,12 @@ async function bootstrap(): Promise<void> {
     foliage.update(rawDt, player.position, atmosphere.liveSunColor, atmosphere.hemiLight.color, atmosphere.liveSunDir);
 
     if (hud.isTitleVisible()) {
-      // A slow arc on the south ridge keeps the outpost, lake and road in frame.
+      // Skim the eastern bank. Parallax separates the pier from the skyline.
       titleTime += Math.min(elapsed, .1);
-      const arc = Math.sin(titleTime * .052 + .52) * .46;
-      camera.position.set(Math.sin(arc) * 32, 6.1 + 2.4 * Math.sin(titleTime * .097), Math.cos(arc) * 32);
-      camera.lookAt(1.4, 6.7, -8);
-      camera.fov = camera.aspect < 1.2 ? 62 : 52;
+      const arc = Math.sin(titleTime * .073);
+      camera.position.set(-6.97 + .42 * arc, 1.43 + .13 * Math.sin(titleTime * .12), 7.7 - arc * .67);
+      camera.lookAt(-21.15 + .35 * arc, 6.1, -12);
+      camera.fov = camera.aspect < 1.2 ? 58 : window.innerHeight < 670 ? 50 : 48;
       camera.updateProjectionMatrix();
       draw(elapsed);
       requestAnimationFrame(frame);
@@ -237,6 +239,8 @@ async function bootstrap(): Promise<void> {
     }
 
     physics.step(scaledDt);
+    foliage.syncReactions();
+    grassFire.update(scaledDt);
     water.syncContacts(physics.bodies);
     contact.update(player.position);
     artsVfx.update(scaledDt);

@@ -14,6 +14,8 @@ export interface InputSnapshot {
   tabHeld: boolean;
   lockOnPressed: boolean;
   ridePressed: boolean;
+  rollPressed: boolean;
+  descendHeld: boolean;
   letGoPressed: boolean;
   interactPressed: boolean;
   resetPressed: boolean;
@@ -36,6 +38,7 @@ export class InputManager {
   private mouseDY = 0;
   private mmbPressed = false;
   private pointerLocked = false;
+  private lockChangedAt = -Infinity;
   private canvas: HTMLElement;
 
   public onPointerLockChange?: (locked: boolean) => void;
@@ -92,17 +95,22 @@ export class InputManager {
 
     window.addEventListener('blur', () => {
       this.keysDown.clear();
+      this.keysPressed.clear();
       this.lmbHeld = false;
       this.rmbHeld = false;
     });
 
     document.addEventListener('pointerlockchange', () => {
       this.pointerLocked = document.pointerLockElement === this.canvas;
+      this.lockChangedAt = performance.now();
+      this.mouseDX = this.mouseDY = 0;
       this.onPointerLockChange?.(this.pointerLocked);
     });
 
     window.addEventListener('mousemove', (e) => {
       if (this.pointerLocked || this.rmbHeld) {
+        // Some browsers report the cursor recentering as a large first look delta.
+        if (performance.now() - this.lockChangedAt < 90 && Math.hypot(e.movementX, e.movementY) > 100) return;
         this.mouseDX += e.movementX;
         this.mouseDY += e.movementY;
       }
@@ -168,6 +176,8 @@ export class InputManager {
       tabHeld: this.keysDown.has('Tab'),
       lockOnPressed: this.keysPressed.has('KeyQ') || this.mmbPressed,
       ridePressed: this.keysPressed.has('KeyR'),
+      rollPressed: this.keysPressed.has('KeyV'),
+      descendHeld: this.keysDown.has('KeyC'),
       letGoPressed: this.keysPressed.has('KeyC'),
       interactPressed: this.keysPressed.has('KeyF'),
       resetPressed: this.keysPressed.has('Backspace'),

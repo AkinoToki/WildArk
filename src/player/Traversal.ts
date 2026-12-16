@@ -1,0 +1,208 @@
+import * as THREE from 'three';
+import RAPIER from '@dimforge/rapier3d-compat';
+import type { PhysicsWorld, SandboxBody, VineLadder } from '../physics/PhysicsWorld';
+import type { InputSnapshot } from '../core/InputManager';
+
+const UP = new THREE.Vector3(0, 1, 0);
+const DOWN = new THREE.Vector3(0, -1, 0);
+const IDENTITY = new THREE.Quaternion();
+const STEP = .28;
+const RADIUS = .38;
+const GRIP = .44;
+const WALKABLE = .68;
+const FIXED = RAPIER.QueryFilterFlags.ONLY_FIXED;
+
+/** Query the existing Rapier scene without adding a second simulated character. */
+export class Traversal {
+  private upright = new RAPIER.Capsule((2.02 - STEP) / 2 - RADIUS, RADIUS);
+  private tucked = new RAPIER.Capsule((1.36 - STEP) / 2 - RADIUS, RADIUS);
+  private cameraProbe = new RAPIER.Ball(.15);
+  private center = new THREE.Vector3();
+  private step = new THREE.Vector3();
+  private normal = new THREE.Vector3();
+  private wall?: SandboxBody;
+  private ladder?: VineLadder;
+  private outward = new THREE.Vector3();
+  private mantleFrom = new THREE.Vector3();
+  private mantleTo = new THREE.Vector3();
+  mantleProgress = 0;
+
+  constructor(private physics: PhysicsWorld) {}
+
+  private solid = (collider: RAPIER.Collider) => {
+    const body = this.physics.bodyByHandle.get(collider.handle);
+    // Walk through grass clusters. Their box is a target for arts only.
+    return !body?.state.traits.has('Regrowable');
+  };
+
+  canStand(feet: THREE.Vector3): boolean {
+    this.center.copy(feet).addScaledVector(UP, this.upright.halfHeight + RADIUS + STEP);
+    return !this.physics.world.intersectionWithShape(this.center, IDENTITY, this.upright, FIXED,
+      undefined, undefined, undefined, this.solid);
+  }
+
+  // Keep the camera on the player's side of walls when orbiting in narrow spaces.
+  constrainCamera(feet: THREE.Vector3, camera: THREE.Vector3, low: boolean): void {
+    this.center.copy(feet).addScaledVector(UP, low ? .95 : 1.5);
+    this.step.subVectors(camera, this.center);
+    const hit = this.physics.world.castShape(this.center, IDENTITY, this.step, this.cameraProbe,
+      .02, 1, false, FIXED, undefined, undefined, undefined, this.solid);
+    if (hit) camera.copy(this.center).addScaledVector(this.step, hit.time_of_impact);
+  }
+
+  /** Sweep along the requested displacement, then slide along the first obstruction. */
+  move(feet: THREE.Vector3, velocity: THREE.Vector3, dt: number, low: boolean): boolean {
+    const shape = low ? this.tucked : this.upright;
+    const half = shape.halfHeight + RADIUS;
+    const world = this.physics.world;
+    this.step.set(velocity.x * dt, 0, velocity.z * dt);
+    for (let pass = 0; pass < 2 && this.step.lengthSq() > 1e-9; pass++) {
+      this.center.copy(feet).addScaledVector(UP, half + STEP);
+      const hit = world.castShape(this.center, IDENTITY, this.step, shape, .016, 1, false,
+        FIXED, undefined, undefined, undefined, this.solid);
+      // The foot probe handles walkable inclines, including the Z-03 ramp.
+      if (!hit || hit.normal1.y >= WALKABLE) {
+        feet.add(this.step);
+        break;
+      }
+      feet.addScaledVector(this.step, hit.time_of_impact);
+      this.normal.copy(hit.normal1).setY(0).normalize();
+      this.step.multiplyScalar(1 - hit.time_of_impact).projectOnPlane(this.normal);
+      velocity.projectOnPlane(this.normal);
+    }
+    if (velocity.y > 0) {
+      this.center.copy(feet).addScaledVector(UP, half + STEP);
+      const head = world.castShape(this.center, IDENTITY, UP, shape, .01, velocity.y * dt, false,
+        FIXED, undefined, undefined, undefined, this.solid);
+      feet.y += head?.time_of_impact ?? velocity.y * dt;
+      if (head) velocity.y = 0;
+      return false;
+    }
+
+    // Include the whole downward step so fast falls cannot tunnel through a deck.
+    const drop = -velocity.y * dt;
+    this.center.copy(feet).addScaledVector(UP, STEP);
+    const support = world.castRayAndGetNormal(new RAPIER.Ray(this.center, DOWN),
+      STEP + drop + .18, false, undefined, undefined, undefined, undefined, this.solid);
+    if (support && support.normal.y >= WALKABLE) {
+      feet.y = this.center.y - support.timeOfImpact;
+      velocity.y = 0;
+      return true;
+    }
+    feet.y -= drop;
+    if (feet.y > 0) return false;
+    feet.y = velocity.y = 0;
+    return true;
+  }
+
+  reset(): void {
+    this.wall = undefined;
+    this.ladder = undefined;
+    this.mantleProgress = 0;
+  }
+
+  private climbable(body?: SandboxBody): boolean {
+    if (!body || body.isDynamic || body.state.destroyed) return false;
+    const traits = body.state.traits;
+    return traits.has('ClimbableWall') || traits.size === 0;
+  }
+
+  grab(feet: THREE.Vector3, direction: THREE.Vector3, model: THREE.Group): boolean {
+    // A vine offers a faster route and its own handholds on slick surfaces.
+    for (const ladder of this.physics.ladders) {
+      const { basePos, normal, height } = ladder;
+      if (normal.dot(direction) > -.35 || feet.y < basePos.y - .5 || feet.y > basePos.y + height - .4 ||
+          Math.hypot(feet.x - basePos.x, feet.z - basePos.z) >= 1.35) continue;
+      const grip = this.step.copy(basePos).setY(feet.y).addScaledVector(normal, .62);
+      if (!this.canStand(grip)) continue;
+      this.ladder = ladder;
+      this.outward.copy(normal);
+      this.wall = this.physics.raycast(this.center.copy(grip).setY(basePos.y + 1.2),
+        this.normal.copy(normal).negate(), .85)?.body;
+      feet.copy(grip);
+      model.rotation.y = Math.atan2(normal.x, normal.z);
+      return true;
+    }
+
+    const hit = this.physics.raycast(this.center.copy(feet).addScaledVector(UP, .96), direction, .79);
+    if (!hit || !this.climbable(hit.body) || Math.abs(hit.normal.y) > .26 || hit.normal.dot(direction) > -.56) return false;
+    this.outward.copy(hit.normal).setY(0).normalize();
+    const grip = this.step.copy(hit.point).setY(feet.y).addScaledVector(this.outward, GRIP);
+    if (!this.canStand(grip)) return false;
+    this.wall = hit.body;
+    feet.copy(grip);
+    model.rotation.y = Math.atan2(this.outward.x, this.outward.z);
+    return true;
+  }
+
+  private ledge(feet: THREE.Vector3): boolean {
+    const above = this.step.copy(feet).addScaledVector(this.outward, -.99).addScaledVector(UP, 1.18);
+    const top = this.physics.raycast(above, DOWN, 1.35);
+    if (!top || top.body !== this.wall || top.normal.y < WALKABLE || !this.canStand(top.point)) return false;
+    const high = this.step.copy(feet).setY(top.point.y);
+    if (!this.canStand(high)) return false;
+    this.mantleFrom.copy(feet);
+    this.mantleTo.copy(top.point);
+    return true;
+  }
+
+  climb(feet: THREE.Vector3, velocity: THREE.Vector3, input: InputSnapshot, dt: number):
+      'climbing' | 'airborne' | 'grounded' {
+    velocity.set(0, 0, 0);
+    if (this.wall?.state.destroyed || (this.ladder && !this.physics.ladders.includes(this.ladder)) ||
+        input.letGoPressed || input.jumpPressed) {
+      velocity.copy(this.outward).multiplyScalar(input.jumpPressed ? 7.5 : 2.2);
+      velocity.y = input.jumpPressed ? 9.5 : -1.8;
+      this.reset();
+      return 'airborne';
+    }
+    if (this.mantleProgress > 0 || (input.moveZ < 0 && this.ledge(feet))) {
+      const t = this.mantleProgress = Math.min(1, this.mantleProgress + dt / .34);
+      feet.lerpVectors(this.mantleFrom, this.mantleTo, THREE.MathUtils.smoothstep(t, .48, 1));
+      feet.y = THREE.MathUtils.lerp(this.mantleFrom.y, this.mantleTo.y, THREE.MathUtils.smoothstep(t, 0, .55));
+      if (t < 1) return 'climbing';
+      this.reset();
+      return 'grounded';
+    }
+
+    const speed = this.ladder && !input.moveX ? 6.5 : 3.5 / Math.max(1, Math.hypot(input.moveX, input.moveZ));
+    const n = this.outward;
+    velocity.set(n.z * input.moveX, -input.moveZ, -n.x * input.moveX).multiplyScalar(speed);
+    const next = this.step.copy(feet).addScaledVector(velocity, dt);
+    if (velocity.y < 0) {
+      const ground = this.physics.raycast(this.center.copy(next).addScaledVector(UP, STEP), DOWN, STEP + .04);
+      if (ground && ground.normal.y >= WALKABLE) {
+        feet.y = ground.point.y;
+        velocity.set(0, 0, 0);
+        this.reset();
+        return 'grounded';
+      }
+    }
+    if (!velocity.lengthSq()) return 'climbing';
+    if (this.ladder && !input.moveX && next.y >= this.ladder.basePos.y - .5 &&
+        next.y < this.ladder.basePos.y + this.ladder.height) {
+      if (this.canStand(next)) feet.copy(next);
+      else velocity.set(0, 0, 0);
+      return 'climbing';
+    }
+    // Move off the vine onto a reachable wall at its end, or on lateral input.
+    // Probe low enough to retain a handhold while the shoulders clear the lip.
+    const face = this.physics.raycast(this.center.copy(next).addScaledVector(UP, .44), this.normal.copy(n).negate(), .81);
+    if (face && this.climbable(face.body) && face.normal.dot(n) > .96) {
+      next.addScaledVector(n, GRIP - face.distance);
+      if (this.canStand(next)) {
+        this.ladder = undefined;
+        this.wall = face.body;
+        feet.copy(next);
+        return 'climbing';
+      }
+    }
+    if (this.ladder && !input.moveX) {
+      velocity.set(0, 0, 0);
+      this.reset();
+      return 'airborne';
+    }
+    velocity.set(0, 0, 0);
+    return 'climbing';
+  }
+}

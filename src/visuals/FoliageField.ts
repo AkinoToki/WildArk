@@ -1,18 +1,9 @@
 import * as THREE from 'three';
-import { meadowShade } from './MeadowShade';
-import { addLandscape, meadowHeight, roadX } from './HighlandTerrain';
+import { isGrass, meadowHeight, roadX, type MeadowReactions } from '../physics/MeadowReactions';
+import { meadowReactions, meadowShade } from './MeadowShade';
+import { addLandscape } from './HighlandTerrain';
 import type { WaterBounds } from './InteractiveWater';
 import type { ProceduralMaterialSet } from './ProceduralMaterials';
-
-function isClear(x: number, z: number, wb: WaterBounds): boolean {
-  return (x >= wb.minX - 1 && x <= wb.maxX + 1 && z >= wb.minZ - 1 && z <= wb.maxZ + 1)
-    || Math.hypot(x, z - 22) < 5.1
-    || (z >= -9 && z < 19 && Math.abs(x - roadX(z)) < 2.28)
-    || (x > -11 && x < 11 && z > -32 && z < -9)
-    || (x > 16 && x < 32 && z > -26 && z < 9)
-    || (x > 16 && x < 38 && z > -40 && z < -24)
-    || (x > -28 && x < -8 && z > 16 && z < 32);
-}
 
 // Crossed, tapered cards give a dense carpet without a mesh per blade.
 // The mask's red channel supplies blade-to-blade color variation.
@@ -23,11 +14,12 @@ function bladeMask(): THREE.CanvasTexture {
   const c = canvas.getContext('2d')!;
   let seed = 155;
   const rand = () => (seed = seed * 16807 % 2147483647) / 2147483647;
-  for (let i = 0; i < 44; i++) {
+  for (let i = 0; i < 52; i++) {
     const x = 12 + rand() * 232;
-    const y = 125 - (0.38 + rand() * 0.62) * (0.48 + 0.52 * Math.sin(x * Math.PI / 256)) * 118;
-    const offset = (x - 128) * 0.06 + (rand() - 0.5) * 51;
-    const width = 6 + rand() * 14;
+    const taper = Math.sin(x * Math.PI / 256);
+    const y = 125 - (0.38 + rand() * 0.62) * (0.26 + 0.74 * taper) * 118;
+    const offset = THREE.MathUtils.clamp((x - 128) * 0.06 + (rand() - 0.5) * 51, 2 - x, 254 - x);
+    const width = (3.8 + rand() * 9.8) * (0.48 + taper * 0.52);
     c.fillStyle = 'rgb(' + Math.floor(rand() * 255) + ',0,0)';
     c.beginPath();
     c.moveTo(x - width, 128);
@@ -96,9 +88,14 @@ export class FoliageField {
   private readonly sun = new THREE.Color();
   private readonly ambient = new THREE.Color();
   private readonly direction = new THREE.Vector3();
+  private readonly reactionTexture: THREE.DataTexture;
+  private reactionRevision = -1;
 
-  constructor(waterBounds: WaterBounds, mats: ProceduralMaterialSet) {
-    addLandscape(this.group, mats, this.time);
+  constructor(waterBounds: WaterBounds, mats: ProceduralMaterialSet, private readonly meadow: MeadowReactions) {
+    this.reactionTexture = new THREE.DataTexture(meadow.pixels, meadow.size, meadow.size);
+    this.reactionTexture.minFilter = this.reactionTexture.magFilter = THREE.LinearFilter;
+    this.syncReactions();
+    addLandscape(this.group, mats, this.time, this.reactionTexture);
     const mat = new THREE.ShaderMaterial({
       side: THREE.DoubleSide,
       fog: true,
@@ -107,6 +104,7 @@ export class FoliageField {
         ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
         ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights),
         uMask: { value: bladeMask() },
+        uMeadow: { value: this.reactionTexture },
         uTime: this.time,
         uPlayer: { value: this.player },
         uSun: { value: this.sun },
@@ -118,23 +116,36 @@ export class FoliageField {
         uniform vec3 uPlayer, uSun, uAmbient, uLight;
         attribute float petal;
         varying vec3 tint;
+        varying vec3 glow;
         varying vec3 maskUV;
         ${meadowShade}
+        ${meadowReactions}
         #include <common>
         #include <shadowmap_pars_vertex>
         #include <fog_pars_vertex>
         void main() {
           vec3 root = instanceMatrix[3].xyz;
-          vec3 world = (instanceMatrix * vec4(position, 1.0)).xyz;
           float h = position.y;
           maskUV = vec3(uv, petal);
+          // Read the same cell for the whole tuft, even as wind bends its tip.
+          vec4 field = meadowAt(root.xz);
+          float ash = smoothstep(.09,.76,field.g);
+          float ice = smoothstep(.23,.72,field.b);
+          float wet = smoothstep(0.,.3,field.b);
+          float heat = field.r;
+          float pulse = .5 + .5 * sin(dot(root.xz, vec2(7.7,4.6)) + uTime * 17.);
+          float stubble = petal < -.5 ? .09 + .11 * instanceColor.r : 0.;
+          float growth = mix(1., stubble, ash);
+          float width = mix(1., stubble * 1.65, ash);
+          vec3 world = (instanceMatrix * vec4(position * vec3(width, growth, width), 1.)).xyz;
           // All instances bend in world space, independently of tuft yaw.
           float phase = dot(root.xz, vec2(0.28, -0.39)) - uTime * 2.4;
           float flutter = sin(root.x * 1.7 + root.z * 0.18 - uTime * 4.8);
           float crest = smoothstep(-0.5, 0.93, sin(phase + 0.72 * sin(root.x * 0.42 + root.z * 0.2)));
           float rebound = sin(phase * 2.0 + 0.3) * 0.11;
-          float wind = (0.13 + 0.56 * crest + flutter * 0.09 + rebound);
-          float bend = h * h * length(instanceMatrix[1].xyz);
+          float wind = 0.13 + 0.56 * crest + flutter * 0.09 + rebound;
+          wind += (.86 * pulse - .47) * heat;
+          float bend = h * h * instanceMatrix[1].y * growth * (1. - .91 * ice);
           world.xz += vec2(0.68, -0.51) * wind * bend;
           world.y -= wind * wind * bend * 0.34;
 
@@ -149,14 +160,22 @@ export class FoliageField {
           float rim = pow(clamp(dot(-eye, uLight), 0.0, 1.0), 3.0);
           float daylight = smoothstep(0.16, 0.64, uAmbient.g);
           vec3 illumination = uAmbient * 0.65 + uSun * mix(0.14, 0.44, daylight);
-          vec3 leaves = mix(vec3(0.095, 0.244, 0.056), vec3(0.58, 0.75, 0.074), h);
-          leaves *= mix(vec3(0.78, 0.96, 1.0), vec3(1.19, 1.05, 0.77), instanceColor.r);
-          tint = leaves * illumination * (0.75 + 0.27 * crest);
+          vec3 leaves = mix(vec3(.056,.23,.078), vec3(.68,.83,.12), h);
+          leaves *= mix(vec3(.85,.96,1.), vec3(1.12,1.05,.84), instanceColor.r);
+          tint = leaves * illumination * (0.72 + 0.41 * crest);
           tint += vec3(1.0, 0.86, 0.34) * uSun * h * h * (0.29 * rim + 0.13 * crest) * (0.27 + 0.73 * daylight);
           float moon = 1.0 - smoothstep(0.09, 0.35, uAmbient.r);
           tint = mix(tint, vec3(0.012, 0.034, 0.043) + h * vec3(0.013, 0.074, 0.133), moon);
           if (petal > 0.5) tint = (petal > 1.5 ? vec3(1.0, 0.48, 0.025) : instanceColor) * illumination * 1.56;
-          tint *= mix(vec3(1.), vec3(.28,.48,.66), meadowShadow(root.xz, uTime));
+          tint = mix(tint, vec3(.018,.011,.009) * illumination, ash);
+          tint *= mix(vec3(1.), vec3(.33,.68,.95), wet);
+          tint = mix(tint, mix(vec3(.045,.32,.60), vec3(.86,1.56,1.82), h) * illumination, ice);
+          tint = meadowLight(tint, root.xz, uTime);
+          // Glowing tips stay visible in the shadows of cliffs and at night.
+          tint *= 1. - .93 * heat;
+          glow = mix(vec3(.19,.012,.002), vec3(4.8,.86,.034), h) * heat * (.31 + pulse * .88);
+          glow += vec3(.22,1.57,.48) * field.a * (.24 + h);
+          glow += vec3(.03,.19,.36) * ice * h;
           vec4 worldPosition = vec4(world, 1.0);
           vec4 mvPosition = viewMatrix * worldPosition;
           vec3 transformedNormal = mat3(viewMatrix) * vec3(0., 1., 0.);
@@ -167,6 +186,7 @@ export class FoliageField {
       `,
       fragmentShader: `
         varying vec3 tint;
+        varying vec3 glow;
         varying vec3 maskUV;
         uniform sampler2D uMask;
         uniform bool receiveShadow;
@@ -182,8 +202,8 @@ export class FoliageField {
             if (blade.a < 0.48) discard;
             painted *= 0.84 + 0.32 * blade.r;
           }
-          painted *= mix(vec3(0.24, 0.45, 0.58), vec3(1.0), getShadowMask());
-          gl_FragColor = vec4(painted, 1.0);
+          painted *= mix(vec3(0.15, 0.37, 0.65), vec3(1.0), getShadowMask());
+          gl_FragColor = vec4(painted + glow, 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
           #include <fog_fragment>
@@ -205,15 +225,25 @@ export class FoliageField {
         const shoulder = i < count * 0.11;
         const z = shoulder ? -9 + 26 * rand() : (rand() - 0.5) * 95;
         const x = shoulder ? roadX(z) + (i % 2 ? -1 : 1) * (2.28 + rand() * 4.6) : (rand() - 0.5) * 95;
-        if (isClear(x, z, waterBounds)) continue;
+        if (!isGrass(x, z, waterBounds)) continue;
         const patch = 0.5 + 0.5 * Math.sin(x * 0.8 - z * 0.34) * Math.cos(z * 0.72);
         const roadside = z > -9 && z < 20 ? THREE.MathUtils.smoothstep(Math.abs(x - roadX(z)), 2.42, 3.28) : 1;
         const taper = 0.5 + 0.5 * roadside;
         const size = taper * (flower ? 0.76 + 0.36 * rand() : 0.49 + 0.36 * rand() + patch * 0.32);
-        dummy.position.set(x, meadowHeight(x, z) - 0.027, z);
+        const y = meadowHeight(x, z);
+        dummy.position.set(x, y - 0.038, z);
         dummy.rotation.y = rand() * Math.PI * 2;
         dummy.scale.set(flower ? size : taper * (0.75 + rand() * 0.37), size, flower ? size : taper * 0.95);
         dummy.updateMatrix();
+        if (!flower && y > 0) {
+          // Follow the slope at both ends of each wide card. Keep its vertical
+          // axis upright so the stubble stays rooted when the grass burns.
+          const gx = meadowHeight(x + .5, z) - meadowHeight(x - .5, z);
+          const gz = meadowHeight(x, z + .5) - meadowHeight(x, z - .5);
+          const m = dummy.matrix.elements;
+          m[1] = gx * m[0] + gz * m[2];
+          m[9] = gx * m[8] + gz * m[10];
+        }
         mesh.setMatrixAt(placed, dummy.matrix);
         if (flower) color.setHex(palette[Math.floor(rand() * 4)]);
         else color.setScalar(rand() * 0.44 + patch * 0.56);
@@ -223,6 +253,12 @@ export class FoliageField {
       this.group.add(mesh);
     }
     this.addSteam();
+  }
+
+  public syncReactions(): void {
+    if (this.reactionRevision === this.meadow.revision) return;
+    this.reactionRevision = this.meadow.revision;
+    this.reactionTexture.needsUpdate = true;
   }
 
   private addSteam(): void {

@@ -1,3 +1,4 @@
+import { buildClimbingRuins } from './ClimbingRuins';
 import { buildMeadow } from '../visuals/HighlandTerrain';
 import * as THREE from 'three';
 import { IndustrialLandmarks } from '../visuals/IndustrialLandmarks';
@@ -61,6 +62,7 @@ export class SandboxArena {
     this.buildZone4OutpostTowerAndWindmill();
     this.buildZone5CombatAndTurret();
     this.buildSkyAerieAndSpNodes();
+    buildClimbingRuins(this.physics, this.mats);
   }
 
   private addCraftedBox(
@@ -244,6 +246,18 @@ export class SandboxArena {
       [-32, 4],
     ]) {
       const box = this.addCraftedBox(1.5, 1.5, 1.5, this.mats.warmWood, 0x451a03, 0.5);
+      // Recessed planks and strapped corners follow the floating body's rotation.
+      const straps = new THREE.InstancedMesh(new THREE.BoxGeometry(), this.mats.rivetedIron, 12);
+      const strap = new THREE.Object3D();
+      let edge = 0;
+      for (const axis of ['x','y','z'] as const) for (const u of [-.68,.68]) for (const v of [-.68,.68]) {
+        strap.scale.setScalar(.157);
+        strap.scale[axis] = 1.515;
+        strap.position.set(axis === 'x' ? 0 : u, axis === 'y' ? 0 : axis === 'x' ? u : v, axis === 'z' ? 0 : v);
+        strap.updateMatrix();
+        straps.setMatrixAt(edge++, strap.matrix);
+      }
+      box.add(straps);
       this.physics.addDynamicBox(
         new THREE.Vector3(cx, 0.75, cz),
         new THREE.Vector3(0.75, 0.75, 0.75),
@@ -473,14 +487,32 @@ export class SandboxArena {
   }
 
   private spawnDryGrass(pos: THREE.Vector3): SandboxBody {
-    const g = new THREE.Group();
-    const mat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.9 });
-    for (let i = 0; i < 6; i++) {
-      const blade = new THREE.Mesh(new THREE.ConeGeometry(0.45, 1.2, 5), mat);
-      blade.position.set((Math.random() - 0.5) * 1.35, 0.2, (Math.random() - 0.5) * 1.35);
-      blade.rotation.z = (Math.random() - 0.5) * 0.35;
-      g.add(blade);
+    // Golden seed heads mark the replenishable fuel clumps. One continuous
+    // vertex-coloured mesh lets the chemistry system tint each clump separately.
+    const blades: number[] = [], tints: number[] = [];
+    for (let i = 0; i < 157; i++) {
+      const a = i*2.39996, r = Math.sqrt(i/157);
+      const x = Math.cos(a)*r*.75, z = Math.sin(a)*r*.75;
+      const h = 1.03 - r*.46 + Math.sin(i*7.3)*.21;
+      const w = .066+.023*Math.sin(i*4.7);
+      const dx = w*Math.sin(i*.71), dz = w*Math.cos(i*.71);
+      const toe = -.45, shoulder = toe+h*.62;
+      const l = [x-dx,toe,z-dz], b = [x+dx,toe,z+dz];
+      const u = [x*1.12-dx*.64,shoulder,z*1.12-dz*.64];
+      const v = [x*1.12+dx*.64,shoulder,z*1.12+dz*.64];
+      const tip = [x*1.37+.075,toe+h,z*1.37-.03];
+      blades.push(...l,...b,...u,...u,...b,...v,...u,...v,...tip);
+      const shade = [.22,.13,.028], sun = [.94,.59 + .12*Math.cos(a),.082];
+      tints.push(...shade,...shade,...sun,...sun,...shade,...sun,...sun,...sun,1,.88,.32);
     }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(blades,3));
+    geometry.setAttribute('color', new THREE.Float32BufferAttribute(tints,3));
+    geometry.computeVertexNormals();
+    const g = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
+      side: THREE.DoubleSide, vertexColors: true, roughness: .92,
+    }));
+    g.castShadow = g.receiveShadow = true;
     return this.physics.addStaticBox(
       pos,
       new THREE.Vector3(1.1, 0.55, 1.1),

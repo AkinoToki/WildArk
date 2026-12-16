@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import chemistryRulesData from '../../data/chemistry_rules.json';
 import { calculateImpactDamage, resolveStimulus } from '../arts/ChemistryEngine';
 import type { PhaseId, SandboxEntityState, StimulusPayload, WorldTrait } from '../arts/types';
+import { MeadowReactions } from './MeadowReactions';
 
 const RULES = chemistryRulesData;
 
@@ -24,6 +25,7 @@ export interface SandboxBody {
   windmillAngle?: number;
   // Respawn or special flags
   isIceConstruct?: boolean;
+  burnRemaining?: number;
   prevVel: THREE.Vector3;
   lastPadBounceTime: number;
 }
@@ -95,6 +97,7 @@ export class PhysicsWorld {
   public particles: ParticleBurst[] = [];
 
   public readonly waterBounds = { minX: -40, maxX: -12, minZ: -18, maxZ: 14, surfaceY: 0.15 };
+  public readonly meadow = new MeadowReactions(this.waterBounds);
   public pendingTetherTarget: SandboxBody | null = null;
 
   private iceConstructs: SandboxBody[] = [];
@@ -131,6 +134,8 @@ export class PhysicsWorld {
     this.enemyProjectiles = [];
     this.particles = [];
     this.iceConstructs = [];
+    this.meadow.reset();
+    this.world.free();
     this.pendingTetherTarget = null;
     this.world = new RAPIER.World({ x: 0, y: -22.0, z: 0 });
   }
@@ -297,6 +302,36 @@ export class PhysicsWorld {
   public isInWater(pos: THREE.Vector3): boolean {
     const w = this.waterBounds;
     return pos.x >= w.minX && pos.x <= w.maxX && pos.z >= w.minZ && pos.z <= w.maxZ && pos.y <= w.surfaceY + 0.35;
+  }
+
+  public reactMeadow(phase: PhaseId, point: THREE.Vector3, radius: number): number {
+    const fires = this.meadow.burning.size;
+    const changed = this.meadow.react(phase, point, radius);
+    if (phase === 'cryo') {
+      // Aiming beside an ignited shrub must also extinguish its thermal column.
+      for (const sb of this.bodies) {
+        if (sb.state.destroyed || (!sb.state.isBurning && !sb.state.volatileArmed) || !sb.state.traits.has('Flammable')) continue;
+        if (this.getBodyPos(sb).distanceTo(point) <= radius) {
+          this.applyStimulusToBody(sb, {
+            phase, tier: 't1', thermalDelta: -RULES.thermal.igniteThreshold, kineticImpulse: 0, baseDamage: 0,
+          }, new THREE.Vector3(0, 1, 0));
+        }
+      }
+    }
+    if (phase === 'thermal' && changed) {
+      if (this.meadow.hasUpdraft(point)) {
+        this.callbacks.onReactionLog('草火顺风蔓延，跳起滑翔可乘上升气流', phase, 'thermal_updraft');
+      } else {
+        this.callbacks.onReactionLog('草尖着火，火势将顺风蔓延', phase);
+      }
+    } else if (phase === 'cryo' && this.meadow.burning.size < fires) {
+      this.callbacks.onReactionLog('凝霜扑灭草火，霜带能阻断蔓延', phase);
+    } else if (phase === 'bio' && changed) {
+      this.callbacks.onReactionLog('焦土复绿，草芽重新生长', phase, 'bio_regrow_scorched');
+    } else if (phase === 'kinetic' && changed) {
+      this.callbacks.onReactionLog('冲击掀起火星，加速草火蔓延', phase);
+    }
+    return changed;
   }
 
   public spawnSurfacePatch(
@@ -555,14 +590,26 @@ export class PhysicsWorld {
       return;
     }
 
+    const wasBurning = sb.state.isBurning;
     const res = resolveStimulus(sb.state, stimulus);
 
     // Visual & physics reactions
     if (res.tags.includes('STASIS_LOCKED') && sb.isDynamic) {
       this.enterStasis(sb, hitDir);
     }
-    if (res.tags.includes('UPDRAFT_CREATED')) {
-      this.spawnSurfacePatch('burning_zone', this.getBodyPos(sb), new THREE.Vector3(0, 1, 0), 3.4, true);
+    if (res.tags.includes('IGNITED') && !wasBurning) {
+      sb.burnRemaining = 6.5;
+      if (res.tags.includes('UPDRAFT_CREATED')) {
+        this.spawnSurfacePatch('burning_zone', this.getBodyPos(sb), new THREE.Vector3(0, 1, 0), 3.4, true);
+      }
+    }
+    if (res.tags.includes('EXTINGUISHED')) {
+      sb.burnRemaining = undefined;
+      if (sb.state.traits.has('Regrowable')) {
+        const pos = this.getBodyPos(sb);
+        const patch = this.patches.findIndex(p => p.kind === 'burning_zone' && p.position.distanceTo(pos) < 0.1);
+        if (patch >= 0) this.scene.remove(this.patches.splice(patch, 1)[0].mesh);
+      }
     }
     if (res.tags.includes('SHATTERED')) {
       this.callbacks.onSound('shatter');
@@ -604,6 +651,7 @@ export class PhysicsWorld {
   }
 
   public triggerExplosion(center: THREE.Vector3, radius: number, impulseStrength: number, sourcePhase: PhaseId): void {
+    if (sourcePhase === 'thermal') this.reactMeadow('thermal', center, Math.min(3.2, radius));
     this.callbacks.onSound('explosion');
     this.spawnBurst(center, 0xff5b3a, 28);
     this.spawnBurst(center, 0xfacc15, 14);
@@ -822,6 +870,7 @@ export class PhysicsWorld {
     this.elapsed += dt;
     const clampedDt = Math.min(dt, 0.05);
     this.world.timestep = clampedDt;
+    const transferHeat = this.meadow.step(clampedDt);
 
     // 1. Apply Bio-Tether SpringJoint forces
     for (let i = this.tethers.length - 1; i >= 0; i--) {
@@ -862,6 +911,16 @@ export class PhysicsWorld {
     for (const sb of [...this.bodies]) {
       if (sb.state.destroyed) continue;
       const pos = this.getBodyPos(sb);
+
+      // Terrain heat uses the ordinary chemistry rules, with no knockback or
+      // second area cast. A single spark cannot recursively seed new fronts.
+      if (transferHeat && !sb.state.isBurning && !sb.state.volatileArmed && !this.isInWater(pos)
+        && (sb.state.traits.has('Flammable') || sb.state.traits.has('Meltable')) && this.meadow.touchesFire(pos)) {
+        this.applyStimulusToBody(sb, {
+          phase: 'thermal', tier: 't1', thermalDelta: RULES.thermal.igniteThreshold, kineticImpulse: 0, baseDamage: 0,
+        }, new THREE.Vector3(0, 1, 0));
+        if (sb.state.destroyed) continue;
+      }
 
       // Volatile crystal detonation countdown
       if (sb.state.volatileArmed) {
@@ -909,8 +968,19 @@ export class PhysicsWorld {
       }
 
       // Burning particle trail & scorch
-      if (sb.state.isBurning && Math.random() < 0.25) {
-        this.spawnBurst(pos.clone().add(new THREE.Vector3(0, 0.5, 0)), 0xff6b35, 1);
+      if (sb.state.isBurning) {
+        if (Math.random() < 0.25) this.spawnBurst(pos.clone().add(new THREE.Vector3(0, 0.5, 0)), 0xff6b35, 1);
+        if (sb.burnRemaining !== undefined) sb.burnRemaining -= clampedDt;
+        if (sb.burnRemaining !== undefined && (sb.burnRemaining <= 0 || this.isInWater(pos))) {
+          sb.burnRemaining = undefined;
+          sb.state.isBurning = false;
+          sb.state.temperature = 0;
+          if (sb.state.traits.has('Regrowable')) {
+            sb.state.isScorched = true;
+            sb.state.traits.delete('Flammable');
+            this.setMeshColor(sb.mesh, 0x383532);
+          }
+        }
       }
 
       // Frozen tint vs base color

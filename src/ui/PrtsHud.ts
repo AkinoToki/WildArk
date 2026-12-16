@@ -58,7 +58,7 @@ export class PrtsHud {
           <span>PRTS <b>/</b> FIELD LAB</span>
         </div>
         <div class="wa-title-panel">
-          <div class="wa-kicker">泰拉高原　/　物理实验场</div>
+          <div class="wa-kicker">泰拉高原　/　旧城遗址</div>
           <h1 class="wa-logo">WILD<span>ARK</span></h1>
           <button class="wa-deploy-btn" id="wa-deploy-btn">进入沙盒演练 <span>DEPLOY</span>
             <svg width="25" height="16" viewBox="0 0 25 16" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
@@ -96,7 +96,7 @@ export class PrtsHud {
           <div class="wa-hp-row" id="wa-hp-row"></div>
           <div class="wa-meta-row">
             <span>PRTS 物理反应发现</span>
-            <span id="wa-combos">0 / 10</span>
+            <span id="wa-combos">0 项</span>
           </div>
         </div>
 
@@ -118,6 +118,9 @@ export class PrtsHud {
           </div>
           <div class="wa-hint-row"><span>移动 / 冲刺</span><span class="wa-kbd">WASD / Shift</span></div>
           <div class="wa-hint-row"><span>跳跃 / 空中滑翔</span><span class="wa-kbd">Space</span></div>
+          <div class="wa-hint-row"><span>蹲下或起身 / 翻滚</span><span class="wa-kbd">C / V</span></div>
+          <div class="wa-hint-row"><span>迎墙攀爬 / 横移</span><span class="wa-kbd">W / A D</span></div>
+          <div class="wa-hint-row"><span>蹬墙跳 / 松手</span><span class="wa-kbd">Space / C</span></div>
           <div class="wa-hint-row"><span>挥杖 / 长按旋风斩</span><span class="wa-kbd">LMB</span></div>
           <div class="wa-hint-row"><span>瞄准点涂 (T1)</span><span class="wa-kbd">RMB + 点LMB</span></div>
           <div class="wa-hint-row"><span>瞄准蓄力高阶 (T2)</span><span class="wa-kbd">RMB + 满环LMB</span></div>
@@ -125,7 +128,8 @@ export class PrtsHud {
           <div class="wa-hint-row"><span>锁定 / 完美闪避</span><span class="wa-kbd">Q / Space</span></div>
           <div class="wa-hint-row"><span>反重力御杖飞行</span><span class="wa-kbd">R</span></div>
           <div class="wa-hint-row"><span>昼夜切换 / 音效</span><span class="wa-kbd">T / M</span></div>
-          <div class="wa-hint-row"><span>藤梯松手 / 重置场</span><span class="wa-kbd">C / Backspace</span></div>
+          <div class="wa-hint-row"><span>重置实验场</span><span class="wa-kbd">Backspace</span></div>
+          <div class="wa-field-tip">走进草地，切相后点按左键挥杖。<br>1 点燃　2 灭火　3 助燃　4 复绿<br>在火场上方展开滑翔翼，借热气流升空。</div>
         </div>
 
         <div class="wa-palette" id="wa-palette"></div>
@@ -272,7 +276,7 @@ export class PrtsHud {
   public pushLog(msg: string, phase?: PhaseId, comboId?: string): void {
     if (comboId && !this.discoveredCombos.has(comboId)) {
       this.discoveredCombos.add(comboId);
-      this.comboCountEl.textContent = `${this.discoveredCombos.size} / 10`;
+      this.comboCountEl.textContent = `${this.discoveredCombos.size} 项`;
     }
     const el = document.createElement('div');
     el.className = 'wa-card wa-toast';
@@ -322,9 +326,11 @@ export class PrtsHud {
     // Locomotion badge
     const locoMap: Record<PlayerHudState['locomotion'], string> = {
       grounded: 'GROUNDED',
+      crouching: 'CROUCH · 蹲行',
+      rolling: 'ROLL · 翻滚',
       airborne: 'AIRBORNE',
       gliding: 'GLIDING · 滑翔',
-      climbing: 'CLIMBING · 攀藤',
+      climbing: 'CLIMB · 攀爬',
       riding: 'SKIMMER · 御杖飞行',
       dodging: 'DODGE',
     };
@@ -346,7 +352,16 @@ export class PrtsHud {
     this.chargeCircleEl.style.strokeDashoffset = `${circ * (1 - state.chargeRatio)}`;
 
     // Lock-on or pending tether prompt
-    if (state.pendingTetherLabel) {
+    const atTunnel = state.locomotion === 'grounded' && !state.aiming && !state.lockedTargetLabel
+      && Math.abs(state.position.x - 6.4) < 1.55 && Math.abs(state.position.z - 9.3) < 4 && state.position.y < .3;
+    this.lockBannerEl.classList.toggle('climbing', state.locomotion === 'climbing' || atTunnel);
+    if (state.locomotion === 'climbing') {
+      this.lockBannerEl.textContent = 'W S 上下　A D 横移　Space 蹬跳　C 松手';
+      this.lockBannerEl.classList.add('on');
+    } else if (atTunnel) {
+      this.lockBannerEl.textContent = '检修通道　C 蹲下　V 翻滚穿过';
+      this.lockBannerEl.classList.add('on');
+    } else if (state.pendingTetherLabel) {
       this.lockBannerEl.textContent = `藤索锚点: ${state.pendingTetherLabel} → 瞄准第二物体按 T2`;
       this.lockBannerEl.classList.add('on');
     } else if (state.lockedTargetLabel) {
