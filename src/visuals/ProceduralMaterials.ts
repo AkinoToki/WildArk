@@ -41,8 +41,8 @@ function makeCanvasTexture(
 
 /**
  * Generates zero-external-asset procedural PBR textures (albedo + bump)
- * featuring riveted iron plates, oxidized copper patina, timber wood grain,
- * Rhodes Island concrete seams, and sunlit Terra highland meadow turf.
+ * featuring riveted iron plates, oxidized copper patina, timber wood grain
+ * and concrete seams. MeadowShade supplies the turf pigment.
  */
 export function createProceduralMaterials(maxAnisotropy = 4): ProceduralMaterialSet {
   activeAniso = Math.max(1, Math.min(4, maxAnisotropy));
@@ -237,22 +237,7 @@ export function createProceduralMaterials(maxAnisotropy = 4): ProceduralMaterial
     }
   }, 2, 2, false);
 
-  // 5. Sunlit Terra Highland Meadow Turf (lush stylized grass tones)
-  const meadowAlbedo = makeCanvasTexture(512, 512, (ctx, w, h) => {
-    ctx.fillStyle = '#90b849';
-    ctx.fillRect(0, 0, w, h);
-    for (let i = 0; i < 2400; i++) {
-      const palette = ['#83a74c', '#94bd56', '#739947', '#abc965', '#c3cf72'];
-      ctx.fillStyle = palette[i % palette.length];
-      ctx.globalAlpha = 0.12 + random() * 0.21;
-      const rx = random() * w;
-      const ry = random() * h;
-      ctx.fillRect(rx, ry, 4 + random() * 10, 4 + random() * 10);
-    }
-    ctx.globalAlpha = 1;
-  }, 10, 10);
-
-  // 6. Pale Stone & Concrete Winding Path
+  // 5. Pale Stone & Concrete Winding Path
   const pathAlbedo = makeCanvasTexture(256, 256, (ctx, w, h) => {
     ctx.fillStyle = '#e8e4d8';
     ctx.fillRect(0, 0, w, h);
@@ -262,7 +247,7 @@ export function createProceduralMaterials(maxAnisotropy = 4): ProceduralMaterial
     }
   }, 4, 4);
 
-  // 7. Fractured Brittle Originium Rock
+  // 6. Fractured Brittle Originium Rock
   const brittleAlbedo = makeCanvasTexture(256, 256, (ctx, w, h) => {
     ctx.fillStyle = '#9a4a24';
     ctx.fillRect(0, 0, w, h);
@@ -327,7 +312,7 @@ export function createProceduralMaterials(maxAnisotropy = 4): ProceduralMaterial
       metalness: 0.04,
     }),
     meadowGround: new THREE.MeshLambertMaterial({
-      map: meadowAlbedo,
+      vertexColors: true,
     }),
     stonePath: new THREE.MeshStandardMaterial({
       map: pathAlbedo, roughness: .59,

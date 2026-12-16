@@ -13,9 +13,10 @@ vec3 throughValley(vec3 radiance, vec3 point, float layer) {
   vec2 h = max(vec2(start.y, point.y), vec2(0.)) / (9. + 5. * bank);
   float dh = abs(h.y - h.x);
   float mean = dh < .01 ? 1. - .5 * dh : (1. - exp(-dh)) / dh;
-  float mist = path * exp(-min(h.x, h.y)) * mean * (.021 + .021 * bank);
+  float mist = path * exp(-min(h.x, h.y)) * mean * (.019 + .017 * bank);
   float air = reach * (.00068 + .00112 * layer);
-  float transmission = exp(-air - mist);
+  float day = 1. - uDusk - uNight;
+  float transmission = exp(-air - mist * (1.-.3*day));
 
   // Sun-facing haze warms up at dusk. Keep skylight in the shaded valleys.
   float mu = clamp(dot(ray / reach, uSunDir), 0., 1.);
@@ -23,5 +24,6 @@ vec3 throughValley(vec3 radiance, vec3 point, float layer) {
   vec3 ambient = mix(uHorizon, uZenith, .38 + .16 * uDusk);
   vec3 scatter = ambient + uSunColor * (.04 + phase * (.22 + .61 * uDusk))
                * (.68 + .56 * bank) * (1. - uNight);
+  scatter *= mix(vec3(1.),vec3(.58,.65,.81),day);
   return mix(scatter, radiance, transmission);
 }

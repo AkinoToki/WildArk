@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { getBrushField } from './BrushField';
 import type { WaterBounds } from './InteractiveWater';
 
 type Point = [number, number, number];
@@ -63,8 +64,8 @@ class Batch {
 
 function addShelf(batch: Batch, side: Side, features: readonly Pocket[], y: number, index: number): void {
   const sections = Math.ceil(side.length * 2);
-  const dry = new THREE.Color(0x7b923c);
-  const peat = new THREE.Color(0x435f3e);
+  const dry = new THREE.Color(0x89905c);
+  const peat = new THREE.Color(0x384848);
   const verge = new THREE.Color();
   let previous: Point[] | undefined;
   let previousColors: number[] = [];
@@ -84,7 +85,7 @@ function addShelf(batch: Batch, side: Side, features: readonly Pocket[], y: numb
     const row = (d: number, h: number) => point(side, THREE.MathUtils.lerp(d, side.length - d, u), h, d);
     const strip = [row(outer, -.013), row(-.61, y - .017), row(shore - .28, y + .029 + headland * .036),
       row(shore + .08, y - .018), row(shore + .43, .039)];
-    const colors = [0x718838, verge.lerpColors(peat, dry, .62 + .36 * drift).getHex(),
+    const colors = [0x657544, verge.lerpColors(peat, dry, .62 + .36 * drift).getHex(),
       verge.lerpColors(peat, dry, .28 + .45 * drift).getHex(), 0x28463d, 0x4e7161];
     if (previous) {
       for (let k = 0; k < strip.length - 1; k++) {
@@ -231,10 +232,29 @@ export function buildLakeBank({ minX, maxX, minZ, maxZ, surfaceY }: WaterBounds)
     }
   });
 
+  // Break the bank into dark wet slate and dry ochre, keeping the same
+  // shared strip and the same number of draws along all four shores.
+  const soil = new THREE.MeshLambertMaterial({ vertexColors: true });
+  soil.onBeforeCompile = shader => {
+    shader.uniforms.uPigment = { value: getBrushField() };
+    shader.vertexShader = 'varying vec2 bankXZ;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
+      #include <begin_vertex>
+      bankXZ = position.xz;
+    `);
+    shader.fragmentShader = 'varying vec2 bankXZ; uniform sampler2D uPigment;\n' +
+      shader.fragmentShader.replace('#include <color_fragment>', `
+        #include <color_fragment>
+        vec4 wash = texture2D(uPigment, bankXZ * vec2(.086,.15));
+        vec4 chip = texture2D(uPigment, bankXZ.yx * vec2(.46,.37));
+        float peat = smoothstep(.32,.52, .6*wash.r + .22*wash.g + .18*chip.g);
+        diffuseColor.rgb *= .35 + .54 * peat + .32 * chip.g;
+        diffuseColor.rgb += vec3(.109,.11,.09) * (chip.a + .78*wash.a) * peat;
+      `);
+  };
   const group = new THREE.Group();
   group.name = 'Frost Lake shoreline';
   group.add(
-    earth.mesh(new THREE.MeshLambertMaterial({ vertexColors: true }), false, true),
+    earth.mesh(soil, false, true),
     stone.mesh(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .84 }), true),
     reeds.mesh(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, emissive: 0x172209 })),
     iron.mesh(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .68, metalness: .25 }), true)

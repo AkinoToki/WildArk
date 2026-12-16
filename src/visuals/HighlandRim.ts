@@ -1,17 +1,17 @@
-import { weatherSurface } from './Weathering';
+import { SurfacePaint, weatherSurface } from './Weathering';
 import { reflectInLake } from './LakeReflection';
 import * as THREE from 'three';
 
 type Point = [number, number, number];
 
 const smooth = THREE.MathUtils.smoothstep;
-const grassShade = new THREE.Color('#406852');
-const grassSun = new THREE.Color('#a2b05b');
-const rockFace = new THREE.Color('#687a72');
-const rockCleavage = new THREE.Color('#46605a');
-const rockCrown = new THREE.Color('#889182');
-const shrubShade = new THREE.Color('#3d5841');
-const shrubTip = new THREE.Color('#627547');
+const grassShade = new THREE.Color('#456e53');
+const grassSun = new THREE.Color('#a2b270');
+const rockFace = new THREE.Color('#3c4b5a');
+const rockCleavage = new THREE.Color('#2b3d4d');
+const rockCrown = new THREE.Color('#50616a');
+const shrubShade = new THREE.Color('#3e6249');
+const shrubTip = new THREE.Color('#788b56');
 
 function rimPoint(side: number, along: number, outward: number, height: number): Point {
   return [
@@ -61,6 +61,7 @@ function moorland(): THREE.Mesh {
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
   const mesh = new THREE.Mesh(geometry, new THREE.MeshLambertMaterial({ vertexColors: true }));
+  weatherSurface(mesh.material, SurfacePaint.Growth);
   mesh.receiveShadow = true;
   return mesh;
 }
@@ -95,7 +96,7 @@ const outcrops: Outcrop[] = [
 export function buildHighlandRim(): THREE.Group {
   const group = new THREE.Group();
   group.add(moorland());
-  const positions: number[] = [], colors: number[] = [];
+  const positions: number[] = [], colors: number[] = [], surfaces: number[] = [];
   const foliage: number[] = [], foliageColors: number[] = [];
   let seed = 4769;
   const roll = () => (seed = seed * 16807 % 2147483647) / 2147483647;
@@ -105,6 +106,11 @@ export function buildHighlandRim(): THREE.Group {
     vertices.push(...a, ...c, ...b);
     tint.copy(color).multiplyScalar(light);
     for (let i = 0; i < 3; i++) paint.push(tint.r, tint.g, tint.b);
+  }
+
+  function stone(a: Point, b: Point, c: Point, color: THREE.Color, light: number, paint = SurfacePaint.Slate) {
+    triangle(positions, colors, a, b, c, color, light);
+    surfaces.push(paint, paint, paint);
   }
 
   function tuft([rootX, y, rootZ]: Point, size: number) {
@@ -127,14 +133,16 @@ export function buildHighlandRim(): THREE.Group {
       const radius = size * (0.32 + 0.27 * roll());
       const crown = rimPoint(side, x + radius * 0.18, z, y + radius * (0.83 + 0.55 * roll()));
       const root = rimPoint(side, x, z, y - 0.11);
-      const rim = Array.from({ length: 5 }, (_, j) => {
-        const u = a + j * Math.PI * 0.4;
-        return rimPoint(side, x + radius * Math.cos(u), Math.max(48, z + radius * Math.sin(u)), y + radius * 0.34);
+      const rim = Array.from({ length: 7 }, (_, j) => {
+        const u = a + j * Math.PI * 2 / 7;
+        const scatter = radius * (.84 + .21 * roll());
+        return rimPoint(side, x + scatter * Math.cos(u), Math.max(48, z + scatter * Math.sin(u)),
+          y + radius * (.23 + .22 * roll()));
       });
       for (let j = 0; j < rim.length; j++) {
         const next = rim[(j + 1) % rim.length];
-        triangle(foliage, foliageColors, crown, next, rim[j], j % 3 === 0 ? shrubShade : shrubTip, 0.79 + 0.23 * roll());
-        triangle(foliage, foliageColors, root, rim[j], next, shrubShade, 0.76 + 0.16 * roll());
+        triangle(foliage, foliageColors, crown, next, rim[j], shrubTip, .92 + .11 * roll());
+        triangle(foliage, foliageColors, root, rim[j], next, shrubShade, .83 + .11 * roll());
       }
     }
   }
@@ -157,70 +165,69 @@ export function buildHighlandRim(): THREE.Group {
     return outward < 50 ? 2.8 : hill(x, z);
   }
 
-  // Broken vertical joints create a fissured face. Every buttress starts below
-  // the wall cap or the local slope, then tapers through a fractured crown.
+  // Oblique slabs share the prevailing dip and part in irregular steps.
+  // Keep the broad frontmost planes unbroken by small triangles.
   function buttress(side: number, along: number, outward: number, base: number, w: number, d: number, h: number, moss: boolean) {
-    const outline = [[-1, -0.26], [-0.59, -1], [0.48, -0.93], [1, -0.27], [0.64, 0.93], [-0.61, 0.83]];
-    const phase = roll() * 0.74 - 0.37;
-    const tilt = (roll() - 0.5) * 0.52;
-    const notch = 0.54 + roll() * 0.24;
+    const outline = [[-1, -.32], [-.83, -.79], [-.67, -.96], [.57, -.91], [1, -.26], [.62, .87], [-.53, .84]];
+    const phase = (roll() - .50) * .36;
+    const tilt = -.25 - .47 * roll();
+    const notch = .64 + roll() * .19;
     const profile = outline.map(([x, z]) => ({
-      x: (x * Math.cos(phase) - z * Math.sin(phase)) * (0.82 + roll() * 0.35),
-      z: (x * Math.sin(phase) + z * Math.cos(phase)) * (0.88 + roll() * 0.23),
-      fracture: (roll() - 0.5) * 0.19,
+      x: (x * Math.cos(phase) - z * Math.sin(phase)) * (.94 + roll() * .13),
+      z: (x * Math.sin(phase) + z * Math.cos(phase)) * (.93 + roll() * .12),
+      fracture: -.17 * x + (roll() - .5) * .08,
     }));
     const rings = [
-      { y: 0, scale: 1.04, shift: 0 },
-      { y: notch, scale: 0.94, shift: 0.32 },
-      { y: 1, scale: 0.63 + roll() * 0.23, shift: 1 },
+      { y: 0, scale: 1.08, shift: 0 },
+      { y: notch, scale: 1.02, shift: notch },
+      { y: 1, scale: .68 + roll() * .19, shift: 1 },
     ].map(({ y, scale, shift }) => profile.map(({ x, z, fracture }) => rimPoint(
       side, along + x * scale * w + tilt * w * shift,
-      Math.max(48.065, outward + z * scale * d + shift * d * 0.20),
+      Math.max(48.065, outward + z * scale * d + shift * d * .19),
       base + h * (y + fracture * shift),
     )));
 
     for (let i = 0; i < outline.length; i++) {
       const j = (i + 1) % outline.length;
-      const shade = 0.78 + roll() * 0.28;
-      const fissure = (i === 0 || i === 4) ? rockCleavage : rockFace;
+      const shade = .88 + roll() * .18;
+      const fissure = i === 0 || i === 5 ? rockCleavage : rockFace;
       const [a, k, p] = rings.map(ring => ring[i]);
       const [b, l, q] = rings.map(ring => ring[j]);
-      triangle(positions, colors, a, k, b, fissure, shade * 0.82);
-      triangle(positions, colors, b, k, l, fissure, shade * 0.88);
-      triangle(positions, colors, k, p, l, fissure, shade);
-      triangle(positions, colors, l, p, q, rockFace, shade * 0.98);
+      stone(a, k, b, fissure, shade * .94);
+      stone(b, k, l, fissure, shade * .94);
+      stone(k, p, l, fissure, shade);
+      stone(l, p, q, fissure, shade);
     }
 
     const peakAlong = along + tilt * w;
-    const peakDepth = outward + d * 0.21;
-    const y = base + h * 1.01;
+    const peakDepth = outward + d * .19;
+    const y = base + h * .99;
     const cap = rimPoint(side, peakAlong, peakDepth, y);
     const crown = rings[2];
     for (let i = 0; i < outline.length; i++) {
-      const paint = moss && i < 4 ? shrubTip : rockCrown;
-      triangle(positions, colors, cap, crown[(i + 1) % outline.length], crown[i], paint, 0.78 + roll() * 0.26);
+      const growth = moss && i !== 5;
+      stone(cap, crown[(i + 1) % outline.length], crown[i], rockCrown, .82 + roll() * .18,
+        growth ? SurfacePaint.MossySlate : SurfacePaint.Slate);
     }
     if (moss) {
-      shrub(side, peakAlong, peakDepth, y, Math.min(w, 1.28) * (0.52 + roll() * 0.51));
-      for (let i = 1; i <= 4; i++) {
+      shrub(side, peakAlong, peakDepth, y, Math.min(w, 1.28) * (.49 + roll() * .46));
+      for (let i = 1; i <= 3; i++) {
         const edge = crown[i];
-        const root = cap.map((v, axis) => v * 0.43 + edge[axis] * 0.57) as Point;
-        tuft(root, 0.25 + roll() * 0.41);
+        const root = cap.map((v, axis) => v * .43 + edge[axis] * .57) as Point;
+        tuft(root, .27 + roll() * .36);
       }
     }
   }
 
   for (const { side, along, width, height, drift } of outcrops) {
     const end = Math.sign(drift);
-    const columns = 3 + Math.floor(roll() * 4);
-    const spacing = width * 1.4 / columns;
-    for (let i = 0; i < columns; i++) {
-      const t = (i / (columns - 1)) * 2 - 1;
-      const u = along + t * width * 0.65 + (roll() - 0.5) * spacing * 0.33;
-      const r = 50.35 + (1 + t * end) * 0.86 + roll() * 1.85;
-      const h = (0.61 - Math.abs(t + end * 0.26) * 0.25 + roll() * 0.52) * height + 1.4;
-      buttress(side, u, r, 1.65 + 0.23 * roll(), spacing * (0.62 + 0.29 * roll()),
-        2.2 + 0.95 * roll(), h, (i + side) % 3 !== 1);
+    // One dominant face sits between a low shoulder and a thinner cleft.
+    for (const [offset, stretch, rise] of [[-.54, .33, .65], [-.07, .51, 1.17], [.43, .32, .87]]) {
+      const u = along + offset * width + (roll() - .5) * width * .16;
+      const r = 50.20 + (1 + offset * end) * .81 + roll() * .80 + Math.abs(offset) * 2.60;
+      const h = 1.4 + rise * height * (.83 + roll() * .25);
+      buttress(side, u, r, 1.62 + .24 * roll(), width * stretch,
+        2.4 + .92 * roll(), h, stretch > .34 || roll() > .50);
     }
     if (height >= 5.1) {
       const u = along + drift * 1.08;
@@ -265,7 +272,8 @@ export function buildHighlandRim(): THREE.Group {
       polygonOffsetUnits: -3,
       vertexColors: true,
     }));
-    if (!plants) weatherSurface(mesh.material, true);
+    if (!plants) geometry.setAttribute('surfacePaint', new THREE.Uint8BufferAttribute(surfaces, 1));
+    weatherSurface(mesh.material, plants ? SurfacePaint.Growth : 'mixed');
     mesh.castShadow = !plants;
     mesh.receiveShadow = true;
     group.add(mesh);

@@ -17,14 +17,12 @@ export function buildMeadow(physics: PhysicsWorld, mats: ProceduralMaterialSet):
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), z = p.getZ(i);
     const growth = meadowGrowth(x, z);
-    colors.push(0.64 + 0.28 * growth, 0.83 + 0.12 * growth, 0.99 - 0.25 * growth);
+    colors.push(.86 + .14 * growth, .91 + .09 * growth, .96 - .11 * growth);
     p.setY(i, 0.5 + bank(x, z)); // local to the unchanged box at y = -0.5
   }
   geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   geo.computeVertexNormals();
-  const material = mats.meadowGround;
-  material.vertexColors = true;
-  const meadow = new THREE.Mesh(geo, material);
+  const meadow = new THREE.Mesh(geo, mats.meadowGround);
   meadow.receiveShadow = true;
   const ground = physics.addStaticBox(
     new THREE.Vector3(0, -0.5, 0), new THREE.Vector3(50, 0.5, 50), meadow, '泰拉高原草坡'

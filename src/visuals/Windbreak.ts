@@ -2,31 +2,53 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { reflectInLake } from './LakeReflection';
 
-// A crown is built from overlapping sprays. Paint a continuous core and
-// a broken penumbra of leaves, so the shape holds up at the last mip levels.
+// The red channel holds the ink wash and the green channel marks the dry,
+// lit ridges. Broad strokes retain their shape when the canopy recedes.
 function sprayMap(): THREE.CanvasTexture {
   const sheet = document.createElement('canvas');
   sheet.width = sheet.height = 256;
   const ctx = sheet.getContext('2d')!;
   let seed = 719;
   const rand = () => (seed = seed * 16807 % 2147483647) / 2147483647;
-  const ellipse = (x: number, y: number, w: number, h: number, a: number, light: number) => {
-    ctx.fillStyle = 'rgb(' + Math.round(light * 255) + ',0,0)';
+  function brush(x: number, y: number, width: number, height: number, angle: number,
+    wash: number, catchlight = 0, raggedness = .21) {
+    const cos = Math.cos(angle), sin = Math.sin(angle);
+    ctx.fillStyle = `rgb(${Math.round(wash * 255)},${Math.round(catchlight * 255)},0)`;
     ctx.beginPath();
-    ctx.ellipse(x,y,w,h,a,0,2*Math.PI);
-    ctx.fill();
-  };
-  ellipse(128,132,67,51,0,.44);
-  for (let i = 0; i < 58; i++) {
-    const a = i * 2.4, r = Math.sqrt(rand()) * 93;
-    const x = Math.cos(a) * r + 127, y = Math.sin(a) * r * .87 + 130;
-    const l = .21 + rand() * .52;
-    ellipse(x,y,18,13,a,l);
-    for (let j = 0; j < 45; j++) {
-      const t = rand() * Math.PI * 2, d = 29 * Math.sqrt(rand());
-      ellipse(x+d*Math.cos(t),y+.88*d*Math.sin(t),3+rand()*5,1.8+rand()*2.1,
-        t + .7*rand(),l*.79+rand()*.40);
+    for (let i = 0; i < 28; i++) {
+      const a = i * Math.PI / 14;
+      const r = 1 - rand() * raggedness;
+      const u = width * Math.cos(a) * r;
+      const v = height * Math.sin(a) * r * (.87 + .16 * Math.cos(a + .65));
+      const px = x + u * cos - v * sin, py = y + u * sin + v * cos;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
     }
+    ctx.closePath();
+    ctx.fill();
+  }
+  brush(116, 139, 108, 68, -.18, .14);
+  brush(143, 96, 104, 52, -.22, .37);
+  brush(149, 159, 90, 55, -.26, .22);
+  brush(91, 107, 75, 51, -.1, .28);
+  brush(170, 119, 76, 42, -.29, .33);
+  brush(101, 170, 81, 39, -.08, .11);
+
+  // Break the outline with short transverse marks and carry a few of those
+  // marks into the body. Keep the lowest washes quiet.
+  for (let i = 0; i < 68; i++) {
+    const a = i * 2.4;
+    const r = .72 + .27 * rand();
+    const x = 127 + 94 * Math.cos(a) * r;
+    const y = 126 + 82 * Math.sin(a) * r - .21 * (x - 127);
+    const wash = .16 + .21 * rand() + .22 * Math.max(0, -Math.sin(a));
+    brush(x, y, 8 + 13 * rand(), 2.2 + 7.5 * rand(), -.38 + .42 * rand(), wash, 0, .38);
+  }
+  for (let i = 0; i < 17; i++) {
+    const x = 41 + 172 * rand();
+    const y = 74 + 36 * rand() - .24 * (x - 127);
+    brush(x, y, 6 + 16 * rand(), 1.2 + 3.2 * rand(), -.47 + .47 * rand(),
+      .52 + .19 * rand(), .37 + .49 * rand(), .43);
   }
   return new THREE.CanvasTexture(sheet);
 }
@@ -38,40 +60,52 @@ export function createWindbreak(light: Record<string, THREE.IUniform>): THREE.Gr
   let seed = 317;
   const rand = () => (seed = seed * 16807 % 2147483647) / 2147483647;
   const branches: THREE.BufferGeometry[] = [];
-  const origin = new THREE.Vector3(0,1,0);
   const crowns: number[] = [], sizes: number[] = [];
-  function limb(a: THREE.Vector3, b: THREE.Vector3, r: number, end: number) {
-    const line = b.clone().sub(a);
-    const g = new THREE.CylinderGeometry(end,r,line.length(),6,1,true);
-    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(origin,line.normalize()));
-    branches.push(g.translate((a.x+b.x)*.5,(a.y+b.y)*.5,(a.z+b.z)*.5));
+  function limb(points: THREE.Vector3[], radius: number, tip: number, segments: number) {
+    const curve = new THREE.CatmullRomCurve3(points);
+    const sides = 5;
+    const geometry = new THREE.TubeGeometry(curve, segments, 1, sides, false);
+    const position = geometry.attributes.position;
+    const offset = new THREE.Vector3();
+    for (let i = 0; i <= segments; i++) {
+      const t = i / segments;
+      const center = curve.getPointAt(t);
+      const taper = tip + (radius - tip) * (1 - t) ** 1.34;
+      for (let j = 0; j <= sides; j++) {
+        const index = i * (sides + 1) + j;
+        offset.fromBufferAttribute(position, index).sub(center);
+        const twist = .94 + .12 * Math.cos(4 * Math.PI * j / sides + 4 * t);
+        offset.multiplyScalar(taper * twist).add(center);
+        position.setXYZ(index, offset.x, offset.y, offset.z);
+      }
+    }
+    branches.push(geometry);
   }
-  function cluster(x: number, y: number, z: number, width: number, lift: number) {
-    for (let i = 0; i < 5; i++) {
+  function cluster(x: number, y: number, z: number, width: number, lift: number, sprays = 5) {
+    for (let i = 0; i < sprays; i++) {
       const angle = i * 2.4;
-      const side = i === 0 ? 0 : .34;
+      const side = i === 0 ? 0 : .32;
       crowns.push(x + side * width * Math.cos(angle), y + (i === 0 ? .09 : -.04*rand()) * width,
         z + side * width * Math.sin(angle));
       sizes.push(width*(.71+rand()*.35), angle + rand(), lift*(.82 + rand()*.3), rand());
     }
   }
   function tree(x: number, z: number, h: number, lean: number) {
-    let trunk = new THREE.Vector3(x, 1, z);
-    const at = (t: number) => new THREE.Vector3(x+h*.048*Math.sin(7*t), 2.6+h*t, z+h*lean*(t+.08*Math.sin(9*t)));
-    for (let i = 1; i <= 6; i++) {
+    const at = (t: number) => new THREE.Vector3(x+h*.062*Math.sin(7*t), 2.6+h*t, z+h*lean*(t+.13*Math.sin(7*t)));
+    limb([new THREE.Vector3(x, 1, z), at(.13), at(.39), at(.63), at(.82), at(1.03)], h*.067, h*.003, 12);
+    for (let i = 3; i <= 6; i++) {
       const joint = at(i/6);
-      limb(trunk,joint,h*(.065-.009*i),h*(.056-.009*i));
-      trunk = joint;
-      if (i < 3) continue;
       for (let j = 0; j < 3; j++) {
         const a = i*1.94+j*2.19;
         const spread = (.48 + rand()*.19 - i*.046)*h;
-        const fork = joint.clone().add(new THREE.Vector3(.53*Math.cos(a)*spread,h*(.08+.1*rand()),.61*Math.sin(a)*spread));
-        limb(joint,fork,h*.026,h*.012);
+        const fork = joint.clone().add(new THREE.Vector3(.60*Math.cos(a)*spread,h*(.055+.11*rand()),(.61*Math.sin(a)+.2*lean)*spread));
+        const elbow = joint.clone().lerp(fork, .52).add(new THREE.Vector3(0,-h*.042,h*.038*lean));
+        limb([joint,elbow,fork], h*(.047-.0045*i), h*.012, 3);
         for (const sign of [-1,1]) {
           const tip = fork.clone().add(new THREE.Vector3(.46*Math.cos(a+.54*sign)*spread,
             h*(.015+.12*rand()),.53*Math.sin(a+.54*sign)*spread));
-          limb(fork,tip,h*.013,h*.003);
+          const twigEnd = fork.clone().lerp(tip,.84);
+          limb([fork, fork.clone().lerp(tip,.48).add(new THREE.Vector3(0,-h*.022,0)), twigEnd], h*.013, h*.0025, 2);
           cluster(tip.x,tip.y,tip.z,h*(.21+.13*rand()),.31 + .09*i);
         }
       }
@@ -87,13 +121,14 @@ export function createWindbreak(light: Record<string, THREE.IUniform>): THREE.Gr
   // Narrow groups of lower scrub obscure sections of the concrete parapet.
   for (const [x,z] of [[-48.8,-32],[-48.8,-17],[-48.8,7],[-48.8,34],
     [-39,-48.8],[-14,-48.8],[-2,-48.8],[15,-48.8],[37,-48.8],[48.8,28],[37,48.8]]) {
-    for (let i = 0; i < 13; i++) {
+    for (let i = 0; i < 11; i++) {
       const offset = (rand()-.5)*15, size = 1.35+rand()*4.3;
-      cluster(x+(Math.abs(x)>48 ? 0 : offset),2.61+size*.12,
-        z+(Math.abs(z)>48 ? 0 : offset),size,.31+.29*rand());
+      const height = 2.45 + size * (.10 + .18*rand());
+      cluster(x+(Math.abs(x)>48 ? 0 : offset),height,
+        z+(Math.abs(z)>48 ? 0 : offset),size,.31+.26*rand(),4);
     }
   }
-  const wood = new THREE.Mesh(mergeGeometries(branches)!,new THREE.MeshLambertMaterial({color:0x463c35}));
+  const wood = new THREE.Mesh(mergeGeometries(branches)!,new THREE.MeshLambertMaterial({color:0x343235}));
   for (const b of branches) b.dispose();
   wood.castShadow = wood.receiveShadow = true;
   const geo = new THREE.InstancedBufferGeometry();
@@ -115,11 +150,11 @@ export function createWindbreak(light: Record<string, THREE.IUniform>): THREE.Gr
       void main() {
         float a = spray.y;
         vec3 face = normalize(vec3(cameraPosition.x-root.x,.001,cameraPosition.z-root.z));
-        vec3 right = vec3(face.z,.14*sin(a),-face.x) + face * .44*cos(a);
-        vec3 rise = vec3(0.,.51+.13*spray.w,0.) + face * .18*sin(a);
-        float sway = .018*sin(dot(root.xz,vec2(.48,-.31)) - uTime*1.69) + .007*sin(a+uTime*4.4);
+        vec3 right = vec3(face.z,.10*sin(a)-.03,-face.x) + face * .44*cos(a);
+        vec3 rise = vec3(0.,.43+.16*spray.w,0.) + face * .18*sin(a);
+        float sway = .017*sin(dot(root.xz,vec2(.48,-.31)) - uTime*1.69) + .005*sin(a+uTime*4.4);
         vec3 p = root + .60*spray.x*(position.x*right+position.y*rise + sway*(1.+position.y)*vec3(.77,.1,-.65));
-        vUv = position.xy*.5+.5;
+        vUv = vec2(position.x * mix(-1.,1.,step(.38,spray.w)), position.y) * .5+.5;
         vSeed = vec3(spray.zw, distance(cameraPosition,root));
         vAxis = right;
         gl_Position = projectionMatrix*viewMatrix*vec4(p,1.);
@@ -130,17 +165,20 @@ export function createWindbreak(light: Record<string, THREE.IUniform>): THREE.Gr
       varying vec3 vAxis;
       uniform sampler2D uBrush;
       uniform vec3 uHorizon,uSunDir,uSunColor;
-      uniform float uNight,uDusk;
+      uniform float uNight;
       void main() {
         vec4 stamp = texture2D(uBrush,vUv);
-        if(stamp.a<.38) discard;
-        float sun = vUv.y + dot(vAxis,uSunDir)*(vUv.x-.5)*.81;
-        float band = smoothstep(1.02,1.27,sun*.65+stamp.r*.52+vSeed.x*.57+.24*vSeed.y);
-        vec3 leaf = mix(vec3(.009,.044,.036),vec3(.31,.49,.058)*uSunColor,band);
-        leaf *= (.32+.7*vSeed.x)*(.68+.58*stamp.r);
-        leaf = mix(leaf,vec3(.008,.025,.052)+band*vec3(.008,.03,.038),uNight);
-        vec3 air = uHorizon*vec3(.51,.68,.76);
-        gl_FragColor = vec4(mix(leaf, air, smoothstep(27.,125.,vSeed.z)*.55),1.);
+        if(stamp.a<.42) discard;
+        float sun = vUv.y + dot(vAxis,uSunDir)*(vUv.x-.5)*.43;
+        float wash = smoothstep(.12,.62,stamp.r*.78 + sun*.15 + vSeed.x*.15 + vSeed.y*.14);
+        vec3 slate = vec3(.015,.033,.035);
+        vec3 olive = vec3(.079,.112,.069)*mix(vec3(1.),uSunColor,.21);
+        vec3 leaf = mix(slate,olive,wash);
+        float catchlight = smoothstep(.09,.70,stamp.g) * smoothstep(.54,1.08,sun*.51 + vSeed.x*.46 + vSeed.y*.44);
+        leaf = mix(leaf,vec3(.41,.43,.23)*mix(vec3(1.),uSunColor,.42),catchlight*.81);
+        leaf = mix(leaf,vec3(.009,.018,.029)+wash*vec3(.008,.013,.014)+catchlight*.025,uNight);
+        vec3 air = uHorizon*vec3(.42,.52,.59);
+        gl_FragColor = vec4(mix(leaf, air, smoothstep(28.,125.,vSeed.z)*.33),1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
@@ -187,7 +225,7 @@ function windblownLeaves(light: Record<string, THREE.IUniform>): THREE.Mesh {
       uniform vec3 uSunColor;
       uniform float uNight;
       void main(){
-        vec3 leaf = mix(vec3(.033,.091,.012),vec3(.95,.91,.135),lightness);
+        vec3 leaf = mix(vec3(.028,.051,.035),vec3(.49,.50,.24),lightness);
         gl_FragColor = vec4(leaf*uSunColor*(1.-.9*uNight),1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

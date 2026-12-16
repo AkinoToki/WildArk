@@ -6,7 +6,7 @@ import valleyAir from './ValleyAir.glsl?raw';
 // Bearing from north, distance, height, atlas tile, depth layer.
 // The first two buildings flank the lake and are reflected in its surface.
 const districts = [
-  [-31.5, 101, 66, 0, 0], [-48, 135, 57, 1, 1], [-6, 142, 48, 1, 1],
+  [-29, 101, 79, 0, 0], [-52, 135, 74, 1, 1], [-6, 142, 48, 1, 1],
   [37, 136, 80, 2, .85], [62, 104, 39, 1, .15],
   [107, 110, 62, 0, .15], [135, 143, 64, 1, 1],
   [190, 119, 68, 2, .45], [217, 137, 52, 1, .9], [271, 126, 60, 2, .6],
@@ -87,7 +87,7 @@ export function addRuinedSkyline(scene: THREE.Scene, lighting: Record<string, TH
         gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.);
       }`,
     fragmentShader: `
-      uniform sampler2D uAtlas, uNoise;
+      uniform sampler2D uAtlas, uNoise, uPigment;
       uniform vec3 uZenith, uHorizon, uSunColor, uSunDir;
       uniform float uTime, uDusk, uNight;
       varying float vLayer;
@@ -101,9 +101,25 @@ export function addRuinedSkyline(scene: THREE.Scene, lighting: Record<string, TH
       void main() {
         vec4 paint = texture2D(uAtlas, vUv);
         if (paint.a < .48) discard;
-        float sun = smoothstep(.06,.66,dot(paint.rgb,vec3(.26,.64,.10)));
+        float luma = dot(paint.rgb,vec3(.26,.64,.10));
+        float sun = smoothstep(.06,.66,luma);
         vec3 shade = mix(vec3(.70,.86,1.04), vec3(.69,.38,.52), uDusk);
         vec3 facade = paint.rgb * mix(shade, 1.35*uSunColor, sun);
+        // Keep entire wall planes in blue shadow. Expose the paper colour
+        // only in broken patches along the slanted concrete and window bands.
+        vec2 local = vec2(fract(vUv.x * 3.),vUv.y);
+        vec2 sheet = vec2(local.x - (vUv.x < 1./3. ? .34 : .06)*local.y, local.y);
+        vec4 knife = texture2D(uPigment, sheet*vec2(3.8,2.1));
+        vec3 wash = texture2D(uPigment, sheet*vec2(1.6,1.1)+.42).rgb;
+        float edge = .48*wash.r + .34*knife.r + .18*knife.g;
+        float exposure = smoothstep(.40,.55,luma + .55*(edge-.5) + .19*(knife.b-.5));
+        vec3 ink = vec3(.66,.76,1.) * (.018 + .25*luma + .046*(knife.g-.5));
+        vec3 chalk = mix(vec3(.24,.28,.30),vec3(.83,.85,.73), smoothstep(.39,.80,edge));
+        vec3 panel = mix(ink, chalk, exposure);
+        float growth = smoothstep(.023,.083,paint.g - paint.b) * (1.-smoothstep(.18,.36,luma));
+        panel = mix(panel, vec3(.54,.62,.19)*(.18+1.1*edge), growth);
+        panel += vec3(.63,.66,.56) * knife.a * smoothstep(.35,.56,edge) * (.14+sun);
+        facade = mix(facade, panel, .93 * (1.-uDusk-uNight));
         facade = mix(facade, paint.rgb*vec3(.052,.107,.215), uNight);
         // Three warm slits tucked under the exposed slabs of the first tower.
         if (vUv.x < 1./3.) {

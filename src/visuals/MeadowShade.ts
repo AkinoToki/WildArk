@@ -1,20 +1,37 @@
 import type { DataTexture, Material, IUniform } from 'three';
+import { getBrushField } from './BrushField';
 
-// The same broad windswept seams run through the turf and its grass canopy.
+// Broad variation in the height of the canopy and the turf beneath it.
 export function meadowGrowth(x: number, z: number): number {
-  const fold = Math.sin(x * 0.13 - z * 0.16 + 0.8 * Math.sin(x * 0.12 + z * 0.08));
-  const bend = Math.sin(z * 0.24 + x * 0.19);
-  return 0.5 + 0.34 * fold + 0.16 * bend;
+  const u = x * .071 + z * .048, v = z * .096 - x * .023;
+  const ix = Math.floor(u), iz = Math.floor(v);
+  const a = u - ix, b = v - iz;
+  const s = a * a * (3 - 2 * a), t = b * b * (3 - 2 * b);
+  const value = (i: number, j: number) => {
+    const n = Math.sin(i * 127.1 + j * 311.7) * 43758.5453;
+    return n - Math.floor(n);
+  };
+  const near = value(ix, iz) * (1 - s) + value(ix + 1, iz) * s;
+  const far = value(ix, iz + 1) * (1 - s) + value(ix + 1, iz + 1) * s;
+  return near * (1 - t) + far * t;
 }
 
-// A common high-altitude cloud field across otherwise separate blade and ground draws.
 export const meadowShade = `
-  vec3 meadowLight(vec3 lit, vec2 p, float time) {
-    p += vec2(-.54,.32) * time;
-    float n = sin(dot(p, vec2(.15,.24)) + .96 * sin(p.x * .18 - p.y * .07));
-    n += .45 * sin(dot(p, vec2(-.12,.16))) + .16 * sin(p.y * .52 + p.x * .43);
-    vec3 shade = lit * vec3(.14,.36,.74) + vec3(0.,0.,.07) * lit.g;
-    return mix(lit, shade, smoothstep(.13,.55,n));
+  uniform sampler2D uPigment;
+  vec4 meadowPigment(vec2 p, float time) {
+    vec2 uv = p / 32.;
+    vec2 diagonal = mat2(.83, -.55, .55, .83) * uv;
+    vec4 strokes = texture2D(uPigment, diagonal);
+    vec2 drift = vec2(-.0013, .0008) * time;
+    float lobe = texture2D(uPigment, uv * .60 + drift + vec2(.29, .64)).r;
+    float offset = texture2D(uPigment, diagonal * .37 + drift * .4 + vec2(.57, .17)).r;
+    float sun = .70 * lobe + .30 * offset + .16 * (strokes.g - .5);
+    return vec4(smoothstep(.41, .55, sun), strokes.gba);
+  }
+  vec3 meadowTurf(vec4 pigment) {
+    vec3 shade = mix(vec3(.023, .052, .051), vec3(.046, .084, .062), pigment.y);
+    vec3 light = mix(vec3(.325, .45, .081), vec3(.55, .70, .18), pigment.y);
+    return mix(shade, light, pigment.x);
   }
 `;
 
@@ -56,16 +73,24 @@ export function shadeGround(mat: Material, time: IUniform<number>, reactions?: D
   mat.onBeforeCompile = shader => {
     shader.uniforms.uWindTime = time;
     if (reactions) shader.uniforms.uMeadow = { value: reactions };
+    shader.uniforms.uPigment = { value: getBrushField() };
     shader.vertexShader = 'varying vec2 meadowXZ;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
       #include <begin_vertex>
       meadowXZ = (modelMatrix * vec4(position, 1.)).xz;
     `);
     shader.fragmentShader = meadowShade + (reactions ? meadowReactions : '') +
       'varying vec2 meadowXZ; uniform float uWindTime;\n' +
-      shader.fragmentShader.replace('#include <opaque_fragment>', `
-        outgoingLight = meadowLight(outgoingLight, meadowXZ, uWindTime);
-        ${reactions ? soilReactions : ''}
-        #include <opaque_fragment>
-      `);
+      (reactions ? shader.fragmentShader.replace('#include <color_fragment>', `
+        #include <color_fragment>
+        vec4 pigment = meadowPigment(meadowXZ, uWindTime);
+        diffuseColor.rgb *= meadowTurf(pigment) * (.86 + .31 * pigment.z);
+        diffuseColor.rgb += vec3(.048, .041, .009) * pigment.x * pigment.w;
+      `).replace('#include <opaque_fragment>', soilReactions + '\n#include <opaque_fragment>') :
+        shader.fragmentShader.replace('#include <opaque_fragment>', `
+          vec4 pigment = meadowPigment(meadowXZ, uWindTime);
+          outgoingLight *= mix(vec3(.27,.32,.45), vec3(.96,.94,.83), pigment.x);
+          outgoingLight *= .87 + .25*pigment.g + .18*pigment.a;
+          #include <opaque_fragment>
+        `));
   };
 }

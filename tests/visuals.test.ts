@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { PhysicsWorld } from '../src/physics/PhysicsWorld';
+import { getBrushField } from '../src/visuals/BrushField';
+import { buildEscarpments } from '../src/visuals/Escarpments';
 import { buildMeadow, meadowHeight } from '../src/visuals/HighlandTerrain';
 import { InteractiveWater } from '../src/visuals/InteractiveWater';
 import type { ProceduralMaterialSet } from '../src/visuals/ProceduralMaterials';
@@ -16,6 +18,42 @@ async function field() {
 }
 
 describe('rendering / collision boundary', () => {
+  it('keeps the distant escarpments outside the entire playable square', () => {
+    const geo = buildEscarpments();
+    const points = geo.getAttribute('position');
+    const indices = geo.getIndex()!;
+    expect(geo.getAttribute('turf').count).toBe(points.count);
+    expect(indices.count).toBeGreaterThan(0);
+    expect(indices.count / 3).toBeLessThan(6500);
+    const corner = 50 * Math.SQRT2;
+    // A separating plane for all three vertices excludes the triangle too.
+    let clearance = Infinity;
+    for (let i = 0; i < indices.count; i += 3) {
+      const a = indices.getX(i);
+      const axis = new THREE.Vector2(points.getX(a), points.getZ(a)).normalize();
+      for (let k = 0; k < 3; k++) {
+        const j = indices.getX(i + k);
+        clearance = Math.min(clearance, points.getX(j) * axis.x + points.getZ(j) * axis.y - corner);
+      }
+    }
+    expect(clearance).toBeGreaterThan(0);
+    geo.dispose();
+  });
+
+  it('shares a mipmapped pigment tile and keeps bright dry-brush marks sparse', () => {
+    const map = getBrushField();
+    expect(getBrushField()).toBe(map);
+    expect([map.wrapS, map.wrapT]).toEqual([THREE.RepeatWrapping, THREE.RepeatWrapping]);
+    expect(map.generateMipmaps).toBe(true);
+    const { data, width, height } = map.image;
+    if (!(data instanceof Uint8Array)) throw new Error('Expected packed RGBA8 pigment');
+    expect(data.length).toBe(width * height * 4);
+    let scuffs = 0;
+    for (let i = 3; i < data.length; i += 4) if (data[i] > 0) scuffs++;
+    expect(scuffs).toBeGreaterThan(0);
+    expect(scuffs / (width * height)).toBeLessThan(.10);
+  });
+
   it('preserves the level lab floors and samples the same triangles as Rapier on both halves of a cell', async () => {
     const physics = await field();
     try {

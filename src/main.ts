@@ -217,9 +217,9 @@ async function bootstrap(): Promise<void> {
       // Skim the eastern bank. Parallax separates the pier from the skyline.
       titleTime += Math.min(elapsed, .1);
       const arc = Math.sin(titleTime * .073);
-      camera.position.set(-6.82 + .32 * arc, 1.68 + .13 * Math.sin(titleTime * .12), 6.15 - arc * .57);
-      camera.lookAt(-22.1 + .35 * arc, 6.32, -12);
-      camera.fov = camera.aspect < 1.2 ? 58 : window.innerHeight < 670 ? 50 : 48;
+      camera.position.set(-6.64 + .24 * arc, 1.25 + .09 * Math.sin(titleTime * .12), 5.65 - arc * .47);
+      camera.lookAt(-22.2 + .28 * arc, 8.02, -12);
+      camera.fov = camera.aspect < 1.2 ? 60 : window.innerHeight < 670 ? 53 : 51;
       camera.updateProjectionMatrix();
       draw(elapsed);
       requestAnimationFrame(frame);

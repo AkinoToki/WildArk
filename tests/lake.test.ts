@@ -9,9 +9,9 @@ import type { ProceduralMaterialSet } from '../src/visuals/ProceduralMaterials';
 const lake = { minX: -40, maxX: -12, minZ: -18, maxZ: 14, surfaceY: .15 };
 
 function openingView() {
-  const view = new THREE.PerspectiveCamera(48,16/9,.1,320);
-  view.position.set(-6.82,1.68,6.15);
-  view.lookAt(-22.1,6.32,-12);
+  const view = new THREE.PerspectiveCamera(51,16/9,.1,320);
+  view.position.set(-6.64,1.25,5.65);
+  view.lookAt(-22.2,8.02,-12);
   return view;
 }
 

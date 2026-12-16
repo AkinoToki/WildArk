@@ -1,16 +1,16 @@
-import { weatherSurface } from './Weathering';
+import { SurfacePaint, weatherSurface } from './Weathering';
 import * as THREE from 'three';
 
 type Point = [number, number, number];
-type BeltGeometry = { positions: number[]; colors: number[] };
+type BeltGeometry = { positions: number[]; colors: number[]; paint: number[] };
 
-const rock = [0x456263, 0x547573, 0x65817b, 0x758979, 0x526866];
-const turf = [0x7f9b49, 0x709047, 0x96a953, 0x658742];
-const canopy = [0x537840, 0x628a43, 0x75934c, 0x3e6f50, 0x77994b];
-const concrete = 0xbac1ad;
-const shell = [0xb5bfb3, 0xa9b8af, 0xc3c7b3, 0xa0aea5];
-const iron = 0x324c4b;
-const rust = 0x8c6945;
+const rock = [0x293846, 0x374957, 0x455663, 0x435159, 0x344452];
+const turf = [0x748b4a, 0x627d44, 0xa7b368, 0x638353];
+const canopy = [0x4b6540, 0x5b773f, 0x718748, 0x3e6250, 0x889653];
+const concrete = 0xb6b7a8;
+const shell = [0xa6aaa2, 0xb4b3a4, 0xb9bbad, 0xaaa99c];
+const iron = 0x33444d;
+const rust = 0x796554;
 const amber = 0xc3aa53;
 const bark = 0x574f37;
 
@@ -31,22 +31,23 @@ export function createRuinBelt(lamps: THREE.MeshStandardMaterial): THREE.Group {
   const ruins = new THREE.Group();
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   mat.shadowSide = THREE.BackSide;
-  weatherSurface(mat);
+  weatherSurface(mat, 'mixed');
   let seed = 7201;
   const roll = () => (seed = seed * 16807 % 2147483647) / 2147483647;
-  const batch: BeltGeometry = { positions: [], colors: [] };
+  const batch: BeltGeometry = { positions: [], colors: [], paint: [] };
   const color = new THREE.Color();
   const lampPositions: Point[] = [];
 
-  function tri(a: Point, b: Point, c: Point, hex: number, shade = 1): void {
+  function tri(a: Point, b: Point, c: Point, hex: number, shade = 1, paint = SurfacePaint.Concrete): void {
     batch.positions.push(...a, ...b, ...c);
     color.setHex(hex).multiplyScalar(shade);
     for (let i = 0; i < 3; i++) batch.colors.push(color.r, color.g, color.b);
+    batch.paint.push(paint, paint, paint);
   }
 
-  function quad(a: Point, b: Point, c: Point, d: Point, hex: number, shade = 1): void {
-    tri(a, b, c, hex, shade);
-    tri(a, c, d, hex, shade);
+  function quad(a: Point, b: Point, c: Point, d: Point, hex: number, shade = 1, paint = SurfacePaint.Concrete): void {
+    tri(a, b, c, hex, shade, paint);
+    tri(a, c, d, hex, shade, paint);
   }
 
   /** Extrude an X/Y silhouette. Each outline is counterclockwise on its near side. */
@@ -111,9 +112,9 @@ export function createRuinBelt(lamps: THREE.MeshStandardMaterial): THREE.Group {
     const foot: Point = [x - lean * 0.27, y - r * 0.29, z + r * 0.09];
     for (let i = 0; i < count; i++) {
       const j = (i + 1) % count;
-      quad(rim[i], shoulder[i], shoulder[j], rim[j], hex, 0.67 + roll() * 0.25);
-      tri(shoulder[i], peak, shoulder[j], hex, 0.91 + roll() * 0.22);
-      tri(rim[j], foot, rim[i], hex, 0.57);
+      quad(rim[i], shoulder[i], shoulder[j], rim[j], hex, 0.77 + roll() * 0.13, SurfacePaint.Growth);
+      tri(shoulder[i], peak, shoulder[j], hex, 0.94 + roll() * 0.10, SurfacePaint.Growth);
+      tri(rim[j], foot, rim[i], hex, 0.60, SurfacePaint.Growth);
     }
   }
 
@@ -148,8 +149,8 @@ export function createRuinBelt(lamps: THREE.MeshStandardMaterial): THREE.Group {
     const ridge = offset(middle, 0, 0, r * 0.22);
     const a = offset(middle, -dy * r * 0.26, dx * r * 0.26, r * 0.08);
     const b = offset(middle, dy * r * 0.26, -dx * r * 0.26, 0);
-    quad(stem, a, tip, ridge, hex, 1.04);
-    quad(stem, ridge, tip, b, hex, 0.72);
+    quad(stem, a, tip, ridge, hex, 1.00, SurfacePaint.Growth);
+    quad(stem, ridge, tip, b, hex, 0.76, SurfacePaint.Growth);
   }
 
   // The vines follow a ledge and then peel away in curved, tapered strands.
@@ -169,7 +170,7 @@ export function createRuinBelt(lamps: THREE.MeshStandardMaterial): THREE.Group {
         const size = Math.min(width * 0.28, 0.74) * (1.28 - t) * (0.65 + roll() * 0.47);
         const stemWidth = 0.021 * (1.34 - t);
         quad(offset(last, -stemWidth, 0, 0), offset(p, -stemWidth, 0, 0),
-          offset(p, stemWidth, 0, 0), offset(last, stemWidth, 0, 0), canopy[3]);
+          offset(p, stemWidth, 0, 0), offset(last, stemWidth, 0, 0), canopy[3], 1, SurfacePaint.Growth);
         leaf(p, j % 2 ? -1 : 1, -0.48 - 0.37 * roll(), size, j % 3 ? hex : turf[2]);
         if (j < count * 0.55) leaf(p, j % 2 ? 0.72 : -0.72, -0.63, size * 0.85, canopy[1]);
         last = p;
@@ -177,55 +178,53 @@ export function createRuinBelt(lamps: THREE.MeshStandardMaterial): THREE.Group {
     }
   }
 
-  // Sloped strata with a shared geological dip. The shelf widths vary down the cliff.
+  // Tabular slabs overlap into one wall. Long, uninterrupted faces give the
+  // diagonal bedding room to read between the occasional exposed shelves.
   function crag(x: number, z: number, foot: number, top: number, r: number, stone: number, green = true): void {
-    const lean = (roll() * 0.47 - 0.55) * r;
-    const phase = roll() * 0.9;
+    const lean = -(0.28 + roll() * 0.35) * r;
+    const phase = (roll() - 0.5) * 0.46;
     const moss = turf[Math.floor(roll() * turf.length)];
-    const h = top - foot;
+    const height = top - foot;
+    const outline = [[-.84, -.42], [.18, -.67], [.9, -.41], [1.06, .15], [.72, .57], [-.58, .64], [-.94, .34]];
     const profile = r < 2.7
-      ? [[0, 1.21], [0.48, 1.05], [0.82, 0.87], [1, 0.62]]
-      : [[0, 1.21], [0.35, 1.05], [0.44, 1.10], [0.67, 0.88], [0.73, 0.93], [0.92, 0.72], [1, 0.58]];
-    const count = r < 2.7 ? 7 : 9;
-    const rings: Point[][] = profile.map(() => []);
-    for (let i = 0; i < count; i++) {
-      const a = phase + i * Math.PI * 2 / count;
-      const d = r * (0.75 + roll() * 0.41);
-      const dx = d * Math.cos(a), dz = d * Math.sin(a) * 0.72;
-      const dip = 0.18 * dx + 0.12 * dz;
-      const seam = (roll() - 0.5) * Math.min(1.4, h * 0.14);
-      for (let j = 0; j < profile.length; j++) {
-        const [t, inset] = profile[j];
-        const rim = inset + (roll() - 0.5) * 0.095;
-        rings[j].push([x + dx * rim + lean * t, foot + h * t + dip + seam * (0.68 + t), z + dz * rim - 0.16 * r * t]);
-      }
-    }
-    const crest: Point = [x + lean + r * 0.10, top + r * 0.10, z - 0.22 * r];
-    for (let i = 0; i < count; i++) {
-      const j = (i + 1) % count;
-      const light = 0.76 + 0.39 * roll();
+      ? [[0, 1.13], [.77, .94], [1, .64]]
+      : [[0, 1.12], [.36, 1.01], [.43, 1.02], [.91, .82], [1, .74]];
+    const rim = outline.map(([u, v]) => [
+      (u * Math.cos(phase) - v * Math.sin(phase)) * r * (0.94 + roll() * 0.13),
+      (u * Math.sin(phase) + v * Math.cos(phase)) * r * (0.90 + roll() * 0.21),
+    ]);
+    const rings: Point[][] = profile.map(([t, scale]) => rim.map(([dx, dz]) => [
+      x + dx * scale + lean * t,
+      foot + height * t - 0.28 * dx + 0.09 * dz,
+      z + dz * scale - 0.13 * r * t,
+    ]));
+
+    for (let i = 0; i < outline.length; i++) {
+      const j = (i + 1) % outline.length;
+      const light = 0.86 + 0.16 * roll();
       for (let row = 1; row < rings.length; row++) {
         const [a, b, c, d] = [rings[row - 1][i], rings[row][i], rings[row][j], rings[row - 1][j]];
-        const shelf = profile.length > 4 && (row === 2 || row === 4);
-        const hex = green && row === rings.length - 1 && i % 3 !== 1 ? moss : stone;
-        const shade = light * (shelf ? 0.73 : 0.89 + 0.20 * roll());
-        tri(a, b, c, hex, shade);
-        tri(a, c, d, hex, shade * (0.87 + 0.17 * roll()));
+        const lap = profile.length > 3 && row === 2;
+        const ledge = green && r > 2.5 && (i === 4 || i === 5) && row === rings.length - 1;
+        quad(a, b, c, d, stone, light * (lap ? 0.75 : 1),
+          ledge ? SurfacePaint.MossySlate : SurfacePaint.Slate);
       }
-      const rim = rings[rings.length - 1];
-      tri(rim[i], crest, rim[j], green ? moss : stone, 0.82 + 0.22 * roll());
+      const rockRim = rings[rings.length - 1];
+      const crest: Point = [x + lean, top - r * 0.055, z - 0.14 * r];
+      tri(rockRim[i], crest, rockRim[j], stone, light,
+        green ? SurfacePaint.MossySlate : SurfacePaint.Slate);
     }
     if (green && r > 2.2) {
-      const p = offset(crest, 0.14 * r, -0.12 * r, 0.23 * r);
-      crown(...p, r * 0.36, canopy[1]);
-      crown(...offset(p, -0.24 * r, -0.10 * r, 0.12 * r), r * 0.26, moss);
+      const p: Point = [x + lean + .20 * r, top - .10 * r, z + .12 * r];
+      crown(...p, r * 0.38, canopy[1]);
+      crown(...offset(p, -0.31 * r, -0.03 * r, 0.12 * r), r * 0.24, moss);
     }
   }
 
   function ridge(x: number, span: number, height: number): void {
     // Shared larger masses keep the ledges rooted. Smaller pieces taper into scree.
-    for (const [u, z, h, r] of [[0, -61.5, 0.98, 6.1], [-0.37, -61.8, 0.78, 5.5], [0.36, -60.7, 0.62, 5.4],
-      [-0.70, -58.7, 0.47, 4.5], [0.66, -58.9, 0.48, 4.9], [-0.20, -55.8, 0.65, 4.8],
+    for (const [u, z, h, r] of [[0, -61.5, 0.98, 7.1], [-0.38, -61.2, 0.81, 6.5], [0.29, -60.5, 0.64, 6.4],
+      [-0.70, -58.7, 0.47, 4.5], [0.66, -58.9, 0.48, 4.9], [-0.16, -55.8, 0.65, 5.3],
       [0.21, -55.2, 0.39, 4.2], [0.51, -53.6, 0.23, 3.1], [-0.52, -54.2, 0.27, 3.5]]) {
       crag(x + span * u, z, 0.45, 2 + height * h, r, rock[Math.floor(roll() * rock.length)]);
     }
@@ -241,41 +240,24 @@ export function createRuinBelt(lamps: THREE.MeshStandardMaterial): THREE.Group {
 
   function viaduct(): void {
     const p = (u: number, v: number, w = 0): Point => [-41 + u, 19.7 + v + 0.015 * u, -56.6 + w];
-    const steel = 0x456261;
-    const wallJoint = 0x647e76;
+    const steel = 0x45535b;
+    const wallJoint = 0x63747a;
 
-    // Both double piers flare into crossheads, with recessed faces and exposed bearing seats.
+    // Cast concrete crossheads rise from weathered, subtly battered columns.
     function pier(u: number, cap: number, footing: number): void {
       for (const w of [-2.02, 2.51]) {
-        for (let i = 0; i < 4; i++) {
-          const bottom = THREE.MathUtils.lerp(footing, cap - 2.61, i / 4);
-          const top = THREE.MathUtils.lerp(footing, cap - 2.61, (i + 1) / 4);
-          const lean = (i - 3) * 0.14;
-          section([p(u - 1.10 + lean, bottom, w), p(u + 1.25 + lean, bottom, w),
-            p(u + 1.05 + lean, top - 0.044, w), p(u - 1.04 + lean, top - 0.044, w)],
-          1.48, shell[i % shell.length], wallJoint);
-          if (w > 0) {
-            quad(p(u - 0.59 + lean, bottom + 0.20, w + 0.014), p(u + 0.53 + lean, bottom + 0.20, w + 0.014),
-              p(u + 0.46 + lean, top - 0.29, w + 0.014), p(u - 0.54 + lean, top - 0.29, w + 0.014), 0x6b8680);
-            beam(p(u - 0.67 + lean, bottom + 0.13, w + 0.08), p(u - 0.67 + lean, top - 0.09, w + 0.08),
-              0.13, 0.12, 0xa4b6a7);
-            beam(p(u + 0.62 + lean, bottom + 0.13, w + 0.08), p(u + 0.62 + lean, top - 0.09, w + 0.08),
-              0.12, 0.12, 0x93a9a0);
-            for (const a of [-0.48, 0.42]) {
-              beam(p(u + a + lean, top - 0.47, w + 0.065), p(u + a + lean, top - 0.33, w + 0.065), 0.14, 0.08, iron);
-            }
-          }
-        }
-        section([p(u - 1.16, cap - 2.64, w), p(u + 1.15, cap - 2.64, w), p(u + 2.72, cap - 0.59, w),
-          p(u + 2.81, cap, w), p(u - 2.85, cap, w), p(u - 2.83, cap - 0.58, w)], 1.65, concrete, wallJoint);
-        beam(p(u - 2.82, cap - 0.57, w + 0.07), p(u + 2.77, cap - 0.57, w + 0.07), 0.17, 0.18, iron);
+        const base = footing - 0.04;
+        const rise = cap - 2.61;
+        section([p(u - 1.55, base, w), p(u + 1.12, base, w), p(u + 1.06, rise - 0.28, w),
+          p(u + 0.95, rise + 0.03, w), p(u - 0.97, rise + 0.03, w), p(u - 1.09, rise - 0.21, w)],
+        1.48, shell[w > 0 ? 1 : 0], wallJoint);
+        section([p(u - 1.16, cap - 2.64, w), p(u + 1.15, cap - 2.64, w), p(u + 2.64, cap - 0.68, w),
+          p(u + 2.81, cap - 0.18, w), p(u + 2.54, cap, w), p(u - 2.85, cap, w), p(u - 2.78, cap - 0.59, w)],
+        1.65, concrete, wallJoint);
         beam(p(u - 1.53, cap + 0.11, w - 0.69), p(u + 1.52, cap + 0.11, w - 0.69), 0.27, 1.56, iron);
       }
-      beam(p(u, cap - 0.55, 2.1), p(u, cap - 0.55, -3.58), 0.85, 1.40, 0x9bad9f);
-      beam(p(u, footing + 1.25, 3.06), p(u, footing + 1.25, -3.71), 1.24, 3.4, 0x788f84);
-      // Oxide and water run-off under the front bearing.
-      quad(p(u - 0.48, cap - 0.80, 2.525), p(u + 0.16, cap - 0.80, 2.525),
-        p(u + 0.10, cap - 2.31, 2.525), p(u - 0.22, cap - 2.49, 2.525), 0x798e76);
+      beam(p(u, cap - 0.55, 2.1), p(u, cap - 0.55, -3.58), 0.85, 1.40, 0x8e9991);
+      beam(p(u, footing + 1.25, 3.06), p(u, footing + 1.25, -3.71), 1.24, 3.4, 0x67777a);
     }
 
     pier(-12.95, -2.51, -17.4);
@@ -296,18 +278,14 @@ export function createRuinBelt(lamps: THREE.MeshStandardMaterial): THREE.Group {
     // Slab joints register across the paired I-girders. The deck tears ahead of the steel.
     const joints = [-22.8, -17.9, -13.4, -8.0, -3.6, 1.2, 5.85];
     for (let i = 1; i < joints.length; i++) {
-      const start = joints[i - 1] + 0.036, end = joints[i] - 0.036;
-      section([p(start, -0.66, 3.05), p(end - 0.25, -0.66, 3.05), p(end, -0.44, 3.05),
-        p(end, 0.20, 3.05), p(start, 0.20, 3.05)], 5.87, shell[i % shell.length], 0x788b81);
-      beam(p(start + 0.06, 0.095, 3.105), p(end - 0.03, 0.095, 3.105), 0.18, 0.17, shell[(i + 2) % shell.length]);
-      quad(p(start + 0.25, -0.20, 3.055), p(end - 0.33, -0.20, 3.055),
-        p(end - 0.64, -0.47, 3.055), p(start + 0.14, -0.47, 3.055), 0x869c90);
-      const stain = THREE.MathUtils.lerp(start, end, 0.25 + 0.5 * roll());
-      tri(p(stain - 0.44, -0.08, 3.063), p(stain + 0.12, -0.08, 3.063), p(stain - 0.18, -0.62, 3.063), 0x789183);
+      const start = joints[i - 1] + 0.021, end = joints[i] - 0.021;
+      section([p(start, -1.01, 3.05), p(end - 0.28, -1.01, 3.05), p(end, -0.73, 3.05),
+        p(end, 0.20, 3.05), p(start + 0.16, 0.20, 3.05), p(start, 0.03, 3.05)],
+      5.87, i === 3 ? shell[0] : shell[1], 0x78827e);
     }
-    section([p(5.84, -0.68, 3.05), p(6.49, -0.61, 3.05), p(6.23, -0.31, 3.05), p(7.38, -0.17, 3.05),
+    section([p(5.84, -1.01, 3.05), p(6.49, -0.61, 3.05), p(6.23, -0.31, 3.05), p(7.38, -0.17, 3.05),
       p(7.81, 0.14, 3.05), p(5.84, 0.21, 3.05)], 2.21, 0xa9b6a8, wallJoint);
-    section([p(5.84, -0.65, 0.80), p(7.96, -0.63, 0.80), p(9.06, -0.29, 0.80), p(8.34, 0.19, 0.80),
+    section([p(5.84, -1.01, 0.80), p(7.96, -0.63, 0.80), p(9.06, -0.29, 0.80), p(8.34, 0.19, 0.80),
       p(5.84, 0.20, 0.80)], 3.61, 0xaebbaa, wallJoint);
 
     for (const w of [2.01, -2.11]) {
@@ -347,7 +325,7 @@ export function createRuinBelt(lamps: THREE.MeshStandardMaterial): THREE.Group {
     // The far fragment rotated down around its surviving pier. End shapes and rebar stagger in depth.
     const q = (u: number, v: number, w = 0): Point => p(u, v - 3.60 + (u - 19.2) * 0.42, w);
     for (const [start, end] of [[13.59, 16.59], [16.66, 20.37], [20.43, 23.63]]) {
-      section([q(start, -0.68, 3.02), q(end, -0.68, 3.02), q(end, 0.29, 3.02),
+      section([q(start, -1.00, 3.02), q(end, -1.00, 3.02), q(end, 0.29, 3.02),
         q(start + (start < 14 ? 0.85 : 0), 0.29, 3.02)], 5.65, concrete, wallJoint);
     }
     for (const w of [2.03, -1.96]) {
@@ -394,12 +372,13 @@ export function createRuinBelt(lamps: THREE.MeshStandardMaterial): THREE.Group {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(batch.positions, 3));
     geo.setAttribute('color', new THREE.Float32BufferAttribute(batch.colors, 3));
+    geo.setAttribute('surfacePaint', new THREE.Uint8BufferAttribute(batch.paint, 1));
     geo.computeVertexNormals();
     const mesh = new THREE.Mesh(geo, mat);
     mesh.rotation.y = angle;
     mesh.castShadow = mesh.receiveShadow = true;
     ruins.add(mesh);
-    batch.positions.length = batch.colors.length = 0;
+    batch.positions.length = batch.colors.length = batch.paint.length = 0;
   }
 
   for (let side = 0; side < 4; side++) {
