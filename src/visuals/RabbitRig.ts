@@ -4,6 +4,8 @@ import type { PlayerController } from '../player/PlayerController';
 import { prepareEquipment, makeSail } from './FieldOperator';
 import { RabbitMotion } from './RabbitMotion';
 import { StaffArc } from './StaffArc';
+import { FlightWake } from './FlightWake';
+import { lightOperator } from './OperatorLighting';
 
 const { PI, sin, cos } = Math;
 const { smoothstep, lerp } = THREE.MathUtils;
@@ -45,6 +47,7 @@ export class RabbitRig {
   private readonly pivot = new THREE.Group();
   private readonly motion: RabbitMotion;
   private readonly arc: StaffArc;
+  private readonly wake: FlightWake;
   private readonly skin: THREE.SkinnedMesh;
   private readonly atlas: THREE.MeshBasicMaterial;
   private readonly points;
@@ -60,7 +63,8 @@ export class RabbitRig {
   private playing = false;
   private time = 0;
 
-  constructor(private readonly player: PlayerController, asset: Pick<GLTF,'scene'|'animations'>) {
+  constructor(private readonly player: PlayerController, asset: Pick<GLTF,'scene'|'animations'>,
+    lighting?: { sun: THREE.DirectionalLight; flash: THREE.PointLight }) {
     const {scene, animations} = asset;
     const skin = scene.getObjectByName('WA_Rabbit');
     const clip = THREE.AnimationClip.findByName(animations,'Defeated_WildArk');
@@ -72,6 +76,7 @@ export class RabbitRig {
     this.skin = skin;
     this.atlas = skin.material;
     this.atlas.toneMapped = false;
+    if (lighting) lightOperator(this.atlas, lighting.sun, lighting.flash);
     this.points = supports(skin.geometry);
     skin.castShadow = true;
     // The bind-pose bounding sphere does not include the tucked or airborne poses.
@@ -84,6 +89,7 @@ export class RabbitRig {
     // foot origin and -Z heading, with clearance inside the 2.02 m capsule.
     const cloth = prepareEquipment(player);
     this.arc = new StaffArc(player.group);
+    this.wake = new FlightWake(player.group);
     this.facing.name = 'Rabbit';
     this.facing.scale.setScalar(1.98);
     scene.position.set(0,-.36,-.053);
@@ -101,8 +107,7 @@ export class RabbitRig {
   update(dt: number, sun?: THREE.Color): void {
     const p = this.player, m = this.motion;
     this.time += dt;
-    // Retain the painted KHR_materials_unlit values. Only a restrained colour
-    // wash follows the 4.6 s sky transition and the nearby arts flash.
+    // Base wash underneath the directional light and nearby arts flashes.
     if (sun) this.atlas.color.setRGB(.24+.76*sun.r,.35+.72*sun.g,.4+.87*sun.b);
     const down = p.locomotion === 'defeated';
     if (down && !this.playing) {
@@ -127,16 +132,21 @@ export class RabbitRig {
     if (down || roll > 0 || p.locomotion === 'grounded' || p.locomotion === 'crouching') {
       this.groundSkin(roll > 0);
     }
+    // The hinges bank as one surface. A quick flare near full extension
+    // catches the air, then the tips settle into a slower shared flex.
+    const bank = m.bank*m.glide;
+    const flare = p.locomotion === 'gliding' ? 6.75*m.glide*m.glide*(1-m.glide) : 0;
     for (const wing of this.sails) {
       const s = Math.sign(wing.position.x);
       wing.visible = !down && m.glide > .025;
-      wing.position.set(.15*s,1.03,.29);
-      wing.scale.x = Math.max(.001,m.glide);
-      wing.rotation.z = s*(-.11+.075*sin(3.8*this.time)-.72*(1-m.glide));
+      wing.position.set(.15*s,1.03+.15*s*sin(bank),.29);
+      wing.scale.x = Math.max(.001,m.glide*(1+.085*flare));
+      wing.rotation.z = bank+s*(-.11+.05*sin(3.8*this.time)-.72*(1-m.glide)+.24*flare);
     }
     p.staffGroup.visible = !down && m.curl < .94;
     if (!down) this.equip(dt,turn);
     this.arc.update(m,p.staffGroup,p.castSocket,p.activePhase);
+    this.wake.update(dt,p,this.sails,p.locomotion === 'riding' ? m.ride : m.glide);
   }
 
   private groundSkin(rolling: boolean) {

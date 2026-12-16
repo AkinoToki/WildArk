@@ -68,7 +68,12 @@ export class RabbitMotion {
   private jump = 0;
   private crouch = 0;
   private dash = 0;
-  private landing = 0;
+  private drive = 0;
+  private lastYaw?: number;
+  private vertical = 0;
+  private impact = 0;
+  private contactAge = 1;
+  private follow = 0;
   private lastVy = 0;
   private strafe = 0;
   private forward = 1;
@@ -85,6 +90,7 @@ export class RabbitMotion {
   glide = 0;
   ride = 0;
   fold = 0;
+  bank = 0;
 
   constructor(skeleton: THREE.Skeleton) {
     const find = (name: string) => {
@@ -125,13 +131,25 @@ export class RabbitMotion {
     }
     const pace = climbing ? Math.hypot(speed,v.y) * 3.35 : speed * (low ? 3.55 : 1.86);
     this.stride += dt * Math.min(18.5,pace) * (climbing && v.y < 0 ? -1 : 1);
-    this.running = damp(this.running,ground ? Math.min(1,speed / (low ? 3.15 : 9.8)) : 0,15,dt);
+    // The torso leads the legs out of a standstill, then rocks back when
+    // the player brakes. Sample angular velocity across the ±PI seam.
+    const targetRun = ground ? Math.min(1,speed / (low ? 3.15 : 9.8)) : 0;
+    this.drive = damp(this.drive,ground && !low ? clamp(3*(targetRun-this.running),-1,1) : 0,17,dt);
+    this.running = damp(this.running,targetRun,15,dt);
+    const heading = state === 'riding' ? p.yaw : angle;
+    const delta = heading-(this.lastYaw ?? heading);
+    this.lastYaw = heading;
+    const turnRate = dt > 0 ? Math.atan2(sin(delta),cos(delta))/dt : 0;
+    const bank = (ground || state === 'riding' || state === 'gliding')
+      ? clamp(turnRate*.055,-.28,.28)*smoothstep(speed,1,8) : 0;
+    this.bank = damp(this.bank,bank,10,dt);
+    this.vertical = damp(this.vertical,clamp(v.y/8,-1,1),18,dt);
     this.crouch = damp(this.crouch, +(low || state === 'rolling'),22,dt);
     this.curl = smoothstep(roll,0,.21) * (1-smoothstep(roll,.76,1));
     this.climb = damp(this.climb,climbing ? 1-smoothstep(mantle,.48,.9) : 0,18,dt);
     this.glide = damp(this.glide,+(state === 'gliding'),12,dt);
     this.ride = damp(this.ride,+(state === 'riding'),15,dt);
-    this.jump = damp(this.jump,+(state === 'airborne'),15,dt);
+    this.jump = damp(this.jump,+(state === 'airborne'),ground ? 30 : 15,dt);
     this.dash = damp(this.dash,+(state === 'dodging'),22,dt);
     this.aim = damp(this.aim,p.chargeRatio,16,dt);
     const age = p.swingDuration ? 1-p.swingTimer/p.swingDuration : 1;
@@ -145,27 +163,43 @@ export class RabbitMotion {
     const snap = lerp(p.heavyCast ? .5 : .17,p.heavyCast ? 1 : .68,smoothstep(phase,0,.23));
     this.release = snap*(1-smoothstep(phase,.23,1))*clamp(1-this.climb-this.ride-this.glide-this.curl,0,1);
     const { strike, release, sweep, spin } = this;
-    const twist = strike*(spin ? .28 : lerp(-.38,.72,sweep))+.29*release;
-    if (ground && this.lastVy < -3) this.landing = Math.min(1,-this.lastVy/17);
+    const windup = this.aim*(1-release);
+    const twist = strike*(spin ? .28 : lerp(-.38,.72,sweep))+.29*release-.14*windup;
+    if (ground && this.lastVy < -3) {
+      this.contactAge = 0;
+      this.impact = Math.min(1,-this.lastVy/16);
+    }
     this.lastVy = v.y;
-    this.landing *= Math.exp(-10*dt);
+    // Allow a short compression after foot contact, then a smaller recovery
+    // through the upper body. The collision capsule is always controller-owned.
+    const contact = this.contactAge += dt;
+    const load = ground ? this.impact*smoothstep(contact,0,.065)*(1-smoothstep(contact,.065,.25)) : 0;
+    const rebound = ground ? this.impact*smoothstep(contact,.085,.22)*(1-smoothstep(contact,.22,.4)) : 0;
 
     const { stride, running: run, curl, climb, jump, glide, ride, dash } = this;
     const fold = this.fold = Math.max(this.crouch,curl);
     const flight = glide + ride;
+    const rise = jump*Math.max(0,this.vertical), fall = jump*Math.max(0,-this.vertical);
+    const drive = this.drive*(1-fold);
+    const bankRoll = this.bank*(.53*run+.91*flight);
+    const airLean = flight*(.1*smoothstep(speed,4,18)-.12*this.vertical);
     const breath = sin(t*2.94), strideWave = sin(stride);
     const rest = Math.max(0,1-run-climb-jump-flight-fold-dash);
     const sink = .007 + .003*breath + run*(.018 + .014*cos(2*stride))
-      + .111*fold + .049*this.landing + .033*climb + .018*strike + .009*release;
+      + .111*fold + .056*load + .033*climb + .018*strike + .009*release + .017*Math.abs(drive);
     const lean = lerp(.032+.018*breath+.27*run*(1-.8*fold)+.58*fold+.4*dash+.18*jump+.38*flight+
-      .12*climb+.4*vault+.19*this.landing,1.23,curl);
+      .12*climb+.4*vault+.24*load-.08*rebound+.19*drive+.09*rise-.16*fall+airLean-.085*windup,1.23,curl);
+    // One delayed impulse shared by ear tips, fringe, coat and ponytail.
+    this.follow = damp(this.follow,.1*run*sin(2*stride)+.14*drive+.18*rise-.2*load
+      +.11*rebound+.12*strike+.14*release,14,dt);
+    const sway = this.follow*(1-fold);
     this.hips.position.copy(this.restHip);
     this.hips.position.y -= sink;
     this.hips.position.z -= .047*fold + .078*climb;
     this.hips.position.x += .005*rest*sin(t*1.47) + .012*run*cos(stride);
     this.spine(.58*lean+.073*release,-.12*run*strideWave+.36*twist,.028*run*cos(stride));
-    this.chest(.42*lean+.12*strike,.64*twist-.15*this.aim,-.11*run*this.strafe+.07*twist);
-    this.neck(-.24*lean,-.48*twist,-.027*rest*sin(t*1.36));
+    this.chest(.42*lean+.12*strike,.64*twist-.15*this.aim,-.11*run*this.strafe+.07*twist-bankRoll);
+    this.neck(-.24*lean,-.48*twist,-.027*rest*sin(t*1.36)+.48*bankRoll);
     this.head(lerp(-.47*lean+.019*sin(t*2.94-.3)-.17*climb+.15*fold,.43,curl),
       rest*(.104*sin(t*.92)+.026*sin(2*t))+.1*climb*this.strafe,.022*sin(t*2));
 
@@ -183,16 +217,17 @@ export class RabbitMotion {
       const knee = Math.acos(clamp((dy*dy+dz*dz-leg.upper**2-leg.lower**2)/(2*leg.upper*leg.lower),-1,1));
       const thigh = -Math.atan2(dz,dy)-Math.atan2(leg.lower*sin(knee),leg.upper+leg.lower*cos(knee));
       const weight = Math.max(0,1-flight-jump-dash);
-      const targetUpper = lerp((thigh-leg.upperAngle)*weight + jump*(-.46+.33*s) +
+      const targetUpper = lerp((thigh-leg.upperAngle)*weight + jump*(-.46+.33*s) + .18*s*rise+fall*(.22-.16*s) +
         ride*(-.8+.32*s)+.29*glide+dash*(.62*s-.38),-1.76+.12*s,curl);
-      const targetLower = lerp((knee-leg.lowerAngle+leg.upperAngle)*weight + jump*.88 +
+      const targetLower = lerp((knee-leg.lowerAngle+leg.upperAngle)*weight + jump*.88 + .17*rise-.42*fall +
         ride*(1.2-.17*s)+.45*glide+.75*dash,2.15,curl);
       const upper = -flex(-targetUpper,1.4);
       const lower = flex(targetLower,1.82);
       const side = .28*run*step*this.strafe + s*(.058*fold+.105*climb+.07*ride);
       leg.thigh(upper,0,side);
       leg.shin(lower);
-      leg.ankle(lerp(-upper-lower+.36*run*lift,.25,Math.min(1,jump+flight+curl)),0,-side);
+      // Level the soles on descent before support height is sampled again.
+      leg.ankle(lerp(-upper-lower+.36*run*lift,.25,Math.min(1,jump-fall+flight+curl)),0,-side);
       const forward = Math.max(0,-upper), behind = Math.max(0,upper);
       front = Math.max(front,forward);
       back = Math.max(back,behind);
@@ -204,20 +239,20 @@ export class RabbitMotion {
 
       // Keep the staff hand relatively quiet while the free arm counter-swings.
       const right = s < 0;
-      const wave = run*step*(right ? .29 : .68)*this.forward;
+      const wave = run*s*sin(stride-.15)*(right ? .29 : .68)*this.forward;
       const reachOut = right ? Math.max(.51*this.aim,.78*strike,.98*release) : -.32*twist;
-      const arm = wave + lean*.45 - .25*jump - .24*fold - reachOut;
+      const arm = wave + lean*.45 - .25*jump - .24*fold - reachOut - .24*s*rise + .21*load-.13*rebound;
       leg.arm(lerp(lerp(arm,-1.77+.75*reach+vault,climb),-1.89,curl),right ? .43*twist : 0,
-        s*(-.21+.22*climb+.82*glide+.22*ride+.14*fold+.36*strike));
+        s*(-.21+.22*climb+.82*glide+.22*ride+.14*fold+.36*strike+.31*fall+.14*load));
       const elbow = right ? -1.1-.23*this.aim+.45*strike+.4*release : -.31-.56*run-.32*strike;
       leg.elbow(lerp(lerp(elbow,-.8-.56*reach,climb),-1.26,curl));
       leg.hand(right ? -.16 : .095);
       const flick = .14*Math.pow(Math.max(0,sin(t*2.7+.38*s)),18)*rest;
       const ear = -.33*run-.43*flight-.045*sin(t*3+s)-flick-1.8*fold-.42*curl-.28*climb;
       leg.ear(ear,0,-s*(.041*sin(t*2.8+s)+.15*fold));
-      leg.tip(-.11*run+.075*sin(t*4.43+s)+flick-.4*fold-.3*curl);
+      leg.tip(-.11*run+.075*sin(t*4.43+s)+flick-.4*fold-.3*curl-sway,0,.44*bankRoll);
       leg.lock(.12*run+.07*flight+.031*sin(t*4+s));
-      leg.end(.09*sin(t*5+s)+.13*run);
+      leg.end(.09*sin(t*5+s)+.13*run+.58*sway);
     }
     // In the palm's local frame +X points along the knuckles and +Z
     // through the palm. Turn the thumb upwards while gripping the shaft.
@@ -225,11 +260,11 @@ export class RabbitMotion {
     this.skirt[0](-.53*front);
     this.skirt[1](.69*back+.09*run);
     this.coat[0](.7*back+.17*run+.25*flight+.047*sin(4*t));
-    this.coat[1](.1*run+.075*sin(4.2*t-.7));
+    this.coat[1](.1*run+.075*sin(4.2*t-.7)+.7*sway);
     for (let i=0;i<this.tail.length;i++) {
       const wind = .055*sin(3.2*t-.83*i)+.105*run*cos(stride-1.14*i);
-      this.tail[i](wind + (i===0 ? .38*run+.42*flight+.21*fold : .06*flight),
-        0,.075*sin(2.7*t-.52*i)+.09*run*sin(stride-.67*i)+.13*twist);
+      this.tail[i](wind + (i===0 ? .38*run+.42*flight+.21*fold : .06*flight)+sway*(.57-.12*i),
+        .25*bankRoll,.075*sin(2.7*t-.52*i)+.09*run*sin(stride-.67*i)+.13*twist);
     }
   }
 }

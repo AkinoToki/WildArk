@@ -122,17 +122,36 @@ const skyFragment = skyUniforms + `
     cloud += uDusk * vec3(1.26, 0.23, 0.026) * (rim + halo * .66);
     cloud += uSunColor * pow(rim, 2.) * (.58 + halo) * (1.-uNight);
     col = mix(col, cloud, cover * (0.94 - core * 0.55 - uNight * 0.55));
-    // A broad break in the cloud deck leaves a pool of silver light behind
-    // the dark silhouette of the bridge. Keep the sunset and stars visible.
-    float day = 1. - uDusk - uNight;
-    vec3 wash = texture2D(uPigment, uv*vec2(.88,1.25)).rgb - .5;
-    float stroke = dot(wash, vec3(.20,.10,.08));
-    float billow = smoothstep(.41, .77, n + stroke);
-    vec3 silver = mix(uHorizon, uZenith, smoothstep(.01,.68,elevation));
-    silver *= vec3(.34,.39,.49) + stroke + .19*(n-occlusion);
-    silver += uCloud * (.037 + .54*billow + .41*pow(alignment,12.));
-    silver += uSunColor * (.36*halo + 1.38*pow(alignment,150.) + 1.2*core);
-    col = mix(col, silver, .94 * day * smoothstep(-.1,.11,d.y));
+    // Leave blue openings in the upper sky. The broad canopy, the sunlit
+    // edge and the blue recesses share one advected density field.
+    float day = max(0., 1. - uDusk - uNight);
+    vec3 pigment = texture2D(uPigment, uv*vec2(.88,1.25)).rgb - .5;
+    float stroke = dot(pigment, vec3(.20,.10,.08));
+    float height = smoothstep(.03,.38,elevation);
+    float bank = n + stroke*.64 + (1.-height)*.11;
+    float skirt = smoothstep(.50,.67,bank);
+    float billow = smoothstep(.62,.69,bank);
+    float lip = smoothstep(.61,.66,bank) * (1.-smoothstep(.67,.77,bank));
+    float key = smoothstep(-.05,.19,n-occlusion+.21*stroke);
+    vec3 blue = mix(uHorizon,uZenith,1.-exp(-4.3*elevation));
+    blue *= vec3(.84, .88, .93) + .35*stroke;
+    blue += vec3(.25,.24,.20) * smoothstep(.55,.83,wisp*.64+detail*.36);
+    vec3 shade = mix(vec3(.28,.43,.62),vec3(.56,.68,.77),.4*key+.6*detail);
+    vec3 white = mix(shade,uCloud*(.97+.46*key),smoothstep(.28,.70,illumination));
+    white += uSunColor * (.52+halo) * lip * (.31+.69*key);
+    vec3 daylight = mix(blue,white, (.5*skirt+.5*billow)*smoothstep(.01,.17,elevation));
+    daylight += uSunColor * (.15*halo + .80*pow(alignment,87.) + 3.*core);
+    col = mix(col, daylight, day * smoothstep(-.04,.1,d.y));
+
+    // Subtle, fixed star cloud behind the moving banks. A cold outer halo
+    // leaves the moon legible against both the gaps and the thin cloud.
+    if (uNight > 0.) {
+      float arc = dot(d, vec3(.67,.53,.52)) + .14;
+      float dust = texture2D(uNoise,d.xy*.81 + d.z*.25).r;
+      float belt = exp(-49.*arc*arc)*smoothstep(.08,.49,elevation);
+      col += vec3(.025,.051,.10) * uNight * belt * dust * (1.-cover*.76);
+      col += vec3(.048,.13,.23) * uNight * (pow(alignment,137.) + pow(alignment,770.));
+    }
     gl_FragColor = vec4(col, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -193,9 +212,9 @@ const mistFragment = skyUniforms + `
     vec3 tooth = texture2D(uPigment,shaftUV*2.1).rgb;
     beam = smoothstep(.39,.78,beam+.24*(tooth.r-.5)+.1*(tooth.g-.5));
     float reach = smoothstep(0.,12.,vWorld.y)*(1.-smoothstep(38.,71.,vWorld.y));
-    float shafts = day * beam * reach * (.175+.36*sun);
+    float shafts = (day + .57*uDusk) * beam * reach * (.118+.28*sun);
     col += uCloud * shafts * 1.32;
-    gl_FragColor = vec4(col, min(.86,alpha * (.66-.18*day) + shafts));
+    gl_FragColor = vec4(col, min(.86,alpha * (.58-.21*day) + shafts));
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }

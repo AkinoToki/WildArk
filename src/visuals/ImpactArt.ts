@@ -29,7 +29,7 @@ class Paint {
     geometry.setAttribute('color', this.rgba);
     // View-space brush dabs with overlapping lobes and a warm skyward lip.
     if (mist) {
-      this.offset = new THREE.BufferAttribute(new Float32Array(n * 2), 2).setUsage(THREE.DynamicDrawUsage);
+      this.offset = new THREE.BufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage);
       geometry.setAttribute('offset', this.offset);
     }
     const shared = { transparent: true, side: THREE.DoubleSide, forceSinglePass: true, depthWrite: false };
@@ -37,29 +37,46 @@ class Paint {
       ...shared,
       vertexColors: true,
       vertexShader: `
-        attribute vec2 offset;
+        attribute vec3 offset;
         varying vec2 p;
+        varying float heat;
         varying vec4 ink;
         void main(){
           vec4 pos = modelViewMatrix * vec4(position,1.);
           pos.xy += offset.xy;
           gl_Position = projectionMatrix * pos;
           p = sign(offset.xy);
+          heat = offset.z;
           ink = color;
           ink.a *= smoothstep(.36, 2.1, -pos.z);
         }`,
       fragmentShader: `
         varying vec2 p;
+        varying float heat;
         varying vec4 ink;
         void main(){
-          vec2 q = vec2(p.x+.14*p.y, p.y);
-          float d = min(length(q+vec2(.17,.02)), length(q-vec2(.28,.18))+.19);
-          d = min(d,length(q-vec2(.37,-.18))+.32);
-          d += .035*sin(13.*q.x+7.*q.y);
-          float a = 1.-smoothstep(.59,.87,d);
-          float light = smoothstep(.15,.3,p.y+.27*p.x+.32*d);
-          vec3 lit = ink.rgb * mix(vec3(.62,.7,.84),vec3(1.32,1.21,1.12),light);
-          gl_FragColor = vec4(lit,ink.a*a);
+          if (heat > 0.) {
+            // Hook the upper lip of a rolling flame as it breaks away from
+            // the hot core. All lobes in the burst share the smoke batch.
+            float y = .5 + .5*p.y;
+            float x = p.x + (.08+.19*y)*sin(7.*y-heat);
+            float core = .74-length(vec2(x*(1.04+y*y),p.y+.12));
+            core += .14*y*sin(12.*x-heat*.4+6.*y);
+            float flame = smoothstep(-.044,.024,core);
+            float glow = max(0.,1.-dot(p,p));
+            vec3 lit = mix(ink.rgb, vec3(3.8,.89,.024), smoothstep(.015,.23,core));
+            lit += vec3(1.1,1.57,.42)*smoothstep(.26,.39,core);
+            gl_FragColor = vec4(lit, ink.a*min(1.,flame+.5*glow));
+          } else {
+            vec2 q = vec2(p.x+.14*p.y, p.y);
+            float d = min(length(q+vec2(.17,.02)), length(q-vec2(.28,.18))+.19);
+            d = min(d,length(q-vec2(.37,-.18))+.32);
+            d += .035*sin(13.*q.x+7.*q.y);
+            float a = 1.-smoothstep(.59,.87,d);
+            float light = smoothstep(.15,.3,p.y+.27*p.x+.32*d);
+            vec3 lit = ink.rgb * mix(vec3(.62,.7,.84),vec3(1.32,1.21,1.12),light);
+            gl_FragColor = vec4(lit,ink.a*a);
+          }
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,
@@ -83,21 +100,36 @@ class Paint {
   }
 
   strip(a: V, b: V, axis: V, w: number, end: number, tint: number, glow: number, alpha: number,
-    tip = tint, edge = axis) {
+    tip = tint, edge = axis, gradient: 'along' | 'across' = 'along') {
     if (alpha <= .001 || this.count + 6 > this.xyz.count) return;
     this.vertex(a, axis, -w, tint, glow, alpha);
-    this.vertex(a, axis, w, tint, glow, alpha);
+    this.vertex(a, axis, w, gradient === 'across' ? tip : tint, glow, alpha);
     this.vertex(b, edge, end, tip, glow, alpha);
     this.vertex(b, edge, end, tip, glow, alpha);
-    this.vertex(b, edge, -end, tip, glow, alpha);
+    this.vertex(b, edge, -end, gradient === 'across' ? tint : tip, glow, alpha);
     this.vertex(a, axis, -w, tint, glow, alpha);
   }
 
-  dab(p: V, w: number, h: number, tint: number, alpha: number) {
+  // Split the silhouette along its spine. A hard change in value there
+  // gives a shard or folded leaf a lit face even against a bright sky.
+  fold(base: V, shoulder: V, tip: V, axis: V, w: number, shadow: number, light: number, edge: number, alpha: number) {
+    if (alpha <= .001 || this.count + 12 > this.xyz.count) return;
+    for (let side = -1; side <= 1; side += 2) {
+      const face = side < 0 ? shadow : light;
+      this.vertex(base, axis, 0, shadow, .92, alpha);
+      this.vertex(shoulder, axis, side * w, face, 1.1, alpha);
+      this.vertex(shoulder, axis, 0, face, 1.8, alpha);
+      this.vertex(shoulder, axis, 0, face, 1.8, alpha);
+      this.vertex(shoulder, axis, side * w, face, 1.1, alpha);
+      this.vertex(tip, axis, 0, edge, 2.4, alpha);
+    }
+  }
+
+  dab(p: V, w: number, h: number, tint: number, alpha: number, heat = 0) {
     if (!this.offset || alpha <= .001 || this.count + 6 > this.xyz.count) return;
     for (let i = 0; i < 6; i++) {
-      this.offset.setXY(this.count, i === 0 || i > 3 ? -w : w, i < 2 || i === 5 ? -h : h);
-      this.vertex(p, up, 0, tint, 1, alpha);
+      this.offset.setXYZ(this.count, i === 0 || i > 3 ? -w : w, i < 2 || i === 5 ? -h : h, heat);
+      this.vertex(p, up, 0, tint, heat ? 2.2 : 1, alpha);
     }
   }
 
@@ -199,7 +231,8 @@ export class ImpactArt {
     this.mist.flush();
   }
 
-  // Two tapered bands. The leading rim is tilted up to read at grazing angles.
+  // Break the pressure front into swept brush marks. Displace the trailing
+  // edge more than the crest so the radius of the hit stays readable.
   private front(m: Mark, radius: number, life: number, tint: number) {
     const { a, b, u, v } = this;
     const n = this.high ? 64 : 40;
@@ -208,18 +241,22 @@ export class ImpactArt {
       if (t < 0 || t >= 1) continue;
       const r = radius * (.1 + .9 * t * (2 - t)) * (1 - .16 * ring);
       const width = (.055 + .017 * radius) * (1 - t);
-      const y = .24 + .08 * sin(Math.PI * t);
+      const y = .2 + .13 * sin(Math.PI * t);
+      const hot = m.kind === 'explosion';
+      const edge = hot && !ring ? 0xffca54 : 0xffefca;
       let priorWidth = 0;
       for (let i = 0; i <= n; ++i) {
-        const theta = i / n * TAU + m.seed + ring * 1.2;
+        const theta = i / n * TAU + m.seed + ring * 1.2 + (.65 - ring) * t;
+        const crest = sin(4 * theta + m.seed) + .49 * sin(7 * theta + 3 * t);
+        const weight = unit(.42 + .84 * crest);
         v.set(cos(theta), 0, sin(theta));
-        b.copy(m.position).addScaledVector(v, r);
-        b.y += y + .037 * sin(7 * theta);
-        v.y = ring ? -.37 : .91;
-        const fade = unit(.62 + .73 * sin(theta * 5 + ring) + .31 * cos(theta * 9));
-        if (i) this.paint.strip(a, b, u, priorWidth, width * fade, ring ? 0xffe399 : tint, ring ? 2 : 2.7,
-          (1 - t) * (.45 + m.strength * .52), ring ? 0xffefca : tint, v);
-        priorWidth = width * fade;
+        b.copy(m.position).addScaledVector(v, r - width * (ring ? 1.9 : .45) * crest);
+        b.y += width * crest + y;
+        v.y = ring ? -.32 : .79;
+        const stroke = width * weight * (ring ? .47 : 1);
+        if (i && (priorWidth || stroke)) this.paint.strip(a, b, u, priorWidth, stroke,
+          ring ? 0xffe399 : tint, ring ? 2 : 2.7, (1 - t) * (.45 + m.strength * .52), edge, v, 'across');
+        priorWidth = stroke;
         a.copy(b);
         u.copy(v);
       }
@@ -243,31 +280,34 @@ export class ImpactArt {
 
   private flame(m: Mark, radius: number) {
     const { a, b, u } = this;
-    const n = this.high ? 12 : 8;
+    const n = this.high ? 8 : 5;
     for (let i = 0; i < n; ++i) {
-      const s = i * .347 % 1;
-      const t = m.age / ((.44 + .34 * s) * (.55 + .45 * m.strength));
-      if (t >= 1) continue;
+      const s = i * .618 % 1;
+      const t = (m.age - .056 * s) / ((.44 + .27 * s) * (.55 + .45 * m.strength));
+      if (t < 0 || t >= 1) continue;
       const theta = m.seed + i * 2.4;
-      const spread = radius * (.18 + .34 * (1 - s)) * ease(t * 1.9);
-      const height = radius * (.14 + .33 * s) * (.16 + .84 * ease(4 * t));
-      const w = radius * (.13 + .078 * s) * (.44 + .56 * ease(5 * t)) * (1 - t);
+      const spread = radius * (.13 + .39 * (1 - s)) * ease(t * 2);
+      const height = radius * (.15 + .37 * s) * ease(3 * t);
+      const w = radius * (.145 + .094 * s) * ease(6 * t) * (1 - t);
       const dx = cos(theta), dz = sin(theta);
       a.copy(m.position);
       a.y += height * t * .37;
       // A broad, low flame mass survives between the sharper rising tongues.
-      const cloud = w * 1.65;
-      this.axis.set(dx * spread * .62, .24 * height + height * t * .53, dz * spread * .62).add(m.position);
-      this.mist.dab(this.axis, cloud, cloud * (.58 + .42 * s), i % 2 ? 0xff590a : 0xff7920, 1 - t);
+      const cloud = w * 1.85;
+      this.axis.set(dx * spread * .69, height * (.33 + t * .61), dz * spread * .69).add(m.position);
+      this.mist.dab(this.axis, cloud, cloud * (.78 + .64 * s), i % 2 ? 0xfe3811 : 0xff690a,
+        1 - t * t, theta + t * 10);
+      // Long tapered sparks rise out of the rolling cloud.
       u.set(-dz, 0, dx);
-      for (let j = 1; j <= 4; j++) {
-        const f = j / 4, curl = sin(8 * f - t * 6 + i) * f * w * .78;
-        b.set(dx * spread * f + curl, height * (.37 * t + f), dz * spread * f - curl * .4).add(m.position);
-        const start = j === 1 ? w * .62 : w * (1.25 - f);
-        this.paint.strip(a, b, u, start, w * (1 - f), j === 1 ? 0xffaf24 : 0xff4a0e,
-          1.73, 1 - t * t, 0xff2704);
-        if (j < 3) this.paint.strip(a, b, u, start * .53, w * (1 - f) * .53, 0xfff2a0,
-          2.6, (1 - t) ** 2, 0xffac27);
+      let width = 0;
+      for (let j = 1; j <= 6; j++) {
+        const f = j / 6, curl = sin(7 * f - t * 8 + i) * f * w * .54;
+        const r = spread * f * (1.96 - .86 * f);
+        b.set(dx * r - dz * curl + t * f * .63, height * (.37 * t + f), dz * r + dx * curl).add(m.position);
+        const next = .134 * w * sin(f * Math.PI);
+        this.paint.strip(a, b, u, width, next, j <= 3 ? 0xffe787 : 0xffa826, 2.6,
+          (1 - t) ** 1.3, j < 3 ? 0xffe787 : j < 6 ? 0xffa826 : 0xff3806);
+        width = next;
         a.copy(b);
       }
       a.addScaledVector(u, .14 * radius * s);
@@ -297,55 +337,78 @@ export class ImpactArt {
   }
 
   private needles(m: Mark, radius: number) {
-    const { a, b, u } = this;
-    const n = this.high ? 18 : 10;
+    const { a, b, u, v } = this;
+    const n = this.high ? 13 : 8;
     for (let i = 0; i < n; i++) {
-      const s = i * .347 % 1;
-      const t = m.age / (.45 + s * .42);
-      if (t >= 1) continue;
+      const s = i * .618 % 1;
+      // A spreading fracture throws the long facets first. Shorter chips
+      // arrive behind them, with a glint as they roll through the apex.
+      const t = (m.age - (1 - s) * .084) / (.43 + s * .44);
+      if (t < 0 || t >= 1) continue;
       const angle = i * 2.4 + m.seed;
       const dx = cos(angle), dz = sin(angle);
-      const r = radius * (.15 + .84 * (i * .732 % 1)) * ease(t * 1.7);
-      const h = radius * (.31 + .51 * s) * sin(t * Math.PI);
-      const length = radius * (.14 + .32 * s) * (1 - t);
+      const rise = 4 * t * (1 - t);
+      const r = radius * (.24 + .68 * (i * .732 % 1)) * ease(t * 1.3);
+      const h = radius * (.24 + .46 * s) * rise;
+      const length = radius * (.13 + .34 * s) * (1 - t) * ease(9 * t);
       a.set(dx * r, h, dz * r).add(m.position);
-      b.set(dx, 1.4 - 2 * t, dz).multiplyScalar(length).add(a);
-      u.set(-dz, .36, dx);
-      this.v.copy(a).lerp(b, -.3);
-      this.paint.strip(this.v, a, u, 0, .26 * length, 0x368fdb, 1.48, 1 - t, ice);
-      this.paint.strip(a, b, u, .26 * length, 0, i % 2 ? 0x00abfc : 0x4276f6, 1.64, 1 - t, 0xf7ffff);
-      this.paint.strip(a, b, u, .059 * length, 0, 0xe0faff, 2.75, 1 - t);
+      b.set(dx, 1.53 - 2.51 * t, dz).multiplyScalar(length).add(a);
+      u.set(-dz, .46 * sin(t * 6 + angle), dx);
+      v.copy(a).lerp(b, -.39);
+      this.paint.fold(v, a, b, u, .235 * length, 0x2663b8, ice, 0xf7ffff, 1 - t * t);
+      this.paint.strip(a, b, u, .039 * length, 0, 0xf0feff, 3.2, 1 - t);
+      const shine = unit(1 - Math.abs(t - .43) * 7);
+      if (i % 2 && shine > 0) {
+        const span = length * .47 * shine;
+        v.copy(b).addScaledVector(up, span);
+        this.axis.copy(b).addScaledVector(up, -span);
+        this.paint.fold(v, b, this.axis, u, span * .155, ice, 0xffffff, ice, shine);
+        v.copy(b).addScaledVector(u, span * .71);
+        this.axis.copy(b).addScaledVector(u, -span * .71);
+        this.paint.fold(v, b, this.axis, up, span * .126, ice, 0xffffff, ice, shine);
+      }
     }
   }
 
   private sprout(m: Mark, radius: number) {
     const { a, b, u } = this;
-    const n = this.high ? 7 : 5;
+    const n = this.high ? 6 : 4;
     for (let i = 0; i < n; ++i) {
       const t = unit((m.age - .13 * (i * .347 % 1)) / .98);
       if (!t) continue;
       const angle = m.seed + i * 2.4;
-      const fade = 1 - unit((t - .38) * 1.62);
+      const fade = 1 - THREE.MathUtils.smoothstep(t, .37, 1);
       a.copy(m.position);
+      let width = .089;
       for (let j = 1; j <= 10; ++j) {
         const f = j * .1;
-        const growth = ease((ease(t * 1.38) - f + .1) * 10);
+        const growth = unit((ease(t * 1.38) - f + .1) * 10);
         if (!growth) break;
-        const theta = angle + sin(f * 5) * .27;
+        const theta = angle + sin(f * 5 - .5 * t) * .27;
         const r = radius * f * (.62 + .38 * (i % 2));
         const lift = .24 + f ** 3 * (i % 3 + 1) * (.42 + t * .24);
         b.set(r * cos(theta), lift, r * sin(theta)).add(m.position);
         b.lerp(a, 1 - growth);
-        u.set(-sin(theta), .53, cos(theta));
-        const w = .073 * (1.3 - f);
-        this.paint.strip(a, b, u, w, w * .8, 0x0ca563, 1.44, fade, 0xb7ff85);
-        if (j % 3 === 0) {
-          const size = growth * fade;
-          this.axis.copy(b).addScaledVector(u, (j % 2 ? -.36 : .36) * size);
-          this.axis.y += .24 * size;
-          this.v.lerpVectors(b, this.axis, .44);
-          this.paint.strip(b, this.v, up, 0, .125 * size, 0x168259, 1.2, fade, jade);
-          this.paint.strip(this.v, this.axis, up, .125 * size, 0, jade, 1.45, fade, 0xe3ffad);
+        this.v.set(-sin(theta), .49, cos(theta));
+        if (j === 1) u.copy(this.v);
+        const next = .09 * (1 - .91 * f);
+        this.paint.strip(a, b, u, width, next, j < 7 ? 0x0d9859 : jade,
+          1.45, fade, j < 6 ? 0x0d9859 : j < 10 ? jade : 0xedff91, this.v);
+        width = next;
+        u.copy(this.v);
+        if ((j === 5 || j === 8 || j === 10) && t > f * .33) {
+          // Open the blades after the stem has passed. Their ridge catches
+          // the light, and the tip curls back as the growth recedes.
+          const size = ease((t - f * .33) * 4.4) * growth * fade;
+          const side = j === 8 ? -1 : 1;
+          this.axis.copy(b).addScaledVector(u, side * .45 * size);
+          this.axis.y += (.48 - .23 * side + .15 * sin(7 * t + i)) * size;
+          this.v.lerpVectors(b, this.axis, .43);
+          this.v.y -= .079 * size;
+          const normal = a.set(cos(theta), .56, sin(theta));
+          this.paint.fold(b, this.v, this.axis, normal, .18 * size, 0x04805c,
+            j === 10 ? 0xc3ed44 : 0x78e250, 0xf1ffab, fade);
+          this.paint.strip(b, this.axis, normal, .027 * size, 0, 0xebffae, 2.35, fade);
         }
         a.copy(b);
       }
@@ -370,7 +433,31 @@ export class ImpactArt {
         this.paint.strip(m.position, b, u, .16 * k, 0, 0xf3ffff, 4, k, tint);
       }
     }
-    const n = this.high ? 12 : 8;
+    // A pair of vanes travel down the stored impulse vector, wider at the
+    // launch point and tapering into the departing object.
+    if (release) {
+      const size = .48 + m.strength * .63;
+      const count = this.high ? 12 : 8;
+      for (let side = 0; side < 2; ++side) {
+        let width = 0;
+        for (let i = 0; i <= count; ++i) {
+          const f = i / count;
+          const angle = m.seed + side * Math.PI + f * 2.61 + t * 1.3;
+          const distance = size * (ease(t) * 3.9 + f * 2.81);
+          this.v.set(cos(angle), 0, sin(angle));
+          b.copy(this.v).multiplyScalar(size * (1.32 - f * .94) * (.8 + t));
+          b.y = distance;
+          b.applyQuaternion(frame).add(m.position);
+          this.v.applyQuaternion(frame);
+          const next = size * .176 * sin(f * Math.PI) * (1 - t);
+          if (i) this.paint.strip(a, b, u, width, next, gold, 2.8, (1 - t) ** 1.34, 0xffeb88, this.v, 'across');
+          width = next;
+          a.copy(b);
+          u.copy(this.v);
+        }
+      }
+    }
+    const n = this.high ? 10 : 6;
     for (let i = 0; i < n; ++i) {
       const s = (i * .347) % 1;
       const angle = m.seed + i * TAU / n;

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { LakeReflection, reflectInLake } from '../src/visuals/LakeReflection';
+import { InteractiveWater } from '../src/visuals/InteractiveWater';
 import { buildSkylineGeometry } from '../src/visuals/RuinedSkyline';
 import { buildLakeBank } from '../src/visuals/LakeBank';
 import { getFerryLanding } from '../src/visuals/FerryLanding';
@@ -16,6 +17,38 @@ function openingView() {
 }
 
 describe('lake rendering budget and geometry', () => {
+  it('uses one short-lived spray batch for hard entries, never for footsteps or dry land', () => {
+    const water = new InteractiveWater(lake);
+    const spray = water.group.getObjectByName('Lake impact spray') as THREE.Mesh<
+      THREE.InstancedBufferGeometry, THREE.ShaderMaterial
+    >;
+    const ripples = spray.material.uniforms.uRipples.value as THREE.Vector4[];
+    const light = new THREE.Color();
+    const step = (dt: number) => water.update(dt,light,light,light,new THREE.Vector3(1,1,0));
+    expect(spray.visible).toBe(false);
+    water.addRipple(-18,11,1.15);
+    water.addRipple(-18,18,1.8);
+    expect(spray.visible).toBe(false);
+
+    water.addRipple(-18,10,1.4);
+    expect(spray.visible).toBe(true);
+    step(.03);
+    water.addRipple(-18.1,10,1.5); // Same entry, reported again by the skill.
+    expect(ripples.filter(r => r.w > 1.15).map(r => r.w)).toEqual([1.5]);
+    step(.52);
+    water.addRipple(-22,10,1.7);
+    step(.4);
+    expect(spray.visible).toBe(true);
+    step(.5);
+    expect(spray.visible).toBe(false);
+
+    water.addRipple(-20,10,1.4);
+    water.reset();
+    step(.01);
+    expect(spray.visible).toBe(false);
+    expect(ripples.every(r => r.w === 0)).toBe(true);
+  });
+
   it('rejects invisible, distant and submerged views before rendering', () => {
     const mirror = new LakeReflection(lake);
     const view = openingView();

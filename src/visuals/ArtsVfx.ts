@@ -10,19 +10,23 @@ class EffectsBatch extends THREE.InstancedMesh {
   private pose = new THREE.Object3D();
   private tint = new THREE.Color();
 
-  constructor(geo: THREE.BufferGeometry, capacity: number) {
-    super(geo, new THREE.MeshBasicMaterial({ transparent: true, opacity: .9, depthWrite: false }), capacity);
+  constructor(geo: THREE.BufferGeometry, capacity: number, ribbon = false) {
+    super(geo, new THREE.MeshBasicMaterial({
+      transparent: true, opacity: .9, depthWrite: false, vertexColors: ribbon,
+      side: ribbon ? THREE.DoubleSide : THREE.FrontSide, forceSinglePass: true,
+    }), capacity);
     this.frustumCulled = false;
     this.count = 0;
     this.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   }
 
   emit(p: THREE.Vector3, w: number, h: number, d: number, color: THREE.ColorRepresentation,
-    intensity: number, rx = 0, ry = 0, rz = 0): void {
+    intensity: number, rx = 0, ry = 0, rz = 0, facing?: THREE.Quaternion): void {
     if (this.count >= this.instanceMatrix.count) return;
     this.pose.position.copy(p);
     this.pose.scale.set(w, h, d);
     this.pose.rotation.set(rx, ry, rz);
+    if (facing) this.pose.quaternion.premultiply(facing);
     this.pose.updateMatrix();
     this.setMatrixAt(this.count, this.pose.matrix);
     this.setColorAt(this.count, this.tint.set(color).multiplyScalar(intensity));
@@ -32,19 +36,54 @@ class EffectsBatch extends THREE.InstancedMesh {
   flush(): void {
     this.visible = this.count > 0;
     if (this.visible) {
-      this.instanceMatrix.needsUpdate = true;
-      this.instanceColor!.needsUpdate = true;
+      this.upload(this.instanceMatrix);
+      this.upload(this.instanceColor!);
     }
+  }
+
+  private upload(attribute: THREE.InstancedBufferAttribute) {
+    attribute.clearUpdateRanges();
+    attribute.addUpdateRange(0, this.count * attribute.itemSize);
+    attribute.needsUpdate = true;
   }
 }
 
 const GOLD = 0xffca32, MINT = 0x8bffc9;
 
+// Two tapered strokes and a sharp leading rim. Colour is modulated per
+// instance so the same small mesh can draw both focus and stasis effects.
+function orbit() {
+  const xyz: number[] = [], rgba: number[] = [], triangles: number[] = [];
+  for (let side = 0; side < 2; ++side) {
+    for (let i = 0; i <= 20; ++i) {
+      const t = i / 20, angle = side * Math.PI + 2.82 * t;
+      const strength = Math.sin(Math.PI * t ** 1.54);
+      const w = .081 * strength, r = .97 + .049 * t;
+      const offset = xyz.length / 3;
+      for (let j = 0; j < 3; j++) {
+        const radius = r + (j === 2 ? .39 : j - 1) * w;
+        xyz.push(radius * Math.cos(angle), radius * Math.sin(angle), w * (j - 1) * .56);
+        const c = j === 1 ? 1.56 : .73;
+        rgba.push(c, c, c, j ? .68 + .32 * strength : 0);
+        if (i && j) {
+          const p = offset + j;
+          triangles.push(p - 4, p - 3, p, p - 4, p, p - 1);
+        }
+      }
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(xyz, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(rgba, 4));
+  geometry.setIndex(triangles);
+  return geometry;
+}
+
 /** Samples public world state after each physics tick. No extra hit tests, timers
  * on gameplay entities, or changes to the physics callback graph. */
 export class ArtsVfx {
   private motes = new EffectsBatch(new THREE.OctahedronGeometry(1), 1024);
-  private rings = new EffectsBatch(new THREE.TorusGeometry(1, .015, 4, 40), 72);
+  private rings = new EffectsBatch(orbit(), 72, true);
   private clock = 0;
   private p = new THREE.Vector3();
   private readonly focus = new THREE.Vector3();
@@ -84,10 +123,11 @@ export class ArtsVfx {
       }
       if (!body.state.isStasis) continue;
       const compression = 1 - THREE.MathUtils.smoothstep(body.state.stasisTimer, 0, .32);
-      const angle = this.clock * 2 + compression * 1.2;
+      const angle = this.clock * 1.65 + compression * 1.2;
       const r = 1.5 + .06 * Math.sin(angle * 2) - compression * .57;
       for (const side of [-1, 1]) {
-        this.rings.emit(center, r, r, 1.3, GOLD, 2 + ratio, 1.13 * side, angle);
+        this.rings.emit(center, r, r, 1.3, ratio > .96 ? 0xffa119 : GOLD,
+          1.67 + ratio, 1.13 * side, angle, side * angle * .73);
       }
       // Twelve moving charge ticks leave the existing directional arrow clear.
       for (let i = 0; i < 12; i++) {
@@ -101,7 +141,8 @@ export class ArtsVfx {
       if (pulse.age >= 1) continue;
       pulse.age += dt * 2.8;
       const r = .68 + (1.6 + pulse.strength) * (1 - (1 - pulse.age) ** 2);
-      this.rings.emit(pulse.position, r, r, 1, GOLD, 3 * Math.max(0, 1 - pulse.age), Math.PI / 2);
+      if (pulse.age < 1) this.rings.emit(pulse.position, r, r, 1 - pulse.age, GOLD,
+        2.1 + 1.2 * (1 - pulse.age), Math.PI / 2, 0, pulse.age * 1.5);
     }
   }
 
@@ -195,18 +236,28 @@ export class ArtsVfx {
     const ready = player.highArtReady;
     const phase = PHASE_CONFIGS[player.activePhase];
     const center = player.castSocket.getWorldPosition(this.focus);
-    const radius = ready ? .21 : .48 - .23 * k;
-    const angle = this.clock * 4;
-    if (ready) {
-      const rot = player.camera.rotation;
-      this.rings.emit(center, radius, radius, .8, phase.accentHex, 2.6, rot.x, rot.y, rot.z);
-    }
-    for (let i=0; i<9; i++) {
-      const a = angle + i * Math.PI * 2 / 9;
-      const size = k * (i%3 === 0 ? .045 : .025);
-      this.p.set(radius * Math.cos(a), radius * Math.sin(a), .06 * Math.sin(2*a))
-        .applyQuaternion(player.camera.quaternion).add(center);
-      this.motes.emit(this.p, size, size * 1.6, size, ready ? phase.accentHex : phase.colorHex, 2.5, 0, 0, a);
+    const facing = player.camera.quaternion;
+    const radius = ready ? .249 + .018 * Math.sin(this.clock * 7) : .49 - .22 * k;
+    const angle = this.clock * 3.4 + k * 1.7;
+    this.rings.emit(center, radius, radius, 1, ready ? phase.accentHex : phase.colorHex,
+      1.35 + k * 1.3, .48 * (1 - k), 0, angle, facing);
+    // Gather inward in staggered pairs. At full charge the shrinking focus
+    // settles into a single four-point glint on the outer crest.
+    const n = ready ? 4 : 8;
+    for (let i = 0; i < n; i++) {
+      const t = (this.clock * 1.76 + i * .618) % 1;
+      const a = angle + i * Math.PI * 2 / n + (ready ? 0 : t);
+      const reach = ready ? radius : radius + .38 * (1 - t);
+      const size = ready ? .031 : k * .044 * Math.sin(Math.PI * t);
+      this.p.set(reach * Math.cos(a), reach * Math.sin(a), .04 * Math.sin(2*a))
+        .applyQuaternion(facing).add(center);
+      this.motes.emit(this.p, size, size * (ready ? 1.8 : 2.8), size, phase.accentHex,
+        2.5, 0, 0, a + 1.2, facing);
+      if (ready && i === 0) {
+        const glint = .13 + .061 * Math.cos(this.clock * 10);
+        this.motes.emit(this.p, .019, glint, .019, 0xfffbea, 3, 0, 0, -.23, facing);
+        this.motes.emit(this.p, glint * .74, .014, .014, 0xfffbea, 3, 0, 0, -.23, facing);
+      }
     }
   }
 

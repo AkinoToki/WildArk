@@ -82,43 +82,48 @@ export class CastFlash {
       // then the remaining coloured brushwork follows the point of impact.
       const flash = Math.max(0,1-cast.age/(charged ? .079 : .053));
       const withdraw = 1-(1-t)**2;
-      stroke(withdraw*length, 0, 0, length, 0, 0, .034+.024*flash, colour);
-      if (flash > 0) stroke(0,0,0,length,0,0,.021*flash,edge);
+      stroke(withdraw*length, 0, 0, length, 0, 0, .044+.026*flash, colour);
+      if (flash > 0) stroke(0,0,0,length,0,0,.032*flash,edge);
       const rays = charged ? 8 : 4;
       for (let i = 0; flash > 0 && i < rays; i++) {
         const angle = i * tau / rays + .6;
         stroke(0, (.035+.17*(1-flash))*scale, angle, .16*scale, (.47-.23*flash)*scale, angle, .031*flash, edge);
       }
 
+      // Keep each motif proportionate on close hits. Pull the trailing end
+      // of the brush towards contact faster than the forward end.
       const n = charged ? 12 : 8;
       const spread = scale * (.38+.62*THREE.MathUtils.smoothstep(t,0,.39));
+      const delta = (1 - t) / n, step = delta * length;
       for (let i = 0; i < n; i++) {
-        const u = (i + t) / n, z = u * length;
-        const step = Math.min(length / n, length - z);
+        const u = t + delta * i, z = u * length;
         const radius = spread * Math.sin(Math.PI * u);
-        const angle = i * 2.4 + t;
         if (phase === 'thermal') {
-          // Asymmetric sparks diverge from the hot central cut.
-          const r = radius * (.15 + .26 * t);
-          stroke(z, r * .45, angle, z + step * .68, r, angle, .044, i % 3 ? colour : edge);
+          // Roll a tapered ember plume around the filament. A few streaks
+          // peel away tangentially, in the same sense as the main curl.
+          const bend = (.8 - .17 * t) * tau, angle = u * bend + 2 * t;
+          const next = u + delta;
+          const r = .2 * radius, tip = .2 * spread * Math.sin(Math.PI * next);
+          stroke(z, r, angle, z + step, tip, angle + bend * delta, .043 + .11 * r, colour);
+          if (i % 3 === 1) stroke(z, r, angle, z + step * .8, r * 1.8, angle + .75, .035, edge);
         } else if (phase === 'cryo') {
-          // Crossed needles of frost.
-          const r = radius * .19;
-          stroke(z, r, angle, z + step * .48, r, angle + Math.PI, .033, edge);
-          stroke(z, r, angle + 1.57, z + step * .48, r, angle - 1.57, .025, colour);
+          // Alternating broad and narrow facets read as a fracture.
+          const r = radius * (i % 2 ? .21 : .11);
+          const angle = .54 * i + t;
+          stroke(z, r, angle, z + step * .71, r, angle + Math.PI, .041, edge);
+          stroke(z, r, angle + 1.57, z + step * .71, r, angle - 1.57, .029, colour);
         } else if (phase === 'kinetic') {
           // Paired golden chevrons converge towards the hit.
           for (let side = 0; side < 2; side++) {
             const angle = 1.1 + t + side * Math.PI;
-            stroke(z, .24 * radius, angle, z + step * .58, 0, 0, .036, i % 2 ? edge : colour);
+            stroke(z, .27 * radius, angle, z + step * .71, 0, 0, .053, i % 2 ? edge : colour);
           }
         } else {
           // A pair of growing tendrils winding around the trace.
           for (let side = 0; side < 2; side++) {
             const a = u * tau * 1.25 + t * 2 + side * Math.PI;
-            const delta = step / length;
             stroke(z, radius * .21, a, z + step, spread * Math.sin(Math.PI * (u + delta)) * .21,
-              a + delta * tau * 1.25, .035, side ? edge : colour);
+              a + delta * tau * 1.25, .045, side ? edge : colour);
           }
         }
       }

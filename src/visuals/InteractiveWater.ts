@@ -6,6 +6,8 @@ import { LakeReflection, reflectInLake } from './LakeReflection';
 
 const MAX_RIPPLES = 8;
 const MAX_CONTACTS = 6; // Three lake crates and up to three ice constructs.
+const SPLASH_THRESHOLD = 1.16; // Wading footsteps reach 1.15.
+const SPLASH_LIFETIME = 0.85;
 
 // Identical displacements keep the floating leaves attached through impacts.
 const WAVE_GLSL = `
@@ -52,11 +54,95 @@ export interface WaterBounds {
   surfaceY: number;
 }
 
+/** The wave ring buffer also drives a short crown and a fan of falling drops.
+ *  All simultaneous impacts share one mesh, hidden between splashes. */
+function makeSpray(surface: THREE.ShaderMaterial, bounds: WaterBounds): THREE.Mesh {
+  const strips = 24; // 8 curved sheets and 16 droplets per impact
+  const geo = new THREE.InstancedBufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute([
+    -1,0,0, 1,0,0, -1,.36,0, 1,.36,0, -1,.74,0, 1,.74,0, -1,1,0, 1,1,0,
+  ], 3));
+  geo.setIndex([0,1,2, 2,1,3, 2,3,4, 4,3,5, 4,5,6, 6,5,7]);
+  geo.instanceCount = MAX_RIPPLES * strips;
+  const { minX, maxX, minZ, maxZ, surfaceY } = bounds;
+  geo.boundingSphere = new THREE.Sphere(
+    new THREE.Vector3((minX+maxX)/2, surfaceY, (minZ+maxZ)/2),
+    .5 * Math.hypot(maxX-minX, maxZ-minZ) + 4
+  );
+  const { uRipples, uTime, uSunColor, uSkyHorizon } = surface.uniforms;
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { uRipples, uTime, uSunColor, uSkyHorizon, uLevel: { value: surfaceY } },
+    transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    vertexShader: `
+      uniform vec4 uRipples[${MAX_RIPPLES}];
+      uniform float uTime, uLevel;
+      varying vec2 vFoam;
+      void main() {
+        vec4 hit = uRipples[gl_InstanceID / ${strips}];
+        float t = uTime - hit.z;
+        if (hit.w <= ${SPLASH_THRESHOLD} || t < 0. || t >= ${SPLASH_LIFETIME}) {
+          gl_Position = vec4(2., 2., 2., 1.);
+          return;
+        }
+        float i = float(gl_InstanceID % ${strips});
+        float seed = fract(sin(i*17.16 + hit.z) * 541.29);
+        float force = smoothstep(${SPLASH_THRESHOLD}, 1.8, hit.w);
+        float a = i*2.39996 + hit.z;
+        float h = position.y;
+        vec3 center = vec3(hit.x, uLevel, hit.y);
+        if (i < 8.) {
+          float u = min(1., t / (.29 + .11*seed));
+          float height = 4.*u*(1.-u) * (.24+.40*seed) * (.56+.44*force);
+          float theta = i*.7854 + hit.z + h*(seed-.5)*.32
+                      + position.x * mix(.44,.012,h*(2.-h));
+          vec2 dir = vec2(cos(theta),sin(theta));
+          center.xz += dir * (.21 + 3.1*t + h*h*.28);
+          center.y += h * height - .04;
+          vFoam = vec2(h, (.38 + .55*h) * (1.-smoothstep(.48,1.,u)));
+          gl_Position = projectionMatrix * viewMatrix * vec4(center,1.);
+        } else {
+          vec2 velocity = vec2(cos(a),sin(a)) * (1.52 + 2.02*fract(seed*5.7));
+          float launch = (2.35 + 1.72*seed) * (.69 + .31*force);
+          float height = t*(launch - 4.905*t);
+          center.xz += velocity * (t+.09);
+          center.y += height;
+          vec4 mv = viewMatrix * vec4(center,1.);
+          vec3 speed = vec3(velocity.x, launch - 9.81*t, velocity.y);
+          vec2 axis = normalize((mat3(viewMatrix)*speed).xy + .0001);
+          float size = (.022 + .027*seed) * (.68+.32*force);
+          float width = 4.*h*(1.-h);
+          mv.xy += size * (axis*(h-.5)*3.8 + vec2(-axis.y,axis.x)*position.x*width);
+          vFoam = vec2(.62 + .38*h, smoothstep(0.,.105,height));
+          gl_Position = projectionMatrix * mv;
+        }
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uSunColor, uSkyHorizon;
+      varying vec2 vFoam;
+      void main() {
+        vec3 light = .35*uSunColor + .65*uSkyHorizon;
+        gl_FragColor = vec4(mix(vec3(.13,.67,.8),vec3(1.5,1.7,1.8),vFoam.x)*light,vFoam.y);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }
+    `,
+  });
+  mat.forceSinglePass = true;
+  const spray = new THREE.Mesh(geo, mat);
+  spray.name = 'Lake impact spray';
+  spray.visible = false;
+  spray.renderOrder = 1;
+  return spray;
+}
+
 /** Optically deep glacial water over the sandbox's flat wading floor. */
 export class InteractiveWater {
   public readonly group = new THREE.Group();
   readonly reflection: LakeReflection;
   private readonly mat: THREE.ShaderMaterial;
+  private readonly spray: THREE.Mesh;
+  private sprayUntil = 0;
   private readonly ripples = Array.from({ length: MAX_RIPPLES }, () => new THREE.Vector4(0, 0, 0, 0));
   private readonly toBox = Array.from({ length: MAX_CONTACTS }, () => new THREE.Matrix4());
   private readonly contactState = new WeakMap<SandboxBody, { halfSize: THREE.Vector3; wet: boolean }>();
@@ -199,19 +285,26 @@ export class InteractiveWater {
           float shelf = .35 + .21*sin(dot(p, vec2(1.8,.75))) + .15*sin(dot(p,vec2(-.83,2.33)));
           float edge = min(min(shore.x, shore.y) - shelf, island);
           float agitation = dot(capillary, vec2(0.045, 0.024)) + vSlope.x * 0.6;
-          float depth = smoothstep(0.1, 3.2, edge + agitation + 0.25 * sin(p.x + p.y * 0.7));
+          // A narrow colour break at the edge of the sandbar, then deep blue.
+          float bed = edge + agitation + .34 * sin(p.x + p.y * .7);
+          float depth = .63 * smoothstep(.1,3.8,bed) + .37 * smoothstep(1.28,1.74,bed);
           float light = smoothstep(0.015, 0.75, dot(uSkyHorizon, vec3(0.5, 0.35, 0.15)));
+          float dusk = smoothstep(.40,.92,uSunColor.r - uSunColor.b);
+          float day = (1. - dusk) * light;
           vec3 tint = mix(vec3(0.1, 0.19, 0.32), vec3(1.0), light);
-          vec3 water = mix(vec3(.078,.253,.208), vec3(.018,.074,.113), depth) * tint;
+          vec3 shallows = mix(vec3(.078,.253,.208), vec3(.047,.405,.317), day);
+          vec3 water = mix(shallows, vec3(.013,.078,.132), depth) * tint;
+          water += vec3(.002,.023,.025) * day * smoothstep(.36,.53,gust);
 
           // Refracted caustic filaments concentrate across shallow gravel.
           vec2 lattice = sin(p * 3.2 + warp.yx * 1.35 + slope * 2.5);
           float caustic = 1.0 - smoothstep(0.02, 0.25, abs(lattice.x + lattice.y + 0.23 * warp.x));
-          water += uSunColor * caustic * (0.01 + 0.082 * light) * (1.0 - 0.94 * depth);
+          water += uSunColor * caustic * (.01 + .055 * light) * (1.0 - 0.94 * depth);
 
           vec3 ray = reflect(-V, N);
           float reflectedY = clamp(ray.y, 0.0, 1.0);
           vec3 sky = mix(uSkyHorizon, uSkyZenith, smoothstep(0.0, 0.9, reflectedY));
+          sky *= mix(vec3(1.), vec3(.44,.77,.91), day);
           // Analytic fallback reuses the painted atlas on the light path.
           if (uMirrorWeight < 1.) for (int i = 1; i >= 0; --i) {
             vec4 plane = uPlanes[i];
@@ -243,11 +336,16 @@ export class InteractiveWater {
           // A low sunset produces a long warm, broken path toward the viewer.
           vec3 H = normalize(uSunDir + V);
           float gloss = clamp(dot(H, N), 0.0, 1.0);
-          float glints = pow(gloss, 380.0) * 1.9 + pow(gloss, 48.0) * 0.27;
-          float dusk = smoothstep(0.12, 0.68, uSunColor.r - uSunColor.b);
-          float alignment = max(dot(-normalize(V.xz + vec2(0.00001)), normalize(uSunDir.xz)), 0.0);
+          float glints = pow(gloss, 380.) * mix(1.9,.86,day) + pow(gloss,48.) * mix(.27,.095,day);
+          vec2 sun = normalize(uSunDir.xz);
+          float alignment = max(dot(-normalize(V.xz + vec2(0.00001)), sun), 0.0);
           float gold = dusk * pow(alignment, 22.0) * (1.0 - smoothstep(0.34, 0.94, V.y));
           glints += gold * (0.18 + 1.6 * smoothstep(1.1, 1.95, capillary.x + capillary.y + 0.5 * crossWave.x));
+          // Wind combs short, broken flecks across the sun path. Filter them
+          // out before their spacing falls below the projected pixel size.
+          float streak = cos(dot(p,sun)*12. + 2.3*warp.y + .72*crossWave.y - uTime*2.3 + vSlope.x*12.);
+          float flecks = smoothstep(1.94,2.35,streak + .41*capillary.x + .39*capillary.y + .83*gust);
+          glints += flecks * (.15 + 1.44 * pow(alignment, 6.)) * (day + dusk);
           col += uSunColor * glints * (0.46 + 0.75 * light) * (1.0 - 0.94 * reflection);
 
           // Wet contact band, intermittent foam threads and bright ripple crests.
@@ -257,8 +355,10 @@ export class InteractiveWater {
                           * smoothstep(-.15,.65,warp.y + .47*crossWave.x);
           float contact = 1.0 - smoothstep(0.05, 0.39, vBoxEdge + agitation * 1.5);
           float lace = smoothstep(-.75,1.,.77*crossWave.x+.62*warp.y+.47*capillary.y);
+          float breaker = smoothstep(.31,.68,vRippleCrest + .085*lace);
+          float rim = smoothstep(.13,.33,length(vSlope));
           float foam = clamp(shoreFoam + contact * (0.58 + capillary.y * 0.18)
-                             + smoothstep(.18,1.,vRippleCrest) * (.076+.42*lace), 0., 1.);
+                             + breaker * (.12+.47*lace+.35*rim), 0., 1.);
           col = mix(col, vec3(0.86, 0.98, 1.0) * tint, foam);
           float alpha = mix(0.59, 0.98, clamp(depth + fresnel + foam + gold + reflection, 0.0, 1.0));
           gl_FragColor = vec4(col, alpha);
@@ -272,6 +372,8 @@ export class InteractiveWater {
     waterMesh.position.set(cx, bounds.surfaceY, cz);
     this.group.add(waterMesh);
     this.addLilyPads(w, d, cx, cz);
+    this.spray = makeSpray(this.mat, bounds);
+    this.group.add(this.spray);
   }
 
   private addLilyPads(w: number, d: number, cx: number, cz: number): void {
@@ -356,6 +458,8 @@ export class InteractiveWater {
 
   public reset(): void {
     for (const ripple of this.ripples) ripple.w = 0;
+    this.spray.visible = false;
+    this.sprayUntil = 0;
     this.mat.uniforms.uContactCount.value = 0;
   }
 
@@ -399,6 +503,18 @@ export class InteractiveWater {
     ) {
       return;
     }
+    if (strength > SPLASH_THRESHOLD) {
+      // A skill impact and its spawned ice can report the same entry.
+      for (const r of this.ripples) {
+        if (r.w > SPLASH_THRESHOLD && this.elapsed - r.z < .09 &&
+            (r.x-worldX)**2 + (r.y-worldZ)**2 < .25) {
+          r.w = Math.min(1.8, Math.max(r.w, strength));
+          return;
+        }
+      }
+      this.spray.visible = true;
+      this.sprayUntil = this.elapsed + SPLASH_LIFETIME;
+    }
     this.ripples[this.rippleCursor].set(worldX, worldZ, this.elapsed, Math.min(1.8, strength));
     this.rippleCursor = (this.rippleCursor + 1) % MAX_RIPPLES;
   }
@@ -411,6 +527,7 @@ export class InteractiveWater {
     sunDir: THREE.Vector3
   ): void {
     this.elapsed += dt;
+    this.spray.visible = this.elapsed < this.sprayUntil;
     this.mat.uniforms.uTime.value = this.elapsed;
     this.mat.uniforms.uSkyHorizon.value.copy(skyHorizon);
     this.mat.uniforms.uSkyZenith.value.copy(skyZenith);

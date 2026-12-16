@@ -92,6 +92,83 @@ describe('Rabbit rig with controller input', () => {
     expect(player.position.z).toBeCloseTo(-4.2,2);
   });
 
+  it('extends the legs on descent, then absorbs contact without moving the controller', () => {
+    const bone = (name: string) => skin().skeleton.getBoneByName('mixamorig'+name)!
+      .getWorldPosition(new THREE.Vector3());
+    const extension = () => bone('LeftFoot').distanceTo(bone('LeftUpLeg'));
+    const pose = (frames: number) => {
+      for (let i=0;i<frames;i++) rig.update(1/60);
+    };
+    player.locomotion = 'airborne';
+    player.velocity.y = 10;
+    pose(16);
+    const rising = extension();
+    player.velocity.y = -12;
+    pose(30);
+    expect(extension()).toBeGreaterThan(rising+.025);
+    player.locomotion = 'grounded';
+    player.velocity.y = 0;
+    advance({});
+    const contact = bone('Hips').y;
+    advance({},3);
+    const compressed = bone('Hips').y;
+    expect(compressed).toBeLessThan(contact-.03);
+    expect(silhouette().min.y).toBeCloseTo(0,2);
+    advance({},20);
+    expect(bone('Hips').y).toBeGreaterThan(compressed+.03);
+    expect(player.position.length()).toBeCloseTo(0,5);
+  });
+
+  it('banks the sails together through a wrapped heading and levels them on a straight glide', () => {
+    player.locomotion = 'gliding';
+    player.velocity.z = -8;
+    const wings = player.group.children.filter(m=>m.name==='Rabbit glider');
+    const bank = () => (wings[0].rotation.z+wings[1].rotation.z)*.5;
+    for (let i=0;i<45;i++) rig.update(1/60);
+    expect(bank()).toBeCloseTo(0,3);
+    for (let i=1;i<=36;i++) {
+      const a = .092*i;
+      player.group.rotation.y = a > Math.PI ? a-2*Math.PI : a;
+      rig.update(1/60);
+    }
+    expect(bank()).toBeGreaterThan(.24);
+    for (let i=0;i<30;i++) rig.update(1/60);
+    expect(Math.abs(bank())).toBeLessThan(.01);
+  });
+
+  it('keeps the wake anchored through a turn, discarding trails on teleport and landing', () => {
+    const wake = player.group.getObjectByName('Flight wake') as THREE.Mesh;
+    const left = player.group.getObjectByName('Rabbit glider')!;
+    const center = (step: number) => {
+      const pos = wake.geometry.getAttribute('position');
+      const a = new THREE.Vector3().fromBufferAttribute(pos,4*step);
+      const b = new THREE.Vector3().fromBufferAttribute(pos,4*step+1);
+      return wake.localToWorld(a.lerp(b,.5));
+    };
+    expect(wake.visible).toBe(false);
+    player.locomotion = 'gliding';
+    player.velocity.z = -8;
+    for (let i=0;i<40;i++) {
+      player.group.position.z -= 8/60;
+      rig.update(1/60);
+    }
+    expect(wake.visible).toBe(true);
+    const tip = left.localToWorld(new THREE.Vector3(-1.77,0,.2));
+    expect(center(0).distanceTo(tip)).toBeLessThan(.001);
+    player.group.rotation.y = .34;
+    player.group.position.z -= 8/60;
+    rig.update(1/60);
+    expect(center(1).distanceTo(tip)).toBeLessThan(.002);
+    player.group.position.z += 10;
+    rig.update(1/60);
+    expect(wake.visible).toBe(false);
+    rig.update(1/60);
+    expect(wake.visible).toBe(true);
+    player.locomotion = 'grounded';
+    rig.update(1/60);
+    expect(wake.visible).toBe(false);
+  });
+
   it('retains the hand grip and the four-phase socket, unfolds the wings and rides the staff', () => {
     advance({},24);
     const palm = skin().skeleton.getBoneByName('mixamorigRightHand')!;

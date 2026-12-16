@@ -49,6 +49,27 @@ describe('world impact art', () => {
     expect(strokes.visible).toBe(false);
   });
 
+  it('keeps the release trail ahead of contact along the stored impulse, including downward shots', () => {
+    const { art, strokes, blast } = fixture();
+    const axis = new THREE.Vector3(), point = new THREE.Vector3();
+    for (const direction of [new THREE.Vector3(3, 1, -4), new THREE.Vector3(0, -2, 0)]) {
+      art.reset();
+      axis.copy(direction).normalize();
+      art.emit({ ...blast, kind: 'release', phase: 'kinetic', direction });
+      direction.setScalar(0);
+      art.update(.17, .17);
+      const pos = strokes.geometry.getAttribute('position');
+      let trailing = Infinity, leading = -Infinity;
+      for (let i = 0; i < strokes.geometry.drawRange.count; i++) {
+        const projection = point.fromBufferAttribute(pos, i).dot(axis);
+        trailing = Math.min(trailing, projection);
+        leading = Math.max(leading, projection);
+      }
+      expect(trailing).toBeGreaterThan(0);
+      expect(leading).toBeGreaterThan(trailing);
+    }
+  });
+
   it('bounds chain reactions, lowers geometry on reduced quality and reuses both draws after reset', () => {
     const { art, strokes, haze, blast, scene } = fixture();
     art.emit(blast);

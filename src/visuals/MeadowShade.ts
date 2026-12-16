@@ -1,5 +1,6 @@
 import type { DataTexture, Material, IUniform } from 'three';
 import { getBrushField } from './BrushField';
+import { highlandWind } from './HighlandWind';
 
 // Broad variation in the height of the canopy and the turf beneath it.
 export function meadowGrowth(x: number, z: number): number {
@@ -16,8 +17,27 @@ export function meadowGrowth(x: number, z: number): number {
   return near * (1 - t) + far * t;
 }
 
+// A curved front and its softer wake travel down the valley. Evaluate on the
+// ground grid too, so the moving light continues through gaps in the grass.
+export const meadowWave = `
+  vec2 windFront(vec2 p, float time) {
+    float across = dot(p, vec2(.6, .8));
+    float lane = gustLane(p, time);
+    float arc = .78 * sin(across * .32 + lane * .26) + .32 * sin(across * .63 - time * .54);
+    float roll = sin(lane + arc);
+    float wake = sin(2.27 * lane + arc - time * .74);
+    float lead = smoothstep(.08, .91, roll);
+    return vec2(lead, wake);
+  }
+`;
+
 export const meadowShade = `
   uniform sampler2D uPigment;
+  // Lambert receives a radiance, foliage receives a chromaticity. Divide out
+  // the intensity so they change to the moonlit wash at the same instant.
+  float moonWash(vec3 key) {
+    return smoothstep(.1, .58, (key.b - key.r) / max(.001, max(key.r, key.b)));
+  }
   vec4 meadowPigment(vec2 p, float time) {
     vec2 uv = p / 32.;
     vec2 diagonal = mat2(.83, -.55, .55, .83) * uv;
@@ -25,12 +45,12 @@ export const meadowShade = `
     vec2 drift = vec2(-.0013, .0008) * time;
     float lobe = texture2D(uPigment, uv * .60 + drift + vec2(.29, .64)).r;
     float offset = texture2D(uPigment, diagonal * .37 + drift * .4 + vec2(.57, .17)).r;
-    float sun = .70 * lobe + .30 * offset + .16 * (strokes.g - .5);
-    return vec4(smoothstep(.41, .55, sun), strokes.gba);
+    float sun = .70 * lobe + .30 * offset + .12 * (strokes.g - .5);
+    return vec4(smoothstep(.395, .56, sun), strokes.gba);
   }
   vec3 meadowTurf(vec4 pigment) {
-    vec3 shade = mix(vec3(.023, .052, .051), vec3(.046, .084, .062), pigment.y);
-    vec3 light = mix(vec3(.325, .45, .081), vec3(.55, .70, .18), pigment.y);
+    vec3 shade = mix(vec3(.026, .070, .060), vec3(.048, .109, .073), pigment.y);
+    vec3 light = mix(vec3(.19, .37, .072), vec3(.404, .63, .123), pigment.y);
     return mix(shade, light, pigment.x);
   }
 `;
@@ -85,17 +105,25 @@ export function shadeGround(mat: Material, time: IUniform<number>, field?: { rea
       shader.uniforms.uLean = { value: field.lean };
     }
     shader.uniforms.uPigment = { value: getBrushField() };
-    shader.vertexShader = 'varying vec2 meadowXZ;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
+    const wave = field ? 'varying vec2 sweep;\n' : '';
+    shader.vertexShader = (field ? highlandWind + meadowWave + wave + 'uniform float uWindTime;\n' : '') +
+      'varying vec2 meadowXZ;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
       #include <begin_vertex>
       meadowXZ = (modelMatrix * vec4(position, 1.)).xz;
+      ${field ? 'sweep = windFront(meadowXZ, uWindTime);' : ''}
     `);
-    shader.fragmentShader = meadowShade + (field ? meadowReactions : '') +
+    shader.fragmentShader = meadowShade + (field ? meadowReactions + wave : '') +
       'varying vec2 meadowXZ; uniform float uWindTime;\n' +
       (field ? shader.fragmentShader.replace('#include <color_fragment>', `
         #include <color_fragment>
         vec4 pigment = meadowPigment(meadowXZ, uWindTime);
-        diffuseColor.rgb *= meadowTurf(pigment) * (.86 + .31 * pigment.z);
-        diffuseColor.rgb += vec3(.048, .041, .009) * pigment.x * pigment.w;
+        diffuseColor.rgb *= meadowTurf(pigment) * (.88 + .21 * pigment.z + .045 * sweep.y);
+        diffuseColor.rgb += vec3(.080, .060, .012) * pigment.x * (sweep.x + .38 * pigment.w);
+        // The shadow-casting sun/moon is the first directional light.
+        #if NUM_DIR_LIGHTS > 0
+          vec3 nightTurf = vec3(.063,.111,.135) * (.72 + .36*pigment.x + .16*pigment.y + .14*sweep.x);
+          diffuseColor.rgb = mix(diffuseColor.rgb, nightTurf, moonWash(directionalLights[0].color));
+        #endif
       `).replace('#include <opaque_fragment>', soilReactions + '\n#include <opaque_fragment>') :
         shader.fragmentShader.replace('#include <opaque_fragment>', `
           vec4 pigment = meadowPigment(meadowXZ, uWindTime);

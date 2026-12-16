@@ -84,7 +84,7 @@ export class PrtsHud {
           <button class="wa-env-btn active" data-time="day">晴昼</button>
           <button class="wa-env-btn" data-time="dusk">黄昏</button>
           <button class="wa-env-btn" data-time="night">星夜</button>
-          <button class="wa-env-btn" id="wa-gi-btn" aria-pressed="false" title="湖面实时倒影、环境反射与柔光（独立显卡推荐）">GI+</button>
+          <button class="wa-env-btn" id="wa-gi-btn" aria-pressed="false" title="湖面实时倒影、环境反射、体积光与柔光（独立显卡推荐）">GI+</button>
           <button class="wa-env-btn" id="wa-fx" aria-expanded="false" aria-controls="wa-fx-panel" title="战斗特效与镜头动效" aria-label="战斗特效与镜头动效">FX</button>
           <div class="wa-fx-panel" id="wa-fx-panel" hidden>
             <label>特效密度<select id="wa-density"><option value="1">精细</option><option value="0">轻量</option></select></label>

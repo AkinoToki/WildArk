@@ -53,7 +53,7 @@ async function bootstrap(): Promise<void> {
   function draw(dt: number): void {
     if (bloom) {
       water.reflection.capture(renderer, scene, camera);
-      bloom.render(renderer, scene, camera);
+      bloom.render(renderer, scene, camera, atmosphere.sunLight);
     } else renderer.render(scene, camera);
 
     if (dt > 0.15 || dt <= 0) return; // Ignore tab switches and compilation.
@@ -90,7 +90,7 @@ async function bootstrap(): Promise<void> {
   function impact(e: ImpactEvent): void {
     const { kind, position, strength, radius } = e;
     const wet = physics.isInWater(position);
-    if (wet) water.addRipple(position.x, position.z, 1.5 * strength);
+    if (wet) water.addRipple(position.x, position.z, kind === 'land' ? 1.2 + .54 * strength : 1.5 * strength);
     if (kind === 'explosion' || kind === 'land' || kind === 'release' || kind === 'reflect' ||
         (kind === 'cast' && e.phase === 'kinetic')) {
       foliage.wind.shock(position, radius * 1.28, strength);
@@ -151,7 +151,8 @@ async function bootstrap(): Promise<void> {
   let rig: RabbitRig | OperatorRig;
   rabbit.then(asset => {
     try {
-      rig = asset ? new RabbitRig(player,asset) : new OperatorRig(player);
+      rig = asset ? new RabbitRig(player, asset, { sun: atmosphere.sunLight, flash: feedback.light })
+                  : new OperatorRig(player);
     } catch (error) {
       console.warn('Unexpected rabbit rig. Using the field operator.',error);
       rig = new OperatorRig(player);
@@ -219,7 +220,7 @@ async function bootstrap(): Promise<void> {
     if (!next) water.reflection.dispose();
     bloom = next ? new HighlightBloom() : undefined;
     sound.playUiSwitch();
-    hud.pushLog(next ? 'GI+ 湖面倒影、环境反射与柔光已开启' : '已切换为轻量 4 光源解析式 GI');
+    hud.pushLog(next ? 'GI+ 湖面倒影、环境反射、体积光与柔光已开启' : '已切换为轻量 4 光源解析式 GI');
     return next;
   };
 
@@ -280,7 +281,7 @@ async function bootstrap(): Promise<void> {
       // Skim the eastern bank. Parallax separates the pier from the skyline.
       titleTime += Math.min(elapsed, .1);
       const arc = Math.sin(titleTime * .073);
-      camera.position.set(-6.64 + .24 * arc, 1.25 + .09 * Math.sin(titleTime * .12), 5.65 - arc * .47);
+      camera.position.set(-6.64 + .92 * arc, 1.25 + .12 * Math.sin(titleTime * .12), 5.65 - arc * .83);
       camera.lookAt(-22.2 + .28 * arc, 8.02, -12);
       camera.fov = camera.aspect < 1.2 ? 60 : window.innerHeight < 670 ? 53 : 51;
       camera.updateProjectionMatrix();

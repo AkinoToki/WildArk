@@ -19,7 +19,8 @@ function pass(fragmentShader: string, uniforms: Record<string, THREE.IUniform>):
 
 /**
  * Optional GI+ path. The main pass also supplies contact depth. Blur the
- * highlights at quarter width/height. ACES + sRGB conversion happen once,
+ * highlights and shaft visibility together at quarter width/height.
+ * ACES + sRGB conversion happen once,
  * on the final canvas pass. The DOM HUD stays outside the glow buffer.
  */
 export class HighlightBloom {
@@ -31,6 +32,36 @@ export class HighlightBloom {
   private readonly size = new THREE.Vector2();
 
   private readonly bright = pass(`
+    #include <packing>
+    uniform sampler2D zBuffer, lightDepth;
+    uniform mat4 clipToWorld, worldToSun;
+    uniform vec3 eye, lightDir;
+    // Integrate the lower air between the camera and the first surface.
+    // The directional shadow map is orthographic, so the steps stay linear.
+    float sunlitAir() {
+      float depth = texture2D(zBuffer, vUv).r;
+      vec4 end = clipToWorld * vec4(vUv * 2. - 1., depth * 2. - 1., 1.);
+      vec3 ray = end.xyz / end.w - eye;
+      float distanceToSurface = max(length(ray), .001);
+      ray /= distanceToSurface;
+      float path = min(52., distanceToSurface);
+      vec3 origin = (worldToSun * vec4(eye, 1.)).xyz;
+      vec3 delta = mat3(worldToSun) * (ray * path);
+      // Static interleaved gradient noise breaks up the steps without flicker.
+      float jitter = fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(.06711,.005837))));
+      float sum = 0.;
+      for (int i = 0; i < 10; i++) {
+        float t = (float(i) + jitter) * .1;
+        vec3 uvz = origin + delta * t;
+        float z = unpackRGBAToDepth(texture2D(lightDepth, uvz.xy));
+        vec3 edge = abs(uvz * 2. - 1.);
+        float inside = 1. - smoothstep(.87, 1., max(max(edge.x, edge.y), edge.z));
+        float visibility = mix(1., step(uvz.z - .0002, z), inside);
+        sum += visibility * (1. - smoothstep(3., 22., eye.y + ray.y * path * t));
+      }
+      float facing = clamp(dot(ray, lightDir), 0., 1.);
+      return sum * (path / 520.) * (.065 + .935 * pow(facing, 6.));
+    }
     vec3 highlight(vec2 uv) {
       vec3 c = texture2D(source, uv).rgb;
       float peak = max(c.r, max(c.g, c.b));
@@ -39,20 +70,24 @@ export class HighlightBloom {
     void main() {
       vec2 d = stepUV * vec2(1., -1.);
       gl_FragColor = vec4(.25 * (highlight(vUv + stepUV) + highlight(vUv - stepUV)
-                         + highlight(vUv + d) + highlight(vUv - d)), 1.);
-    }`, { source: { value: this.sceneRT.texture }, stepUV: { value: new THREE.Vector2() } });
+                         + highlight(vUv + d) + highlight(vUv - d)), sunlitAir());
+    }`, { source: { value: this.sceneRT.texture }, stepUV: { value: new THREE.Vector2() },
+      zBuffer: { value: this.sceneRT.depthTexture }, lightDepth: { value: null },
+      clipToWorld: { value: new THREE.Matrix4() }, worldToSun: { value: new THREE.Matrix4() },
+      eye: { value: new THREE.Vector3() }, lightDir: { value: new THREE.Vector3() } });
 
   private readonly blur = pass(`
     void main() {
       vec2 a = stepUV * 1.384615, b = stepUV * 3.230769;
-      vec3 c = texture2D(source, vUv).rgb * .227027;
-      c += (texture2D(source, vUv + a).rgb + texture2D(source, vUv - a).rgb) * .316216;
-      c += (texture2D(source, vUv + b).rgb + texture2D(source, vUv - b).rgb) * .070270;
-      gl_FragColor = vec4(c, 1.);
+      vec4 c = texture2D(source, vUv) * .227027;
+      c += (texture2D(source, vUv + a) + texture2D(source, vUv - a)) * .316216;
+      c += (texture2D(source, vUv + b) + texture2D(source, vUv - b)) * .070270;
+      gl_FragColor = c;
     }`, { source: { value: this.glow.texture }, stepUV: { value: new THREE.Vector2() } });
 
   private readonly combine = pass(`
     uniform sampler2D bloom;
+    uniform vec3 airTint;
     uniform sampler2D zBuffer;
     uniform vec2 projectionZ;
     float eyeDepth(vec2 uv) {
@@ -74,17 +109,19 @@ export class HighlightBloom {
                         + cavity(z,stepSize*.47) + cavity(z,stepSize*vec2(.47,-.47));
         c *= 1. - .072*occlusion*(1.-smoothstep(23.,39.,z));
       }
-      c += .42 * texture2D(bloom, vUv).rgb;
+      vec4 glow = texture2D(bloom, vUv);
+      c += .42 * glow.rgb + airTint * glow.a * smoothstep(1., 9., z);
       gl_FragColor = vec4(c, 1.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }`, { source: { value: this.sceneRT.texture }, bloom: { value: this.glow.texture },
       zBuffer: { value: this.sceneRT.depthTexture }, projectionZ: { value: new THREE.Vector2() },
-      stepUV: { value: new THREE.Vector2() } });
+      airTint: { value: new THREE.Color() }, stepUV: { value: new THREE.Vector2() } });
 
   private readonly quad = new FullScreenQuad(this.bright);
 
-  public render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera): void {
+  public render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera,
+                sun: THREE.DirectionalLight): void {
     const { x, y } = renderer.getDrawingBufferSize(this.size);
     const w = Math.ceil(x / 4), h = Math.ceil(y / 4);
     this.sceneRT.setSize(x, y);
@@ -95,7 +132,15 @@ export class HighlightBloom {
     renderer.render(scene, camera);
 
     renderer.setRenderTarget(this.glow);
-    this.bright.uniforms.stepUV.value.set(1 / x, 1 / y);
+    const u = this.bright.uniforms;
+    u.stepUV.value.set(1 / x, 1 / y);
+    u.lightDepth.value = sun.shadow.map?.texture ?? null;
+    u.clipToWorld.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse);
+    u.worldToSun.value.copy(sun.shadow.matrix);
+    u.eye.value.setFromMatrixPosition(camera.matrixWorld);
+    u.lightDir.value.copy(sun.position).normalize();
+    this.combine.uniforms.airTint.value.copy(sun.color).multiplyScalar(
+      sun.shadow.map ? .077 * Math.min(1, sun.intensity / 4) : 0);
     this.quad.material = this.bright;
     this.quad.render(renderer);
 

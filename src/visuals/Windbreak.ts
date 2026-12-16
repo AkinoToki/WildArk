@@ -171,11 +171,14 @@ export function createWindbreak(light: Record<string, THREE.IUniform>): THREE.Gr
         if(stamp.a<.42) discard;
         float sun = vUv.y + dot(vAxis,uSunDir)*(vUv.x-.5)*.43;
         float wash = smoothstep(.12,.62,stamp.r*.78 + sun*.15 + vSeed.x*.15 + vSeed.y*.14);
-        vec3 slate = vec3(.015,.033,.035);
-        vec3 olive = vec3(.079,.112,.069)*mix(vec3(1.),uSunColor,.21);
+        vec3 slate = vec3(.011,.041,.046);
+        vec3 olive = vec3(.09,.178,.068)*mix(vec3(1.),uSunColor,.21);
         vec3 leaf = mix(slate,olive,wash);
-        float catchlight = smoothstep(.09,.70,stamp.g) * smoothstep(.54,1.08,sun*.51 + vSeed.x*.46 + vSeed.y*.44);
-        leaf = mix(leaf,vec3(.41,.43,.23)*mix(vec3(1.),uSunColor,.42),catchlight*.81);
+        float catchlight = smoothstep(.06,.67,stamp.g) * smoothstep(.46,.98,sun*.51 + vSeed.x*.46 + vSeed.y*.44);
+        leaf = mix(leaf,vec3(.47,.62,.15)*mix(vec3(1.),uSunColor,.42),catchlight*.81);
+        // Transmitted light breaks across the tips of each painted spray.
+        float edge = smoothstep(.7,.98,sun) * (1.-smoothstep(.52,.97,stamp.a));
+        leaf += vec3(.40,.48,.096)*uSunColor * edge;
         leaf = mix(leaf,vec3(.009,.018,.029)+wash*vec3(.008,.013,.014)+catchlight*.025,uNight);
         vec3 air = uHorizon*vec3(.42,.52,.59);
         gl_FragColor = vec4(mix(leaf, air, smoothstep(28.,125.,vSeed.z)*.33),1.);
