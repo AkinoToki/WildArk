@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { isGrass, meadowHeight, roadX, type MeadowReactions } from '../physics/MeadowReactions';
-import { meadowReactions, meadowShade } from './MeadowShade';
+import { meadowGrowth, meadowReactions, meadowShade } from './MeadowShade';
 import { addLandscape } from './HighlandTerrain';
 import type { WaterBounds } from './InteractiveWater';
 import type { ProceduralMaterialSet } from './ProceduralMaterials';
@@ -226,7 +226,7 @@ export class FoliageField {
         const z = shoulder ? -9 + 26 * rand() : (rand() - 0.5) * 95;
         const x = shoulder ? roadX(z) + (i % 2 ? -1 : 1) * (2.28 + rand() * 4.6) : (rand() - 0.5) * 95;
         if (!isGrass(x, z, waterBounds)) continue;
-        const patch = 0.5 + 0.5 * Math.sin(x * 0.8 - z * 0.34) * Math.cos(z * 0.72);
+        const patch = meadowGrowth(x, z);
         const roadside = z > -9 && z < 20 ? THREE.MathUtils.smoothstep(Math.abs(x - roadX(z)), 2.42, 3.28) : 1;
         const taper = 0.5 + 0.5 * roadside;
         const size = taper * (flower ? 0.76 + 0.36 * rand() : 0.49 + 0.36 * rand() + patch * 0.32);

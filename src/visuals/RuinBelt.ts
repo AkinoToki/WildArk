@@ -1,245 +1,441 @@
+import { weatherSurface } from './Weathering';
 import * as THREE from 'three';
 
 type Point = [number, number, number];
+type BeltGeometry = { positions: number[]; colors: number[] };
 
-/**
- * One static batch per compass side. All dimensions are metres in a local
- * north-facing frame. The solid forms start on or behind the 2.8 m wall cap.
- * Only the paper-thin hanging ivy projects in front of the collision plane.
- */
+const rock = [0x456263, 0x547573, 0x65817b, 0x758979, 0x526866];
+const turf = [0x7f9b49, 0x709047, 0x96a953, 0x658742];
+const canopy = [0x537840, 0x628a43, 0x75934c, 0x3e6f50, 0x77994b];
+const concrete = 0xbac1ad;
+const shell = [0xb5bfb3, 0xa9b8af, 0xc3c7b3, 0xa0aea5];
+const iron = 0x324c4b;
+const rust = 0x8c6945;
+const amber = 0xc3aa53;
+const bark = 0x574f37;
+
+function offset([x, y, z]: Point, dx: number, dy: number, dz: number): Point {
+  return [x + dx, y + dy, z + dz];
+}
+
+function interpolate(a: Point, b: Point, t: number): Point {
+  return [
+    THREE.MathUtils.lerp(a[0], b[0], t),
+    THREE.MathUtils.lerp(a[1], b[1], t),
+    THREE.MathUtils.lerp(a[2], b[2], t),
+  ];
+}
+
+/** One static visual batch per compass side, in a local north-facing frame. */
 export function createRuinBelt(lamps: THREE.MeshStandardMaterial): THREE.Group {
   const ruins = new THREE.Group();
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   mat.shadowSide = THREE.BackSide;
+  weatherSurface(mat);
   let seed = 7201;
   const roll = () => (seed = seed * 16807 % 2147483647) / 2147483647;
-  const slate = [0x627071, 0x666a65, 0x727871, 0x566060, 0x797a72];
-  const grass = [0xa9bc55, 0xb4c45c, 0x849d46, 0x8fa84c];
-  const concrete = 0xc3c2b0, iron = 0x393e41, rust = 0x93603c;
-  const positions: number[] = [], colors: number[] = [];
+  const batch: BeltGeometry = { positions: [], colors: [] };
   const color = new THREE.Color();
+  const lampPositions: Point[] = [];
+
   function tri(a: Point, b: Point, c: Point, hex: number, shade = 1): void {
-    positions.push(...a, ...b, ...c);
+    batch.positions.push(...a, ...b, ...c);
     color.setHex(hex).multiplyScalar(shade);
-    for (let i = 0; i < 3; i++) colors.push(color.r, color.g, color.b);
+    for (let i = 0; i < 3; i++) batch.colors.push(color.r, color.g, color.b);
   }
+
   function quad(a: Point, b: Point, c: Point, d: Point, hex: number, shade = 1): void {
     tri(a, b, c, hex, shade);
     tri(a, c, d, hex, shade);
   }
-  function beam(a: Point, b: Point, height: number, depth: number, hex: number): void {
-    const [x, y, z] = a, [u, v, w] = b;
-    const dy = (y - v) * 0.5 / Math.hypot(u - x, v - y);
-    const dx = (u - x) * 0.5 / Math.hypot(u - x, v - y);
-    const p = (s: number, side: number, back: number): Point => [
-      (s ? u : x) + dy * side * height,
-      (s ? v : y) + dx * side * height,
-      (s ? w : z) + back * depth / 2,
-    ];
-    const fr = [p(0, -1, 1), p(1, -1, 1), p(1, 1, 1), p(0, 1, 1)];
-    const ba = [p(0, -1, -1), p(1, -1, -1), p(1, 1, -1), p(0, 1, -1)];
-    quad(fr[0], fr[1], fr[2], fr[3], hex);
-    quad(ba[3], ba[2], ba[1], ba[0], hex);
-    for (let i = 0; i < 4; ++i) {
+
+  /** Extrude an X/Y silhouette. Each outline is counterclockwise on its near side. */
+  function section(face: Point[], depth: number, hex: number, side = hex): void {
+    const back = face.map(p => offset(p, 0, 0, -depth));
+    for (const [a, b, c] of THREE.ShapeUtils.triangulateShape(face.map(p => new THREE.Vector2(p[0], p[1])), [])) {
+      tri(face[a], face[b], face[c], hex);
+      tri(back[c], back[b], back[a], side);
+    }
+    for (let i = 0; i < face.length; i++) {
+      const j = (i + 1) % face.length;
+      const shade = face[j][0] > face[i][0] ? 0.68 : 1;
+      quad(face[j], face[i], back[i], back[j], side, shade);
+    }
+  }
+
+  function beam(a: Point, b: Point, height: number, depth: number, hex: number, taper = 1): void {
+    const direction = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+    const rise = new THREE.Vector3(-direction.y, direction.x, 0);
+    if (rise.lengthSq() < 0.00001) rise.set(0, 1, 0);
+    const across = new THREE.Vector3().crossVectors(direction, rise).setLength(depth / 2);
+    rise.setLength(height / 2);
+    const corner = (p: Point, t: number, u: number, scale: number): Point => offset(p,
+      scale * (rise.x * t + across.x * u),
+      scale * (rise.y * t + across.y * u),
+      scale * (rise.z * t + across.z * u),
+    );
+    const start = [corner(a, -1, 1, 1), corner(a, 1, 1, 1), corner(a, 1, -1, 1), corner(a, -1, -1, 1)];
+    const end = [corner(b, -1, 1, taper), corner(b, 1, 1, taper), corner(b, 1, -1, taper), corner(b, -1, -1, taper)];
+    quad(start[0], start[1], start[2], start[3], hex, 0.77);
+    quad(end[3], end[2], end[1], end[0], hex, 0.77);
+    for (let i = 0; i < 4; i++) {
       const j = (i + 1) % 4;
-      quad(fr[j], fr[i], ba[i], ba[j], hex, i === 0 ? 0.56 : 0.92);
-    }
-  }
-  // Irregular flattened canopies and heather growing on sheltered ledges.
-  function crown(x: number, y: number, z: number, r: number, hex: number): void {
-    const rim: Point[] = [];
-    for (let j = 0; j < 7; j++) {
-      const a = j * Math.PI * 2 / 7, d = r * (0.73 + 0.34 * roll());
-      rim.push([x + d * Math.cos(a), y + (0.14 - roll() * 0.28) * r, z + d * Math.sin(a) * 0.69]);
-    }
-    for (let j = 0; j < 7; j++) {
-      const n = (j + 1) % 7;
-      tri(rim[j], [x, y + 0.42 * r, z], rim[n], hex, 0.92 + 0.18 * roll());
-      tri(rim[n], [x, y - 0.31 * r, z], rim[j], hex, 0.39);
-    }
-  }
-  function pine(x: number, y: number, z: number, h: number): void {
-    const lean = (roll() - 0.5) * h * 0.63;
-    const at = (u: number, v: number): Point => [x + v * lean + u * h, y + h * v, z];
-    beam(at(0, -0.11), at(0, 0.95), h * 0.055, h * 0.05, 0x453e31);
-    for (const side of [-1, 1]) {
-      const p = at(side * 0.38, 0.69 + side * 0.09);
-      beam(at(0, 0.28), p, h * 0.044, h * 0.04, 0x453e31);
-      crown(...p, h * 0.38, 0x548448);
-    }
-    crown(...at(0.02, 0.96), h * 0.54, 0x649346);
-    crown(...at(0.1, 1.14), h * 0.31, 0x7ca643);
-  }
-  // Tapering curtains with pointed leaflets at the break.
-  function ivy(x: number, y: number, z: number, width: number, drop: number): void {
-    for (let i = 0; i < 5; i++) {
-      const u = x + width * (i / 4 - 0.5);
-      const l = drop * (0.28 + 0.72 * roll());
-      const w = width * (0.076 + roll() * 0.094);
-      const leaf = i % 2 ? 0x7c9e3d : 0x517634;
-      const k = z + 0.009 * i;
-      const a: Point = [u - 0.52 * w, y - 0.71 * l, k];
-      const b: Point = [u + 0.62 * w, y - 0.57 * l, k];
-      quad([u - w, y, k - 0.48], [u + w, y, k - 0.48], [u + w, y, k], [u - w, y, k], leaf);
-      quad([u - w, y, k], [u + w, y, k], b, a, leaf);
-      tri(a, b, [u - 0.23 * w, y - l, k], leaf, 0.84);
-      tri([u, y - 0.66 * l, k + 0.014], [u + 1.04 * w, y - 0.51 * l, k + 0.062], [u + 0.56 * w, y - 0.79 * l, k + 0.044], 0xa1bc54);
-    }
-  }
-  // Split rock columns: shaded foot, angular faces and a shallow grass shelf.
-  function crag(x: number, z: number, top: number, r: number, stone: number): void {
-    const lean = (roll() - 0.5) * r * 0.52;
-    const phase = roll();
-    const moss = grass[Math.floor(roll() * grass.length)];
-    const base: Point[] = [], rim: Point[] = [], cap: Point[] = [];
-    const bevel = Math.min(0.44, 0.12 * r);
-    for (let i = 0; i < 7; ++i) {
-      const angle = phase + i * Math.PI * 2 / 7;
-      const radius = r * (0.75 + roll() * 0.28);
-      const dx = radius * Math.cos(angle), dz = radius * Math.sin(angle) * 0.78;
-      const h = top + 0.19 * dx + 0.14 * dz + roll() * bevel;
-      base.push([x + 1.16 * dx, 1.9, z + dz * 1.12]);
-      rim.push([x + dx + lean, h - bevel, z + dz]);
-      cap.push([x + dx * 0.95 + lean, h, z + dz * 0.94]);
-    }
-    for (let i = 0; i < 7; ++i) {
-      const j = (i + 1) % 7;
-      const light = 0.73 + 0.39 * roll();
-      tri(base[i], rim[i], rim[j], stone, light);
-      tri(base[i], rim[j], base[j], stone, light * 0.69);
-      quad(rim[i], cap[i], cap[j], rim[j], moss, 0.63);
-      tri(cap[i], [x + lean, top + bevel, z], cap[j], moss, 0.86 + 0.19 * roll());
-    }
-    if (r > 2.6 && roll() > 0.44) {
-      crown(x + lean, top + bevel * 1.33, z + 0.29 * r, r * 0.63, moss);
-      crown(x + lean - 0.58 * r, top + 0.5 * bevel, z + 0.33 * r, 0.34 * r, 0x819838);
-      if (r > 3.7 && roll() > 0.55) pine(x + lean, top + bevel, z, 2.55 + roll() * 2.8);
+      quad(start[i], end[i], end[j], start[j], hex, i === 3 ? 0.65 : 1);
     }
   }
 
-  // Stepped columns, tallest at the centre of each outcrop.
+  function cable(a: Point, b: Point, sag: number, bow: number, width: number, hex: number): void {
+    let last = a;
+    for (let i = 1; i <= 12; i++) {
+      const t = i / 12, drift = 4 * t * (1 - t);
+      const next = offset(interpolate(a, b, t), drift * bow, -drift * sag, drift * 0.22);
+      beam(last, next, width, width, hex);
+      last = next;
+    }
+  }
+
+  // Offset crown layers break the silhouette around the branch tips.
+  function crown(x: number, y: number, z: number, r: number, hex: number, height = 0.47): void {
+    const rim: Point[] = [], shoulder: Point[] = [];
+    const phase = roll() * Math.PI;
+    const count = 8;
+    const lean = (roll() - 0.32) * r * 0.58;
+    for (let i = 0; i < count; i++) {
+      const a = phase + i * 2 * Math.PI / count;
+      const d = r * (0.76 + 0.25 * roll());
+      const dx = Math.cos(a) * d, dz = Math.sin(a) * d * 0.72;
+      rim.push([x + dx, y + (roll() - 0.56) * r * 0.34, z + dz]);
+      shoulder.push([x + lean + dx * 0.64, y + r * height * (0.54 + 0.62 * roll()), z + dz * 0.63]);
+    }
+    const peak: Point = [x + lean, y + r * height * 1.26, z - r * 0.15];
+    const foot: Point = [x - lean * 0.27, y - r * 0.29, z + r * 0.09];
+    for (let i = 0; i < count; i++) {
+      const j = (i + 1) % count;
+      quad(rim[i], shoulder[i], shoulder[j], rim[j], hex, 0.67 + roll() * 0.25);
+      tri(shoulder[i], peak, shoulder[j], hex, 0.91 + roll() * 0.22);
+      tri(rim[j], foot, rim[i], hex, 0.57);
+    }
+  }
+
+  function tree(x: number, y: number, z: number, h: number, wind: number): void {
+    const bend = wind * h;
+    const root: Point = [x, y - 0.38, z];
+    const fork: Point = [x + 0.10 * bend, y + h * 0.41, z - h * 0.07];
+    const neck: Point = [x + 0.49 * bend, y + h * 0.69, z + h * 0.02];
+    const top: Point = [x + bend, y + h * 0.97, z - h * 0.14];
+    beam(root, fork, h * 0.105, h * 0.082, bark, 0.69);
+    beam(fork, neck, h * 0.076, h * 0.057, bark, 0.65);
+    beam(neck, top, h * 0.045, h * 0.036, bark, 0.43);
+    for (const [dx, dz] of [[-0.28, 0.15], [0.18, 0.21], [0.03, -0.22]]) {
+      beam(offset(root, 0, h * 0.15, 0), offset(root, h * dx, 0.08, h * dz), h * 0.072, h * 0.064, bark, 0.30);
+    }
+    for (const [side, tier, lift, radius] of [[-1, 0, 0.24, 0.34], [1, 0, 0.14, 0.27], [1, 1, 0.13, 0.34], [-1, 1, 0.21, 0.25]]) {
+      const joint = tier ? neck : fork;
+      const elbow = offset(joint, h * (side * 0.20 + wind * 0.2), h * lift * 0.42, h * (tier ? -0.03 : 0.13));
+      const twig = offset(elbow, h * (side * 0.20 + wind * 0.1), h * lift * 0.58, h * (tier ? -0.12 : 0.02));
+      beam(joint, elbow, h * 0.057, h * 0.043, bark, 0.62);
+      beam(elbow, twig, h * 0.033, h * 0.027, bark, 0.33);
+      crown(...twig, h * radius, canopy[Math.floor(roll() * canopy.length)], 0.43);
+      crown(...offset(twig, side * h * 0.07, h * 0.12, -h * 0.08), h * radius * 0.56, canopy[2]);
+    }
+    crown(...top, h * 0.39, canopy[1]);
+    crown(...offset(top, h * 0.21 * Math.sign(wind), h * 0.14, -h * 0.08), h * 0.24, canopy[4]);
+  }
+
+  function leaf(stem: Point, dx: number, dy: number, r: number, hex: number): void {
+    const tip = offset(stem, r * dx, r * dy, r * 0.28);
+    const middle = interpolate(stem, tip, 0.52);
+    const ridge = offset(middle, 0, 0, r * 0.22);
+    const a = offset(middle, -dy * r * 0.26, dx * r * 0.26, r * 0.08);
+    const b = offset(middle, dy * r * 0.26, -dx * r * 0.26, 0);
+    quad(stem, a, tip, ridge, hex, 1.04);
+    quad(stem, ridge, tip, b, hex, 0.72);
+  }
+
+  // The vines follow a ledge and then peel away in curved, tapered strands.
+  function ivy(x: number, y: number, z: number, width: number, drop: number, strands = 5): void {
+    for (let i = 0; i < strands; i++) {
+      const u = x + width * (i / Math.max(1, strands - 1) - 0.5) + (roll() - 0.5) * width * 0.20;
+      const drape = drop * (0.38 + 0.62 * roll());
+      const bend = (roll() - 0.46) * width * 0.69;
+      const hex = canopy[Math.floor(roll() * canopy.length)];
+      const at = (t: number): Point => [u + bend * t + Math.sin(t * 5 + i) * width * t * 0.12,
+        y - t * drape, z + Math.sin(t * Math.PI) * width * 0.10 + 0.018 * i];
+      const count = Math.ceil(drape * 1.6) + 3;
+      let last = offset(at(0), -0.1, 0.08, -0.45);
+      for (let j = 0; j <= count; j++) {
+        const t = j / count;
+        const p = at(t);
+        const size = Math.min(width * 0.28, 0.74) * (1.28 - t) * (0.65 + roll() * 0.47);
+        const stemWidth = 0.021 * (1.34 - t);
+        quad(offset(last, -stemWidth, 0, 0), offset(p, -stemWidth, 0, 0),
+          offset(p, stemWidth, 0, 0), offset(last, stemWidth, 0, 0), canopy[3]);
+        leaf(p, j % 2 ? -1 : 1, -0.48 - 0.37 * roll(), size, j % 3 ? hex : turf[2]);
+        if (j < count * 0.55) leaf(p, j % 2 ? 0.72 : -0.72, -0.63, size * 0.85, canopy[1]);
+        last = p;
+      }
+    }
+  }
+
+  // Sloped strata with a shared geological dip. The shelf widths vary down the cliff.
+  function crag(x: number, z: number, foot: number, top: number, r: number, stone: number, green = true): void {
+    const lean = (roll() * 0.47 - 0.55) * r;
+    const phase = roll() * 0.9;
+    const moss = turf[Math.floor(roll() * turf.length)];
+    const h = top - foot;
+    const profile = r < 2.7
+      ? [[0, 1.21], [0.48, 1.05], [0.82, 0.87], [1, 0.62]]
+      : [[0, 1.21], [0.35, 1.05], [0.44, 1.10], [0.67, 0.88], [0.73, 0.93], [0.92, 0.72], [1, 0.58]];
+    const count = r < 2.7 ? 7 : 9;
+    const rings: Point[][] = profile.map(() => []);
+    for (let i = 0; i < count; i++) {
+      const a = phase + i * Math.PI * 2 / count;
+      const d = r * (0.75 + roll() * 0.41);
+      const dx = d * Math.cos(a), dz = d * Math.sin(a) * 0.72;
+      const dip = 0.18 * dx + 0.12 * dz;
+      const seam = (roll() - 0.5) * Math.min(1.4, h * 0.14);
+      for (let j = 0; j < profile.length; j++) {
+        const [t, inset] = profile[j];
+        const rim = inset + (roll() - 0.5) * 0.095;
+        rings[j].push([x + dx * rim + lean * t, foot + h * t + dip + seam * (0.68 + t), z + dz * rim - 0.16 * r * t]);
+      }
+    }
+    const crest: Point = [x + lean + r * 0.10, top + r * 0.10, z - 0.22 * r];
+    for (let i = 0; i < count; i++) {
+      const j = (i + 1) % count;
+      const light = 0.76 + 0.39 * roll();
+      for (let row = 1; row < rings.length; row++) {
+        const [a, b, c, d] = [rings[row - 1][i], rings[row][i], rings[row][j], rings[row - 1][j]];
+        const shelf = profile.length > 4 && (row === 2 || row === 4);
+        const hex = green && row === rings.length - 1 && i % 3 !== 1 ? moss : stone;
+        const shade = light * (shelf ? 0.73 : 0.89 + 0.20 * roll());
+        tri(a, b, c, hex, shade);
+        tri(a, c, d, hex, shade * (0.87 + 0.17 * roll()));
+      }
+      const rim = rings[rings.length - 1];
+      tri(rim[i], crest, rim[j], green ? moss : stone, 0.82 + 0.22 * roll());
+    }
+    if (green && r > 2.2) {
+      const p = offset(crest, 0.14 * r, -0.12 * r, 0.23 * r);
+      crown(...p, r * 0.36, canopy[1]);
+      crown(...offset(p, -0.24 * r, -0.10 * r, 0.12 * r), r * 0.26, moss);
+    }
+  }
+
   function ridge(x: number, span: number, height: number): void {
-    for (let i = 0; i < 18; ++i) {
-      const t = roll() * 2 - 1;
-      const rear = i < 8;
-      const size = rear ? 3.6 + roll() * 3.3 : 1.8 + roll() * 2.5;
-      const h = height * (1 - Math.abs(t) * 0.78) * (rear ? 0.72 + 0.40 * roll() : 0.22 + 0.35 * roll());
-      crag(x + span * t, rear ? -58 - roll() * 5 : -52 - roll() * 1.6, 3.4 + h, size, slate[i % slate.length]);
+    // Shared larger masses keep the ledges rooted. Smaller pieces taper into scree.
+    for (const [u, z, h, r] of [[0, -61.5, 0.98, 6.1], [-0.37, -61.8, 0.78, 5.5], [0.36, -60.7, 0.62, 5.4],
+      [-0.70, -58.7, 0.47, 4.5], [0.66, -58.9, 0.48, 4.9], [-0.20, -55.8, 0.65, 4.8],
+      [0.21, -55.2, 0.39, 4.2], [0.51, -53.6, 0.23, 3.1], [-0.52, -54.2, 0.27, 3.5]]) {
+      crag(x + span * u, z, 0.45, 2 + height * h, r, rock[Math.floor(roll() * rock.length)]);
     }
+    for (let i = 0; i < 10; i++) {
+      const u = (roll() - 0.5) * 2.1;
+      crag(x + span * u, -51.7 - roll() * 2.7, 0.43, 1.9 + (1 - Math.abs(u) * 0.69) * height * roll() * 0.17,
+        0.75 + roll() * 2.4, rock[i % rock.length], i % 3 !== 1);
+    }
+    tree(x - 1.6, 2.2 + height * 0.98, -61.2, 3.3 + height * 0.13, -0.46);
+    tree(x - span * 0.20 - 1.35, 2.1 + height * 0.65, -55.8, 2.55 + height * 0.10, 0.36);
+    tree(x + span * 0.68 - 1.1, 2.1 + height * 0.48, -58.8, 2.3 + height * 0.07, 0.28);
   }
 
-  // Broken elevated conveyor. A through-opening and saddle cables keep sky
-  // visible between the cliff and the surviving span.
-  function span(x: number, z: number, y: number): void {
-    const p = (along: number, up: number, out = 0): Point => [x + along, y + up, z + out];
-    for (const s of [-12, 0]) {
-      beam(p(s, 1 - y), p(s, -1), 3.7, 4.7, concrete);
-      beam(p(s, 1 - y, 2.36), p(s, -1, 2.36), 1.84, 0.21, 0x687373);
-      beam(p(s - 2.85, -1.1), p(s + 2.85, -1.1), 1.2, 5.3, 0x888b80);
-      for (const dx of [-1, 1]) beam(p(s, -6), p(s + dx * 4, -1.55), 0.74, 2.9, 0xaaa99b);
-    }
-    crown(...p(-8.5, 0.81, 1.34), 2.61, 0x889c43);
-    crown(...p(0.25, 0.79, 1.31), 2.28, 0x98b744);
-    beam(p(-20, 0), p(6, 0), 1.25, 5.5, concrete);
-    beam(p(-21, -0.62, 2.62), p(7, -0.62, 2.62), 0.3, 0.54, iron);
-    beam(p(-20, 0.81, 1.9), p(7, 0.81, 1.9), 0.34, 0.47, rust);
-    for (let i = 0; i < 6; i++) {
-      const from = i * 2.5 - 13;
-      beam(p(from, 0.7, 2.5), p(from, 1.92, 2.5), 0.11, 0.11, iron);
-    }
-    beam(p(-13, 1.9, 2.5), p(-0.5, 1.9, 2.5), 0.11, 0.11, iron);
-    for (const s of [-10, -8, -4.5, 1]) ivy(x + s, y + 0.63, z + 2.97, 2.5, 2 + 3 * roll());
+  function viaduct(): void {
+    const p = (u: number, v: number, w = 0): Point => [-41 + u, 19.7 + v + 0.015 * u, -56.6 + w];
+    const steel = 0x456261;
+    const wallJoint = 0x647e76;
 
-    beam(p(17, 1 - y), p(17, -3.5), 4.4, 5, 0xa6a797);
-    beam(p(14.1, -3.6), p(19.8, -3.6), 1.1, 5.5, concrete);
-    beam(p(10.8, -6.2), p(18.1, -2.3), 1.3, 4.5, concrete);
-    beam(p(11.1, -6.95, 1.9), p(18.7, -2.9, 1.9), 0.42, 0.47, rust);
-    for (let i = 0; i < 4; i++) {
-      beam(p(5.8, 0.27, i - 1.5), p(7 + roll() * 1.5, roll() * 2 - 1.1, i - 1.5), 0.14, 0.14, iron);
+    // Both double piers flare into crossheads, with recessed faces and exposed bearing seats.
+    function pier(u: number, cap: number, footing: number): void {
+      for (const w of [-2.02, 2.51]) {
+        for (let i = 0; i < 4; i++) {
+          const bottom = THREE.MathUtils.lerp(footing, cap - 2.61, i / 4);
+          const top = THREE.MathUtils.lerp(footing, cap - 2.61, (i + 1) / 4);
+          const lean = (i - 3) * 0.14;
+          section([p(u - 1.10 + lean, bottom, w), p(u + 1.25 + lean, bottom, w),
+            p(u + 1.05 + lean, top - 0.044, w), p(u - 1.04 + lean, top - 0.044, w)],
+          1.48, shell[i % shell.length], wallJoint);
+          if (w > 0) {
+            quad(p(u - 0.59 + lean, bottom + 0.20, w + 0.014), p(u + 0.53 + lean, bottom + 0.20, w + 0.014),
+              p(u + 0.46 + lean, top - 0.29, w + 0.014), p(u - 0.54 + lean, top - 0.29, w + 0.014), 0x6b8680);
+            beam(p(u - 0.67 + lean, bottom + 0.13, w + 0.08), p(u - 0.67 + lean, top - 0.09, w + 0.08),
+              0.13, 0.12, 0xa4b6a7);
+            beam(p(u + 0.62 + lean, bottom + 0.13, w + 0.08), p(u + 0.62 + lean, top - 0.09, w + 0.08),
+              0.12, 0.12, 0x93a9a0);
+            for (const a of [-0.48, 0.42]) {
+              beam(p(u + a + lean, top - 0.47, w + 0.065), p(u + a + lean, top - 0.33, w + 0.065), 0.14, 0.08, iron);
+            }
+          }
+        }
+        section([p(u - 1.16, cap - 2.64, w), p(u + 1.15, cap - 2.64, w), p(u + 2.72, cap - 0.59, w),
+          p(u + 2.81, cap, w), p(u - 2.85, cap, w), p(u - 2.83, cap - 0.58, w)], 1.65, concrete, wallJoint);
+        beam(p(u - 2.82, cap - 0.57, w + 0.07), p(u + 2.77, cap - 0.57, w + 0.07), 0.17, 0.18, iron);
+        beam(p(u - 1.53, cap + 0.11, w - 0.69), p(u + 1.52, cap + 0.11, w - 0.69), 0.27, 1.56, iron);
+      }
+      beam(p(u, cap - 0.55, 2.1), p(u, cap - 0.55, -3.58), 0.85, 1.40, 0x9bad9f);
+      beam(p(u, footing + 1.25, 3.06), p(u, footing + 1.25, -3.71), 1.24, 3.4, 0x788f84);
+      // Oxide and water run-off under the front bearing.
+      quad(p(u - 0.48, cap - 0.80, 2.525), p(u + 0.16, cap - 0.80, 2.525),
+        p(u + 0.10, cap - 2.31, 2.525), p(u - 0.22, cap - 2.49, 2.525), 0x798e76);
     }
-    for (const a of [0, 1]) {
-      const c = (t: number) => p(5.9 + 11 * t, -3 * t - (24 - 11 * a) * t * (1 - t), 2 - a * 3);
-      for (let j = 0; j < 10; j++) beam(c(j / 10), c((j + 1) / 10), 0.105, 0.105, iron);
+
+    pier(-12.95, -2.51, -17.4);
+    pier(-0.75, -2.51, -17.45);
+    pier(19.30, -5.20, -17.7);
+    const mark = -0.75;
+    for (let i = 0; i < 3; i++) {
+      const u = mark - 0.66 + i * 0.44;
+      quad(p(u, -7.4, 2.54), p(u + 0.20, -7.4, 2.54), p(u + 0.54, -6.68, 2.54), p(u + 0.32, -6.68, 2.54), amber);
     }
-    for (let i = 0; i < 4; i++) {
-      const u = 15.78 + i * 0.63;
-      beam(p(u, -5.9, 2.36), p(u + 0.48, -4.9, 2.36), 0.33, 0.06, 0xf0ca4e);
+    for (const u of [mark - 0.70, mark + 0.72]) {
+      beam(p(u, -5.22, 2.64), p(u + 0.16, -12.5, 2.64), 0.12, 0.16, iron);
+      for (let v = -11.25; v < -5.8; v += 1.48) {
+        beam(p(u - 0.23, v, 2.61), p(u + 0.29, v, 2.61), 0.12, 0.15, rust);
+      }
     }
-    ivy(x + 17, y - 3, z + 2.78, 2.3, 6);
-    const post = p(-14, 7);
-    beam(p(-14, 0.55), post, 0.52, 0.52, iron);
-    beam(p(-16, 6), p(-12, 6), 0.39, 0.44, rust);
-    beam(p(-11, 0.55), p(-14, 5), 0.25, 0.25, iron);
+
+    // Slab joints register across the paired I-girders. The deck tears ahead of the steel.
+    const joints = [-22.8, -17.9, -13.4, -8.0, -3.6, 1.2, 5.85];
+    for (let i = 1; i < joints.length; i++) {
+      const start = joints[i - 1] + 0.036, end = joints[i] - 0.036;
+      section([p(start, -0.66, 3.05), p(end - 0.25, -0.66, 3.05), p(end, -0.44, 3.05),
+        p(end, 0.20, 3.05), p(start, 0.20, 3.05)], 5.87, shell[i % shell.length], 0x788b81);
+      beam(p(start + 0.06, 0.095, 3.105), p(end - 0.03, 0.095, 3.105), 0.18, 0.17, shell[(i + 2) % shell.length]);
+      quad(p(start + 0.25, -0.20, 3.055), p(end - 0.33, -0.20, 3.055),
+        p(end - 0.64, -0.47, 3.055), p(start + 0.14, -0.47, 3.055), 0x869c90);
+      const stain = THREE.MathUtils.lerp(start, end, 0.25 + 0.5 * roll());
+      tri(p(stain - 0.44, -0.08, 3.063), p(stain + 0.12, -0.08, 3.063), p(stain - 0.18, -0.62, 3.063), 0x789183);
+    }
+    section([p(5.84, -0.68, 3.05), p(6.49, -0.61, 3.05), p(6.23, -0.31, 3.05), p(7.38, -0.17, 3.05),
+      p(7.81, 0.14, 3.05), p(5.84, 0.21, 3.05)], 2.21, 0xa9b6a8, wallJoint);
+    section([p(5.84, -0.65, 0.80), p(7.96, -0.63, 0.80), p(9.06, -0.29, 0.80), p(8.34, 0.19, 0.80),
+      p(5.84, 0.20, 0.80)], 3.61, 0xaebbaa, wallJoint);
+
+    for (const w of [2.01, -2.11]) {
+      const end = w > 0 ? 8.45 : 10.24;
+      beam(p(-22.89, -1.57, w), p(5.60, -1.57, w), 1.67, 0.31, steel);
+      beam(p(-22.89, -0.79, w), p(end - 0.31, -0.79, w), 0.24, 0.91, 0x5f7970);
+      beam(p(-22.89, -2.36, w), p(5.58, -2.36, w), 0.29, 0.97, iron);
+      section([p(5.55, -2.42, w + 0.16), p(end - 0.58, -2.53, w + 0.16), p(end, -1.27, w + 0.16),
+        p(end - 0.31, -0.80, w + 0.16), p(5.55, -0.73, w + 0.16)], 0.33, steel, iron);
+      beam(p(5.51, -2.36, w), p(end - 0.30, -2.38, w), 0.27, 0.95, rust, 0.58);
+      for (const u of [-21.7, -18.1, -14.9, -11.2, -7.4, -3.0, 0.97, 4.9]) {
+        beam(p(u, -2.31, w + 0.19), p(u, -0.82, w + 0.19), 0.27, 0.16, 0x789287);
+        for (const v of [-2.13, -1.14]) {
+          beam(p(u - 0.07, v, w + 0.31), p(u + 0.07, v, w + 0.31), 0.13, 0.11, iron);
+        }
+      }
+    }
+    for (const u of [-20.2, -16.9, -12.0, -8.2, -4.3, 0.7, 4.2, 7.0]) {
+      beam(p(u, -1.59, -2.63), p(u, -1.59, 2.66), 0.48, 0.39, iron);
+      beam(p(u, -2.19, -2.10), p(u + 1.72, -1.86, 2.14), 0.19, 0.24, 0x526a60);
+    }
+    for (const u of [-19.3, -16.2, -13.1, -5.4, -1.8, 1.5, 4.5]) {
+      const height = u === 4.5 ? 0.75 : 1.62;
+      beam(p(u, 0.17, 2.63), p(u + (u === 4.5 ? 0.40 : 0), height, 2.63), 0.16, 0.15, iron);
+    }
+    for (const [u, v] of [[-20.3, -12.8], [-5.6, 1.7]]) {
+      beam(p(u, 1.61, 2.63), p(v, 1.61, 2.63), 0.145, 0.16, steel);
+      beam(p(u + 0.16, 0.83, 2.63), p(v, 0.83, 2.63), 0.11, 0.13, rust);
+    }
+    beam(p(1.53, 1.62, 2.63), p(4.23, 1.05, 2.85), 0.14, 0.14, iron);
+    beam(p(4.23, 1.05, 2.85), p(5.72, 0.63, 3.39), 0.13, 0.13, steel);
+    for (const u of [-12.79, -0.71, 4.22]) {
+      beam(p(u - 0.85, -1.35, 2.43), p(u - 0.19, -1.35, 2.43), 0.31, 0.24, iron);
+      lampPositions.push(p(u - 0.52, -1.37, 2.58));
+    }
+
+    // The far fragment rotated down around its surviving pier. End shapes and rebar stagger in depth.
+    const q = (u: number, v: number, w = 0): Point => p(u, v - 3.60 + (u - 19.2) * 0.42, w);
+    for (const [start, end] of [[13.59, 16.59], [16.66, 20.37], [20.43, 23.63]]) {
+      section([q(start, -0.68, 3.02), q(end, -0.68, 3.02), q(end, 0.29, 3.02),
+        q(start + (start < 14 ? 0.85 : 0), 0.29, 3.02)], 5.65, concrete, wallJoint);
+    }
+    for (const w of [2.03, -1.96]) {
+      const start = w > 0 ? 12.88 : 14.64;
+      beam(q(start, -1.28, w), q(23.48, -1.28, w), 0.89, 0.29, steel);
+      beam(q(start - 0.07, -0.82, w), q(23.51, -0.82, w), 0.21, 0.65, rust);
+      beam(q(start - 0.32, -1.72, w), q(23.51, -1.72, w), 0.21, 0.65, iron);
+    }
+    for (let i = 0; i < 6; i++) {
+      const w = 2.75 - 0.89 * i;
+      const lip = w > 0.8 ? 7.09 : 8.65;
+      cable(p(lip, -0.14, w), p(lip + 0.88 + roll() * 1.80, -0.48 - roll() * 1.99, w - 0.37),
+        0.15, 0.31, 0.083, i % 3 ? iron : rust);
+    }
+    cable(p(8.18, -1.71, 1.82), q(19.82, -0.85, 2.23), 2.06, -0.48, 0.095, iron);
+    cable(p(9.59, -1.16, -1.97), p(11.14, -6.21, -0.51), 0.77, 0.91, 0.092, iron);
+    cable(p(6.82, -1.72, 2.34), p(8.54, -5.22, 2.68), 0.32, 0.72, 0.086, rust);
+
+    // The western abutment has become a seed bed. Leave the central opening clear.
+    section([p(-22.5, -12.4, 2.92), p(-18.6, -12.4, 2.92), p(-19.3, -2.48, 2.92),
+      p(-21.7, -2.48, 2.92), p(-23.7, -6.0, 2.92)], 6.62, 0x92a497, wallJoint);
+    crag(-63.5, -54.3, 1.0, 14.6, 6.05, rock[1]);
+    crag(-57.9, -53.6, 0.7, 8.3, 3.96, rock[2]);
+    crag(-54.3, -52.8, 0.6, 4.1, 2.25, rock[0]);
+    crag(-41.22, -55.2, 0.7, 4.1, 2.22, rock[1]);
+    crag(-25.05, -53.9, 0.65, 4.9, 3.12, rock[2]);
+    for (const [u, v, w, r] of [[-20.85, 0.71, 1.13, 2.82], [-19.22, 0.49, 2.21, 1.85],
+      [-17.18, 0.53, 1.29, 1.15], [-21.41, -1.93, 3.51, 1.55], [-22.0, -3.38, 3.8, 1.25],
+      [-22.7, -4.63, 4.02, 1.26], [-23.66, -6.47, 4.32, 1.73], [-20.7, -6.24, 4.13, 0.88],
+      [-12.83, 0.42, 2.08, 1.20], [0.78, 0.46, -1.47, 1.35], [20.14, -2.99, 2.23, 1.83]]) {
+      crown(...p(u, v, w), r, canopy[Math.floor(roll() * canopy.length)]);
+    }
+    for (const [u, v, w, width, drop, count] of [[-21.35, 0.43, 3.15, 4.06, 6.48, 9],
+      [-20.34, -4.28, 3.43, 2.35, 4.91, 6], [-16.98, 0.31, 3.13, 1.73, 2.66, 4],
+      [-13.00, 0.36, 3.09, 1.91, 2.62, 4], [-0.41, 0.28, 3.14, 2.42, 3.71, 5],
+      [20.39, -3.23, 3.05, 2.63, 4.75, 6]]) {
+      ivy(...p(u, v, w), width, drop, count);
+    }
+    tree(...p(-20.17, 0.28, -0.8), 5.78, -0.37);
+    tree(...p(-17.51, 0.30, -1.92), 2.48, 0.27);
   }
 
   function finish(angle: number): void {
     const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(batch.positions, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(batch.colors, 3));
     geo.computeVertexNormals();
     const mesh = new THREE.Mesh(geo, mat);
     mesh.rotation.y = angle;
     mesh.castShadow = mesh.receiveShadow = true;
     ruins.add(mesh);
-    positions.length = colors.length = 0;
+    batch.positions.length = batch.colors.length = 0;
   }
 
-  // Keep the surviving maintenance lights close to the bridge rather than
-  // scattering windows uniformly across the abandoned city.
-  const bulbs = new THREE.InstancedMesh(new THREE.BoxGeometry(), lamps, 9);
-  const lamp = new THREE.Object3D();
-  for (let i = 0; i < 9; ++i) {
-    lamp.position.set(i < 6 ? -57 + i * 3.1 : -25.3, i < 6 ? 17.14 : 9.8 + (i-6)*1.47, i < 6 ? -52.08 : -52.42);
-    lamp.scale.set(i < 6 ? 1.4 : .21, i < 6 ? .22 : .62, .16);
-    lamp.updateMatrix();
-    bulbs.setMatrixAt(i, lamp.matrix);
-  }
-  ruins.add(bulbs);
-  for (let side = 0; side < 4; ++side) {
-    for (let i = 0; i < 7; i++) {
+  for (let side = 0; side < 4; side++) {
+    for (let i = 0; i < 6; i++) {
       const x = Math.sin(i * 2.38 + side) * 45;
-      crown(x, 2.95, -49.73, 2.14, 0x859d3d);
-      crown(x + 1.7, 2.88, -49.09, 1.35, 0x708d37);
-      ivy(x, 2.81, -47.98, 2.3 + roll() * 4, 0.88 + roll() * 1.15);
+      const size = 1.12 + roll() * 0.92;
+      crown(x, 2.95, -49.73, size, turf[i % turf.length]);
+      crown(x + 0.82 * size, 2.88, -49.63, size * 0.68, canopy[1]);
+      ivy(x, 2.84, -48.25, 1.25 + roll() * 2.05, 0.72 + roll() * 1.44, 4);
     }
     switch (side) {
       case 0:
-        ridge(-46, 18, 12);
+        ridge(-48, 15, 10.2);
         ridge(48, 15, 8);
-        span(-41, -55, 18);
-        // Rusting inspection rails and buttresses on the broken span.
-        for (const x of [-53,-41,-24]) {
-          for (const side of [-1,1]) {
-            const rail = x + side*1.29;
-            const height = x === -24 ? 13.75 : 16.1;
-            beam([rail,2.4,-52.54],[rail,height,-52.54],.125,.19,iron);
-            for(let j=4;j<height;j+=2.7) beam([rail-.21,j,-52.4],[rail+.21,j,-52.4],.11,.17,rust);
-          }
-        }
-        for (let q=0;q<4;q++) {
-          const u=-51+q*3;
-          beam([u,17.1,-52.33],[u+1.5,15.74,-52.33],.16,.2,iron);
-          beam([u+1.5,15.74,-52.33],[u+3,17.1,-52.33],.16,.2,iron);
-        }
-        beam([-51,15.74,-52.33],[-39,15.74,-52.33],.2,.25,iron);
+        viaduct();
         break;
       case 1:
         ridge(10, 22, 15);
-        // West intake house: daylight shows through the missing windows.
+        // The intake house reads as a skeletal frame with empty window bays.
         for (const x of [-14, -7, 0, 7]) {
           const h = x < 0 ? 19 : 13;
           beam([x, 1, -57], [x, h, -57], 1.65, 6, concrete);
-          beam([x, 1, -53.98], [x, h - 1, -53.98], 0.86, 0.12, 0x737c7b);
+          beam([x, 1, -53.98], [x, h - 1, -53.98], 0.86, 0.12, 0x607e78);
         }
         for (const h of [8, 13, 18]) {
           const end = h === 18 ? -4 : 9;
-          beam([-16, h, -57], [end, h, -57], 0.86, 6.34, 0xbabbaa);
+          beam([-16, h, -57], [end, h, -57], 0.86, 6.34, 0xa9b8a7);
           beam([-16, h, -53.79], [end, h, -53.79], 0.32, 0.15, iron);
-          ivy(end - 3, h + 0.45, -53.61, 3.55, 4.8);
+          const x = end - 3;
+          crown(x - 0.9, h + 0.53, -54.49, 1.14, canopy[1]);
+          crown(x + 0.28, h + 0.50, -53.98, 0.79, turf[2]);
+          ivy(x, h + 0.45, -53.61, 2.7, 4.45, 5);
         }
-        pine(-11, 18.42, -57, 4.36);
+        tree(-11, 18.42, -57, 4.36, 0.72);
         beam([-7, 13, -57], [0, 16, -57], 0.49, 1.62, rust);
-        beam([-15.57, 18.32, -58], [-15.57, 24.5, -58], 1.82, 2.2, iron);
+        beam([-15.57, 18.32, -58], [-15.57, 24.5, -58], 1.82, 2.2, iron, 0.84);
         beam([-15.57, 23.2, -58], [-15.57, 24.1, -58], 1.96, 2.31, rust);
         ridge(-39, 13, 8);
         break;
@@ -254,5 +450,14 @@ export function createRuinBelt(lamps: THREE.MeshStandardMaterial): THREE.Group {
     }
     finish(side * Math.PI / 2);
   }
+
+  const bulbs = new THREE.InstancedMesh(new THREE.BoxGeometry(0.72, 0.22, 0.12), lamps, lampPositions.length);
+  const lamp = new THREE.Object3D();
+  for (const [i, position] of lampPositions.entries()) {
+    lamp.position.set(...position);
+    lamp.updateMatrix();
+    bulbs.setMatrixAt(i, lamp.matrix);
+  }
+  ruins.add(bulbs);
   return ruins;
 }

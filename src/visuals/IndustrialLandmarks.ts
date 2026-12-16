@@ -340,6 +340,9 @@ export class IndustrialLandmarks {
           gl_Position = projectionMatrix * p;
           coord = uv * 2.0 - 1.0;
           opacity = mix(0.53, 0.16, mist) * (1.0 - smoothstep(0.66, 1.0, t));
+          // Fade large nearby sprays before their source leaves the frame.
+          float edge = abs(gl_Position.x) / max(.01, gl_Position.w);
+          opacity *= 1. - smoothstep(.77, .96, edge);
         }
       `,
       fragmentShader: `

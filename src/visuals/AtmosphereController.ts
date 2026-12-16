@@ -18,22 +18,22 @@ interface AtmospherePreset extends SkyPalette {
   fireflyOpacity: number;
 }
 
-const PROBE_INTENSITY = 0.58;
+const PROBE_INTENSITY = 0.34;
 
 const PRESETS: Record<TimeOfDayMode, AtmospherePreset> = {
   day: {
     dusk: 0, night: 0,
-    zenith: new THREE.Color('#3682c1'),
-    horizon: new THREE.Color('#d7e9f7'),
+    zenith: new THREE.Color('#247bbd'),
+    horizon: new THREE.Color('#cbe2e8'),
     groundBounce: new THREE.Color('#8bb374'),
-    fogColor: new THREE.Color('#c2dce8'),
-    fogDensity: 0.0083,
-    sunColor: new THREE.Color('#fff0cf'),
-    sunIntensity: 4.28,
-    sunPos: new THREE.Vector3(45, 38, -43),
+    fogColor: new THREE.Color('#a7cbda'),
+    fogDensity: 0.0077,
+    sunColor: new THREE.Color('#fff1d0'),
+    sunIntensity: 4.55,
+    sunPos: new THREE.Vector3(52, 39, -33),
     hemiSky: new THREE.Color('#a7d4ff'),
     hemiGround: new THREE.Color('#526967'),
-    hemiIntensity: 0.78,
+    hemiIntensity: 0.85,
     rimColor: new THREE.Color('#a9ccff'),
     rimIntensity: 0.52,
     exposure: 1.08,
@@ -71,14 +71,14 @@ const PRESETS: Record<TimeOfDayMode, AtmospherePreset> = {
     fogColor: new THREE.Color('#13213b'),
     fogDensity: 0.0072,
     sunColor: new THREE.Color('#87bafa'),
-    sunIntensity: 0.89,
+    sunIntensity: 1.22,
     sunPos: new THREE.Vector3(29, 20, -72),
-    hemiSky: new THREE.Color('#5879ac'),
+    hemiSky: new THREE.Color('#6a95c4'),
     hemiGround: new THREE.Color('#273756'),
     hemiIntensity: 0.82,
     rimColor: new THREE.Color('#66aaff'),
-    rimIntensity: 0.68,
-    exposure: 1.02,
+    rimIntensity: 0.86,
+    exposure: 1.11,
     starOpacity: 1.0,
     nightGlow: 1.0,
     fireflyOpacity: 1.0,
@@ -189,6 +189,7 @@ export class AtmosphereController {
     } else {
       this.scene.environment = null;
     }
+    this.applyInterpolated(this.transitionProgress);
   }
 
   // No convolution until explicit opt-in. Cache only three small sky probes,
@@ -386,7 +387,9 @@ export class AtmosphereController {
 
     const fog = this.scene.fog as THREE.FogExp2;
     fog.color.copy(p.fogColor);
-    fog.density = p.fogDensity;
+    // HDR targets mix fog in linear light before the final ACES conversion.
+    // Match the direct path's contrast on the abutments and shadowed cliff feet.
+    fog.density = p.fogDensity * (this.usePmremIbl ? .61 + .24 * p.night : 1);
 
     this.sunLight.color.copy(p.sunColor);
     this.sunLight.intensity = p.sunIntensity;

@@ -13,6 +13,7 @@ import { PrtsHud } from './ui/PrtsHud';
 import { AtmosphereController, type TimeOfDayMode } from './visuals/AtmosphereController';
 import { FoliageField } from './visuals/FoliageField';
 import { InteractiveWater } from './visuals/InteractiveWater';
+import { reflectInLake } from './visuals/LakeReflection';
 import { createProceduralMaterials } from './visuals/ProceduralMaterials';
 import { HighlightBloom } from './visuals/HighlightBloom';
 import { OperatorRig } from './visuals/OperatorRig';
@@ -44,8 +45,10 @@ async function bootstrap(): Promise<void> {
   let bloom: HighlightBloom | undefined;
   let samples = 0, frameTime = 0;
   function draw(dt: number): void {
-    if (bloom) bloom.render(renderer, scene, camera);
-    else renderer.render(scene, camera);
+    if (bloom) {
+      water.reflection.capture(renderer, scene, camera);
+      bloom.render(renderer, scene, camera);
+    } else renderer.render(scene, camera);
 
     if (dt > 0.15 || dt <= 0) return; // Ignore tab switches and compilation.
     frameTime += dt;
@@ -92,10 +95,24 @@ async function bootstrap(): Promise<void> {
 
   const foliage = new FoliageField(physics.waterBounds, mats, physics.meadow);
   const grassFire = new GrassFire(physics.meadow);
-  scene.add(foliage.group, grassFire.mesh, createRuinBelt(mats.nightWindowWarm));
+  const belt = createRuinBelt(mats.nightWindowWarm);
+  reflectInLake(belt);
+  for (const light of [atmosphere.hemiLight, atmosphere.sunLight, atmosphere.rimLight, atmosphere.bounceLight]) {
+    reflectInLake(light);
+  }
+  scene.add(foliage.group, grassFire.mesh, belt);
 
   const arena = new SandboxArena(scene, physics, mats);
-  arena.rebuild();
+  function resetArena(): void {
+    arena.rebuild();
+    water.reset();
+    for (const { state, mesh } of physics.bodies) {
+      if (mesh.position.x < -10 && (state.traits.has('ClimbableWall') || state.traits.has('Buoyant'))) {
+        reflectInLake(mesh);
+      }
+    }
+  }
+  resetArena();
 
   const player = new PlayerController(scene, camera, physics, energy, sound);
   const rig = new OperatorRig(player);
@@ -136,9 +153,10 @@ async function bootstrap(): Promise<void> {
     }
     atmosphere.setPmremIblEnabled(next);
     bloom?.dispose();
+    if (!next) water.reflection.dispose();
     bloom = next ? new HighlightBloom() : undefined;
     sound.playUiSwitch();
-    hud.pushLog(next ? 'GI+ 环境反射与柔光已开启' : '已切换为轻量 4 光源解析式 GI');
+    hud.pushLog(next ? 'GI+ 湖面倒影、环境反射与柔光已开启' : '已切换为轻量 4 光源解析式 GI');
     return next;
   };
 
@@ -199,8 +217,8 @@ async function bootstrap(): Promise<void> {
       // Skim the eastern bank. Parallax separates the pier from the skyline.
       titleTime += Math.min(elapsed, .1);
       const arc = Math.sin(titleTime * .073);
-      camera.position.set(-6.97 + .42 * arc, 1.43 + .13 * Math.sin(titleTime * .12), 7.7 - arc * .67);
-      camera.lookAt(-21.15 + .35 * arc, 6.1, -12);
+      camera.position.set(-6.82 + .32 * arc, 1.68 + .13 * Math.sin(titleTime * .12), 6.15 - arc * .57);
+      camera.lookAt(-22.1 + .35 * arc, 6.32, -12);
       camera.fov = camera.aspect < 1.2 ? 58 : window.innerHeight < 670 ? 50 : 48;
       camera.updateProjectionMatrix();
       draw(elapsed);
@@ -213,8 +231,7 @@ async function bootstrap(): Promise<void> {
     }
 
     if (snap.resetPressed) {
-      arena.rebuild();
-      water.reset();
+      resetArena();
       player.resetPosition();
       hud.pushLog('PRTS 实验场已重置！所有物件、炮台与 SP 恢复初始状态');
       sound.playUiSwitch();

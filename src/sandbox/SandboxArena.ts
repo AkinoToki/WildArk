@@ -2,6 +2,9 @@ import { buildClimbingRuins } from './ClimbingRuins';
 import { buildMeadow } from '../visuals/HighlandTerrain';
 import * as THREE from 'three';
 import { IndustrialLandmarks } from '../visuals/IndustrialLandmarks';
+import { buildTrainingMarker, getFerryLanding } from '../visuals/FerryLanding';
+import { buildLakeBank } from '../visuals/LakeBank';
+import { reflectInLake } from '../visuals/LakeReflection';
 import { canCombatUnitAct } from '../arts/ChemistryEngine';
 import type { PhysicsWorld, SandboxBody } from '../physics/PhysicsWorld';
 import type { ProceduralMaterialSet } from '../visuals/ProceduralMaterials';
@@ -32,6 +35,7 @@ export class SandboxArena {
   private turretPos = new THREE.Vector3(-26, 2.2, 26);
   private turretBody?: SandboxBody;
   private readonly industry: IndustrialLandmarks;
+  private readonly lakeBank: THREE.Group;
   private turretTimer = 0;
 
   private resonanceCorePos = new THREE.Vector3(0, 15.2, -6);
@@ -43,6 +47,8 @@ export class SandboxArena {
     this.physics = physics;
     this.mats = mats;
     this.industry = new IndustrialLandmarks(mats);
+    this.lakeBank = buildLakeBank(physics.waterBounds);
+    reflectInLake(this.lakeBank);
     this.scene.add(this.decorGroup);
   }
 
@@ -141,24 +147,7 @@ export class SandboxArena {
       this.decorGroup.add(lamp);
     }
 
-    // Concrete retaining rim around the Western Frost Lake (InteractiveWater renders the animated water)
-    const w = this.physics.waterBounds;
-    const lw = w.maxX - w.minX;
-    const ld = w.maxZ - w.minZ;
-    const cx = (w.minX + w.maxX) / 2;
-    const cz = (w.minZ + w.maxZ) / 2;
-    const rimSpecs: [number, number, number, number][] = [
-      [cx, w.minZ - 0.4, lw + 1.2, 0.8],
-      [cx, w.maxZ + 0.4, lw + 1.2, 0.8],
-      [w.minX - 0.4, cz, 0.8, ld],
-      [w.maxX + 0.4, cz, 0.8, ld],
-    ];
-    for (const [rx, rz, rw, rd] of rimSpecs) {
-      const curb = new THREE.Mesh(new THREE.BoxGeometry(rw, 0.2, rd), this.mats.concreteDark);
-      curb.position.set(rx, 0.10, rz);
-      curb.receiveShadow = true;
-      this.decorGroup.add(curb);
-    }
+    this.decorGroup.add(this.lakeBank);
   }
 
   private buildZone1GolfAndBlast(): void {
@@ -215,59 +204,34 @@ export class SandboxArena {
   }
 
   private buildZone2FrostLakeIsland(): void {
-    // Central island with warm timber dock + concrete base + glowing night lantern
-    const islandGroup = this.addCraftedBox(7, 1.6, 7, this.mats.concretePanel, 0x0f172a, 0.4);
-    const woodDeck = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.16, 6.4), this.mats.warmWood);
-    woodDeck.position.y = 0.724;
-    woodDeck.receiveShadow = true;
-    islandGroup.add(woodDeck);
-
-    const lanternPole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 2.4, 6), this.mats.rivetedIron);
-    lanternPole.position.set(-2.6, 2.0, -2.6);
-    islandGroup.add(lanternPole);
-    const lanternHead = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.48, 0.42), this.mats.nightWindowWarm);
-    lanternHead.position.set(-2.6, 3.1, -2.6);
-    islandGroup.add(lanternHead);
+    const { island, crates } = getFerryLanding(this, this.mats);
 
     this.physics.addStaticBox(
       new THREE.Vector3(-26, 0.8, -2),
       new THREE.Vector3(3.5, 0.8, 3.5),
-      islandGroup,
+      island,
       '寒湖中心岛',
       []
     );
 
     this.spawnDummy(new THREE.Vector3(-26, 1.6, -2), '重装盾卫靶机', true);
 
-    // Buoyant warm-wood plank crates floating in the interactive lake
-    for (const [cx, cz] of [
+    const cratePositions = [
       [-18, -4],
       [-18, 2],
       [-32, 4],
-    ]) {
-      const box = this.addCraftedBox(1.5, 1.5, 1.5, this.mats.warmWood, 0x451a03, 0.5);
-      // Recessed planks and strapped corners follow the floating body's rotation.
-      const straps = new THREE.InstancedMesh(new THREE.BoxGeometry(), this.mats.rivetedIron, 12);
-      const strap = new THREE.Object3D();
-      let edge = 0;
-      for (const axis of ['x','y','z'] as const) for (const u of [-.68,.68]) for (const v of [-.68,.68]) {
-        strap.scale.setScalar(.157);
-        strap.scale[axis] = 1.515;
-        strap.position.set(axis === 'x' ? 0 : u, axis === 'y' ? 0 : axis === 'x' ? u : v, axis === 'z' ? 0 : v);
-        strap.updateMatrix();
-        straps.setMatrixAt(edge++, strap.matrix);
-      }
-      box.add(straps);
+    ];
+    cratePositions.forEach(([cx, cz], index) => {
       this.physics.addDynamicBox(
         new THREE.Vector3(cx, 0.75, cz),
         new THREE.Vector3(0.75, 0.75, 0.75),
-        box,
+        crates[index],
         '浮力木箱',
         ['MovableBody', 'Buoyant', 'Flammable'],
         2.2,
         1
       );
-    }
+    });
   }
 
   private buildZone3IceBowlingSlope(): void {
@@ -532,12 +496,13 @@ export class SandboxArena {
     const mat = armored
       ? this.mats.rivetedIron.clone()
       : new THREE.MeshStandardMaterial({ color: 0xf43f5e, roughness: 0.48, metalness: 0.15 });
-    const torso = this.addCraftedBox(w, h, w, mat, 0x0f172a, 0.5);
+    const torso = armored ? buildTrainingMarker(mat) : this.addCraftedBox(w, h, w, mat, 0x0f172a, 0.5);
     g.add(torso);
 
     if (armored) {
       const shield = this.addCraftedBox(1.4, 1.6, 0.24, this.mats.hazardYellow.clone(), 0x18181b, 0.55);
       shield.position.set(0, 0, 0.72);
+      reflectInLake(shield);
       g.add(shield);
     }
 

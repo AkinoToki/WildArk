@@ -1,5 +1,12 @@
 import type { DataTexture, Material, IUniform } from 'three';
 
+// The same broad windswept seams run through the turf and its grass canopy.
+export function meadowGrowth(x: number, z: number): number {
+  const fold = Math.sin(x * 0.13 - z * 0.16 + 0.8 * Math.sin(x * 0.12 + z * 0.08));
+  const bend = Math.sin(z * 0.24 + x * 0.19);
+  return 0.5 + 0.34 * fold + 0.16 * bend;
+}
+
 // A common high-altitude cloud field across otherwise separate blade and ground draws.
 export const meadowShade = `
   vec3 meadowLight(vec3 lit, vec2 p, float time) {

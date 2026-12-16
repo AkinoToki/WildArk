@@ -1,5 +1,7 @@
+import { createWindbreak } from './Windbreak';
 import * as THREE from 'three';
 import { addRuinedSkyline, type SkylineReflection } from './RuinedSkyline';
+import { reflectInLake } from './LakeReflection';
 
 export interface SkyPalette {
   zenith: THREE.Color;
@@ -106,14 +108,16 @@ const skyFragment = skyUniforms + `
     vec2 uv = d.xz * vec2(0.40, 0.49) / (elevation + 0.24);
     uv.x -= uTime * 0.003;
     float detail = texture2D(uNoise, uv * 3.1 + uTime * 0.001).r;
-    float n = texture2D(uNoise, uv).r + (detail - 0.5) * 0.26;
-    float occlusion = texture2D(uNoise, uv - d.xz * 0.037).r;
-    float cover = smoothstep(0.54, 0.70, n) * smoothstep(0.025, 0.21, elevation);
-    float rim = 1.0 - smoothstep(0.57, 0.71, n);
-    vec3 shadow = mix(uZenith * 0.52 + uHorizon * 0.38, vec3(0.28,0.048,0.094), uDusk);
-    float illumination = clamp(1.34 - occlusion * 1.65 + rim * 0.39 + halo * 0.34, 0.0, 1.0);
+    float wisp = texture2D(uNoise, uv * 8.3 + .11*detail).r;
+    float n = texture2D(uNoise, uv).r + (detail - 0.5) * .35 + (wisp - .5) * .115;
+    float occlusion = texture2D(uNoise, uv + uSunDir.xz*.032 - d.xz*.018).r;
+    float cover = smoothstep(.59, .75, n) * smoothstep(.025, .21, elevation);
+    float rim = 1.0 - smoothstep(.59, .77, n);
+    vec3 shadow = mix(uZenith * .47 + uHorizon * .33, vec3(.245,.055,.133), uDusk);
+    float illumination = clamp(.48 + (n-occlusion)*1.9 + rim * .44 + halo * .34, 0., 1.);
     vec3 cloud = mix(shadow, uCloud, illumination);
-    cloud += uDusk * vec3(1.26, 0.19, 0.015) * (rim + halo * 0.66);
+    cloud += uDusk * vec3(1.26, 0.23, 0.026) * (rim + halo * .66);
+    cloud += uSunColor * pow(rim, 2.) * (.58 + halo) * (1.-uNight);
     col = mix(col, cloud, cover * (0.94 - core * 0.55 - uNight * 0.55));
     gl_FragColor = vec4(col, 1.0);
     #include <tonemapping_fragment>
@@ -151,14 +155,21 @@ const mistFragment = skyUniforms + `
   varying vec2 vUv;
   void main() {
     float outer = step(120.0, length(vWorld.xz));
-    vec2 uv = vUv * vec2(4.0 + outer, 0.58) + outer * vec2(0.22, 0.7);
+    vec2 uv = vUv * vec2(4.0 + outer, 1.15) + outer * vec2(0.22, 0.7);
     uv.x -= uTime * (0.005 - 0.002 * outer);
-    float density = texture2D(uNoise, uv).r + 0.25 * texture2D(uNoise, uv * 3.0).r;
-    float layer = 11.0 + outer * 3.0 + 2.0 * sin(uv.x * 12.566);
-    float border = 1.0 - smoothstep(0.0, 1.0, abs(vWorld.y - layer) / 8.0);
-    float alpha = smoothstep(0.21, 0.74, density * border);
-    vec3 col = mix(uHorizon, uCloud, 0.67) * (0.65 + density * 0.5);
-    gl_FragColor = vec4(col, alpha * 0.69);
+    float base = texture2D(uNoise, uv).r;
+    float detail = texture2D(uNoise, uv * 3.0 + vec2(.002*uTime,0.)).r;
+    float density = base + .31*(detail-.5);
+    float layer = 12. + outer*5. + 2.4*sin(uv.x*6.28318) + 4.*(detail-.5);
+    float low = 1. - smoothstep(.10, 1., abs(vWorld.y - layer) / 7.);
+    // A second long, broken ribbon crosses the buildings at mid-height.
+    float h = 25. + outer*6. + 3.*sin(uv.x*3.14159*2.) + (density-.5)*4.;
+    float high = 1. - smoothstep(.0, 1., abs(vWorld.y-h)/(3.+4.*detail));
+    float alpha = low*smoothstep(.23,.75,density) + high*smoothstep(.21,.77,density);
+    float sun = pow(max(0.,dot(normalize(vWorld-cameraPosition),uSunDir)),7.);
+    vec3 col = mix(uHorizon,uCloud,.51) * (.63 + .56*density);
+    col += uSunColor * (.16+.39*uDusk) * sun * (1.-uNight);
+    gl_FragColor = vec4(col, alpha * .66);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }
@@ -178,7 +189,7 @@ const valleyFragment = skyUniforms + `
     float fog = (1. - smoothstep(.08, 1., h)) * smoothstep(0., .85, density);
     float phase = pow(max(0., dot(dir, uSunDir)), 8.);
     vec3 mist = mix(uHorizon, uCloud, .34) + uSunColor * (.06 + .5 * phase) * (1. - uNight);
-    gl_FragColor = vec4(mist, fog * (.39 + .24 * phase) * smoothstep(8., 50., length(v)));
+    gl_FragColor = vec4(mist, fog * (.17 + .22 * phase) * smoothstep(8., 50., length(v)));
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }
@@ -262,6 +273,7 @@ export class EnvironmentBackdrop {
     // Pin the sky at infinity. Rendering after opaque objects skips hidden sky pixels.
     sky.frustumCulled = false;
     sky.renderOrder = 999;
+    reflectInLake(sky);
     scene.add(sky);
     this.reflectionScene.add(sky.clone());
 
@@ -277,7 +289,8 @@ export class EnvironmentBackdrop {
     const ridges = new THREE.Mesh(buildRidges(), new THREE.ShaderMaterial({
       uniforms: this.uniforms, vertexShader, fragmentShader: ridgesFragment, side: THREE.DoubleSide,
     }));
-    scene.add(ridges, cliffSwifts(this.uniforms));
+    reflectInLake(ridges);
+    scene.add(ridges, cliffSwifts(this.uniforms), createWindbreak(this.uniforms));
     const mist = new THREE.ShaderMaterial({
       uniforms: this.uniforms, vertexShader, fragmentShader: mistFragment,
       side: THREE.BackSide, transparent: true, depthWrite: false,
@@ -286,10 +299,12 @@ export class EnvironmentBackdrop {
       uniforms: this.uniforms, vertexShader, fragmentShader: valleyFragment,
       side: THREE.BackSide, transparent: true, depthWrite: false,
     });
-    for (const radius of [151, 98, 64, 45]) {
-      const bank = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, 24, 64, 1, true), radius > 90 ? mist : valley);
-      bank.position.y = 12;
+    for (const radius of [151, 85, 64, 45]) {
+      const height = radius > 80 ? 44 : 24;
+      const bank = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, height, 64, 1, true), radius > 80 ? mist : valley);
+      bank.position.y = height / 2;
       bank.renderOrder = -radius;
+      if (radius > 80) reflectInLake(bank);
       scene.add(bank);
     }
   }

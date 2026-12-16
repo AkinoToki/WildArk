@@ -1,6 +1,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
-import { shadeGround } from './MeadowShade';
+import { buildHighlandRim } from './HighlandRim';
+import { meadowGrowth, shadeGround } from './MeadowShade';
 import { bank, roadX } from '../physics/MeadowReactions';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import type { ProceduralMaterialSet } from './ProceduralMaterials';
@@ -15,8 +16,8 @@ export function buildMeadow(physics: PhysicsWorld, mats: ProceduralMaterialSet):
   const colors = [];
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), z = p.getZ(i);
-    const wave = Math.sin(x * 0.34 + z * 0.14) * Math.cos(z * 0.25) + Math.sin(x * 0.27 - z * 0.4) * 0.55;
-    colors.push(0.8 + wave * 0.14, 0.91 + wave * 0.07, 0.94 - wave * 0.12);
+    const growth = meadowGrowth(x, z);
+    colors.push(0.64 + 0.28 * growth, 0.83 + 0.12 * growth, 0.99 - 0.25 * growth);
     p.setY(i, 0.5 + bank(x, z)); // local to the unchanged box at y = -0.5
   }
   geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
@@ -42,50 +43,6 @@ export function buildMeadow(physics: PhysicsWorld, mats: ProceduralMaterialSet):
   ).setFriction(ground.collider.friction()).setRestitution(ground.collider.restitution());
   const verge = physics.world.createCollider(desc, ground.body);
   physics.bodyByHandle.set(verge.handle, ground);
-}
-
-// Past the solid +2.8 m boundary wall, two contour shelves turn into open
-// moorland. This entirely scenic strip overlaps the foot of the distant ridges.
-function foothill(x: number, z: number): number {
-  const r = Math.max(Math.abs(x), Math.abs(z));
-  const roll = 2.6 * Math.sin(x * 0.1 + z * 0.06) + 1.9 * Math.cos(z * 0.16 - x * 0.09)
-    + 0.7 * Math.sin(z * 0.19 + x * 0.24);
-  const hill = 2.8 + smooth(r, 52, 52.4) * (1.24 + roll * 0.19)
-    + smooth(r, 56, 56.4) * (1.35 + roll * 0.21) + smooth(r, 57, 74) * (1.2 + roll * 0.9);
-  return hill - smooth(Math.hypot(x, z), 91, 130) * 25;
-}
-
-function outsideBerm(): THREE.Mesh {
-  const rings = [50, 52, 52.4, 56, 56.4, ...Array.from({ length: 25 }, (_, i) => 58 + 3 * i)];
-  const positions: number[] = [], colors: number[] = [], indices: number[] = [];
-  const step = 48;
-  const stride = 4 * step;
-  const shadow = new THREE.Color('#427457'), sun = new THREE.Color('#bbcf60');
-  const color = new THREE.Color();
-  for (let row = 0; row < rings.length; row++) {
-    const r = rings[row];
-    for (let i = 0; i < stride; i++) {
-      const t = r * ((i % step) / step * 2 - 1);
-      const x = i < step ? t : i < 2 * step ? r : i < 3 * step ? -t : -r;
-      const z = i < step ? -r : i < 2 * step ? t : i < 3 * step ? r : -t;
-      const y = foothill(x, z);
-      positions.push(x, y, z);
-      const light = 0.49 + 0.15 * Math.sin(x * 0.22 - z * 0.1) + 0.23 * Math.cos(z * 0.13 + x * 0.06);
-      color.lerpColors(shadow, sun, light);
-      if (row === 1 || row === 3) color.multiplyScalar(0.47);
-      colors.push(color.r, color.g, color.b);
-      if (row) {
-        const a = row * stride + i, b = row * stride + ((i + 1) % stride);
-        indices.push(a, a - stride, b, b, a - stride, b - stride);
-      }
-    }
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  geo.setIndex(indices);
-  geo.computeVertexNormals();
-  return new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true }));
 }
 
 // A continuous grouted path from spawn to the driving range. Equal-height
@@ -229,34 +186,22 @@ export function addLandscape(group: THREE.Group, mats: ProceduralMaterialSet, ti
   const path = road(mats);
   shadeGround(mats.meadowGround, time, reactions);
   shadeGround(path.material, time);
-  group.add(outsideBerm(), path);
+  group.add(buildHighlandRim(), path);
   wayfinding(group, mats, time);
 
   const rock = new THREE.IcosahedronGeometry(1, 1);
-  const outcrops = new THREE.InstancedMesh(rock, new THREE.MeshLambertMaterial(), 510);
+  const outcrops = new THREE.InstancedMesh(rock, new THREE.MeshLambertMaterial(), 330);
   const obj = new THREE.Object3D();
   let seed = 4769;
   const rand = () => (seed = seed * 16807 % 2147483647) / 2147483647;
   for (let i = 0; i < outcrops.count; i++) {
-    if (i < 330) {
-      const z = rand() * 25.5 - 8.5;
-      const x = roadX(z) + (i % 2 ? -1 : 1) * (2.05 + rand() ** 2 * 0.7);
-      const s = 0.065 + 0.165 * rand();
-      obj.position.set(x, 0, z);
-      obj.scale.set(s, s * 0.32, s * 0.72);
-      obj.rotation.set(0, rand() * 3, 0);
-      outcrops.setColorAt(i, new THREE.Color(i % 3 ? 0xb2a998 : 0xddd6bc));
-    } else {
-      // Large decorative stone is confined beyond the physical boundary.
-      const a = Math.floor(i / 4) * 2.4 + rand() * 0.053;
-      const r = (54 + rand() * 17) / Math.max(Math.abs(Math.sin(a)), Math.abs(Math.cos(a)));
-      const x = Math.sin(a) * r, z = Math.cos(a) * r;
-      const s = 1.4 + 3.8 * rand();
-      obj.position.set(x, foothill(x, z) - s * 0.23, z);
-      obj.scale.set(s * 1.5, s * (0.34 + rand() * 0.45), s * 0.93);
-      obj.rotation.set(rand() * 0.5, a, rand() * 0.41);
-      outcrops.setColorAt(i, new THREE.Color(i % 3 ? 0x6b8674 : 0x556c67));
-    }
+    const z = rand() * 25.5 - 8.5;
+    const x = roadX(z) + (i % 2 ? -1 : 1) * (2.05 + rand() ** 2 * 0.7);
+    const s = 0.065 + 0.165 * rand();
+    obj.position.set(x, 0, z);
+    obj.scale.set(s, s * 0.32, s * 0.72);
+    obj.rotation.set(0, rand() * 3, 0);
+    outcrops.setColorAt(i, new THREE.Color(i % 3 ? 0xb2a998 : 0xddd6bc));
     obj.updateMatrix();
     outcrops.setMatrixAt(i, obj.matrix);
   }

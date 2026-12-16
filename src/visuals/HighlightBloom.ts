@@ -18,12 +18,14 @@ function pass(fragmentShader: string, uniforms: Record<string, THREE.IUniform>):
 }
 
 /**
- * Optional GI+ path. Render geometry only once, then blur just the HDR
+ * Optional GI+ path. The main pass also supplies contact depth. Blur the
  * highlights at quarter width/height. ACES + sRGB conversion happen once,
  * on the final canvas pass. The DOM HUD stays outside the glow buffer.
  */
 export class HighlightBloom {
-  private readonly sceneRT = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+  private readonly sceneRT = new THREE.WebGLRenderTarget(1, 1, {
+    type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(1, 1),
+  });
   private readonly glow = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
   private readonly temp = this.glow.clone();
   private readonly size = new THREE.Vector2();
@@ -51,12 +53,34 @@ export class HighlightBloom {
 
   private readonly combine = pass(`
     uniform sampler2D bloom;
+    uniform sampler2D zBuffer;
+    uniform vec2 projectionZ;
+    float eyeDepth(vec2 uv) {
+      return projectionZ.y / (2.*texture2D(zBuffer,uv).r - 1. + projectionZ.x);
+    }
+    // Compare opposite taps. A flat tilted surface cancels, a nearby
+    // occluder darkens contact, and a distant silhouette contributes zero.
+    float cavity(float z, vec2 delta) {
+      vec2 gap = z - vec2(eyeDepth(vUv+delta),eyeDepth(vUv-delta));
+      float proximity = 1. - smoothstep(.22,.94,max(abs(gap.x),abs(gap.y)));
+      return proximity*smoothstep(.012,.17,gap.x+gap.y);
+    }
     void main() {
-      vec3 c = texture2D(source, vUv).rgb + .42 * texture2D(bloom, vUv).rgb;
+      vec3 c = texture2D(source, vUv).rgb;
+      float z = eyeDepth(vUv);
+      if (z < 39.) {
+        vec2 stepSize = stepUV * clamp(.067 / (stepUV.y*z), 1., 9.);
+        float occlusion = cavity(z,vec2(stepSize.x,0.)) + cavity(z,vec2(0.,stepSize.y))
+                        + cavity(z,stepSize*.47) + cavity(z,stepSize*vec2(.47,-.47));
+        c *= 1. - .072*occlusion*(1.-smoothstep(23.,39.,z));
+      }
+      c += .42 * texture2D(bloom, vUv).rgb;
       gl_FragColor = vec4(c, 1.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
-    }`, { source: { value: this.sceneRT.texture }, bloom: { value: this.glow.texture } });
+    }`, { source: { value: this.sceneRT.texture }, bloom: { value: this.glow.texture },
+      zBuffer: { value: this.sceneRT.depthTexture }, projectionZ: { value: new THREE.Vector2() },
+      stepUV: { value: new THREE.Vector2() } });
 
   private readonly quad = new FullScreenQuad(this.bright);
 
@@ -86,6 +110,9 @@ export class HighlightBloom {
     this.quad.render(renderer);
 
     renderer.setRenderTarget(null);
+    const p = camera.projectionMatrix.elements;
+    this.combine.uniforms.projectionZ.value.set(p[10],p[14]);
+    this.combine.uniforms.stepUV.value.set(1/x,1/y);
     this.quad.material = this.combine;
     this.quad.render(renderer);
   }

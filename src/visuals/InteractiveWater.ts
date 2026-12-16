@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { SkylineReflection } from './RuinedSkyline';
 import type { SandboxBody } from '../physics/PhysicsWorld';
+import { LakeReflection, reflectInLake } from './LakeReflection';
 
 const MAX_RIPPLES = 8;
 const MAX_CONTACTS = 6; // Three lake crates and up to three ice constructs.
@@ -32,7 +33,8 @@ const WAVE_GLSL = `
           vSlope += 0.065 * slope * radial / max(dist, 0.01);
           // A linear tent survives grid interpolation better than a
           // clipped cosine, keeping silhouettes circular at low angles.
-          float peak = max(0.0, 1.0 - abs(delta) * 1.3);
+          float peak = max(0.0, 1.0 - abs(delta) * 2.48)
+                     + .46*max(0.,1.-abs(delta+.77)*3.4);
           crest += peak * envelope;
         }
       }
@@ -52,6 +54,7 @@ export interface WaterBounds {
 /** Optically deep glacial water over the sandbox's flat wading floor. */
 export class InteractiveWater {
   public readonly group = new THREE.Group();
+  readonly reflection: LakeReflection;
   private readonly mat: THREE.ShaderMaterial;
   private readonly ripples = Array.from({ length: MAX_RIPPLES }, () => new THREE.Vector4(0, 0, 0, 0));
   private readonly toBox = Array.from({ length: MAX_CONTACTS }, () => new THREE.Matrix4());
@@ -60,6 +63,7 @@ export class InteractiveWater {
   private elapsed = 0;
 
   constructor(private readonly bounds: WaterBounds, skyline?: SkylineReflection) {
+    this.reflection = new LakeReflection(bounds);
     const w = bounds.maxX - bounds.minX;
     const d = bounds.maxZ - bounds.minZ;
     const cx = (bounds.minX + bounds.maxX) / 2;
@@ -84,6 +88,7 @@ export class InteractiveWater {
     this.mat = new THREE.ShaderMaterial({
       transparent: true,
       uniforms: {
+        ...this.reflection.uniforms,
         uTime: { value: 0 },
         uTowers: { value: skyline?.texture ?? null },
         uPlanes: { value: skyline?.planes ?? [new THREE.Vector4(), new THREE.Vector4()] },
@@ -150,6 +155,9 @@ export class InteractiveWater {
       `,
       fragmentShader: `
         uniform float uTime;
+        uniform sampler2D uMirror;
+        uniform mat4 uMirrorVP;
+        uniform float uMirrorWeight;
         uniform sampler2D uTowers;
         uniform vec4 uPlanes[2];
         uniform vec3 uSkyHorizon;
@@ -179,15 +187,16 @@ export class InteractiveWater {
           vec3 N = normalize(vec3(-slope.x, 1.0, -slope.y));
           float fresnel = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 3.6);
 
-          // True square shoreline, including the 7 m dock's rounded distance field.
+          // Break up the shallow shelf independently of the physics boundary.
           vec2 shore = min(p - uBounds.xz, uBounds.yw - p);
           float island = length(max(abs(p - uIslandCenter) - 3.5, 0.0));
-          float edge = min(min(shore.x, shore.y), island);
+          float shelf = .35 + .21*sin(dot(p, vec2(1.8,.75))) + .15*sin(dot(p,vec2(-.83,2.33)));
+          float edge = min(min(shore.x, shore.y) - shelf, island);
           float agitation = dot(capillary, vec2(0.045, 0.024)) + vSlope.x * 0.6;
           float depth = smoothstep(0.1, 3.2, edge + agitation + 0.25 * sin(p.x + p.y * 0.7));
           float light = smoothstep(0.015, 0.75, dot(uSkyHorizon, vec3(0.5, 0.35, 0.15)));
           vec3 tint = mix(vec3(0.1, 0.19, 0.32), vec3(1.0), light);
-          vec3 water = mix(vec3(0.07, 0.16, 0.17), vec3(0.043, 0.071, 0.098), depth) * tint;
+          vec3 water = mix(vec3(.078,.253,.208), vec3(.018,.074,.113), depth) * tint;
 
           // Refracted caustic filaments concentrate across shallow gravel.
           vec2 lattice = sin(p * 3.2 + warp.yx * 1.35 + slope * 2.5);
@@ -197,9 +206,8 @@ export class InteractiveWater {
           vec3 ray = reflect(-V, N);
           float reflectedY = clamp(ray.y, 0.0, 1.0);
           vec3 sky = mix(uSkyHorizon, uSkyZenith, smoothstep(0.0, 0.9, reflectedY));
-          // Intersect the rippled reflected ray with the two lakeside cards.
-          // Sample their shared image directly, without rendering a mirror camera.
-          for (int i = 1; i >= 0; --i) {
+          // Analytic fallback reuses the painted atlas on the light path.
+          if (uMirrorWeight < 1.) for (int i = 1; i >= 0; --i) {
             vec4 plane = uPlanes[i];
             float alignment = dot(ray.xz,plane.xy);
             if (alignment < .25 || reflectedY <= .025) continue;
@@ -213,7 +221,16 @@ export class InteractiveWater {
             sky = mix(sky,tower,veil*paint.a);
           }
           float reflection = smoothstep(0.2, 0.8, vReflection + agitation * 1.8);
-          vec3 col = mix(water, sky, 0.052 + 0.53 * fresnel);
+          if (uMirrorWeight > 0.) {
+            vec4 clip = uMirrorVP * vec4(vWorldPos, 1.);
+            vec2 q = .5 + .5 * clip.xy / max(.001,clip.w);
+            vec2 d = min(q,1.-q);
+            vec2 distortion = clamp(vec2(slope.x, slope.y) * vec2(.24,.58), -.045,.045);
+            vec3 mirror = texture2D(uMirror, q + distortion * smoothstep(.0,.05,min(d.x,d.y))).rgb;
+            sky = mix(sky, mirror, uMirrorWeight);
+            reflection *= 1. - .89*uMirrorWeight;
+          }
+          vec3 col = mix(water, sky, .078 + .62*fresnel + .13*uMirrorWeight);
           col = mix(col, vec3(0.015, 0.024, 0.031) * tint, reflection * 0.86);
 
           // A low sunset produces a long warm, broken path toward the viewer.
@@ -229,10 +246,12 @@ export class InteractiveWater {
           // Wet contact band, intermittent foam threads and bright ripple crests.
           col *= 0.52 + 0.48 * smoothstep(0.0, 0.47, edge);
           float line = abs(edge - 0.19 - agitation - 0.073 * warp.y);
-          float shoreFoam = (1.0 - smoothstep(0.025, 0.13, line)) * (0.38 + 0.25 * warp.x);
+          float shoreFoam = (1.0 - smoothstep(.015, .11, line)) * (.35 + .28 * warp.x)
+                          * smoothstep(-.15,.65,warp.y + .47*crossWave.x);
           float contact = 1.0 - smoothstep(0.05, 0.39, vBoxEdge + agitation * 1.5);
-          float foam = clamp(shoreFoam + contact * (0.83 + capillary.y * 0.17)
-                             + smoothstep(0.28, 0.92, vRippleCrest) * 0.62, 0.0, 1.0);
+          float lace = smoothstep(-.75,1.,.77*crossWave.x+.62*warp.y+.47*capillary.y);
+          float foam = clamp(shoreFoam + contact * (0.58 + capillary.y * 0.18)
+                             + smoothstep(.18,1.,vRippleCrest) * (.076+.42*lace), 0., 1.);
           col = mix(col, vec3(0.86, 0.98, 1.0) * tint, foam);
           float alpha = mix(0.59, 0.98, clamp(depth + fresnel + foam + gold + reflection, 0.0, 1.0));
           gl_FragColor = vec4(col, alpha);
@@ -342,6 +361,7 @@ export class InteractiveWater {
       const { position, quaternion } = body.mesh;
       let state = this.contactState.get(body);
       if (!state) {
+        reflectInLake(body.mesh);
         const half = body.collider.halfExtents();
         state = { halfSize: new THREE.Vector3(half.x, half.y, half.z), wet: false };
         this.contactState.set(body, state);

@@ -84,7 +84,7 @@ export class PrtsHud {
           <button class="wa-env-btn active" data-time="day">晴昼</button>
           <button class="wa-env-btn" data-time="dusk">黄昏</button>
           <button class="wa-env-btn" data-time="night">星夜</button>
-          <button class="wa-env-btn" id="wa-gi-btn" aria-pressed="false" title="环境反射与柔光（独立显卡推荐）">GI+</button>
+          <button class="wa-env-btn" id="wa-gi-btn" aria-pressed="false" title="湖面实时倒影、环境反射与柔光（独立显卡推荐）">GI+</button>
           <button class="wa-env-btn" id="wa-mute-btn" title="音效开关 [M]"></button>
         </div>
 
