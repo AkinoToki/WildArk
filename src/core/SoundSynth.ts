@@ -111,6 +111,11 @@ export class SoundSynth {
     const volume = (.38 + .62 * s) / (1 + (distance / 18) ** 2);
     const gain = volume * (since < .22 ? .74 : 1);
     switch (e.kind) {
+      case 'hurt':
+        this.layer(ctx, 'bandpass', 1450, 285, .13, .63 * gain);
+        this.layer(ctx, 'sine', 185, 56, .18, .46 * gain);
+        this.layer(ctx, 'triangle', 435, 222, .15, .17 * gain, .045);
+        break;
       case 'charge': {
         // Rising resonator follows the stored power, including charge from chain reactions.
         const f = 290 * 2 ** (1.6 * s);

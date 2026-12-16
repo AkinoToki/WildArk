@@ -5,10 +5,12 @@ import type { PhaseId } from '../arts/types';
 import type { InputSnapshot } from '../core/InputManager';
 import type { SoundSynth } from '../core/SoundSynth';
 import type { PhysicsWorld, SandboxBody } from '../physics/PhysicsWorld';
+import { PlayerDamage } from './PlayerDamage';
+import { FocusTarget } from './FocusTarget';
+import { aimCast, HIGH_ART_THRESHOLD } from './CastTarget';
 import { Traversal } from './Traversal';
 
 const RULES = chemistryRulesData;
-const HIGH_ART_THRESHOLD = .92;
 
 export type LocomotionState = 'grounded' | 'airborne' | 'gliding' | 'climbing' | 'riding' | 'dodging'
   | 'crouching' | 'rolling' | 'defeated';
@@ -23,6 +25,12 @@ export interface PlayerHudState {
   highArtReady: boolean;
   chargeRatio: number; // 0..1 for T2 Brush/Arts Charge Ring
   lockedTargetLabel: string | null;
+  lockPoint: THREE.Vector3 | null;
+  targetHealth: number;
+  hasCore: boolean;
+  castCost: number;
+  castLabel: string;
+  hitFlash: number;
   yawDeg: number;
   position: THREE.Vector3;
   tacticalReflexTimer: number;
@@ -47,6 +55,8 @@ export class PlayerController {
   public hp = 5;
   public readonly maxHp = 5;
 
+  public readonly damage = new PlayerDamage(this);
+  private readonly focus = new FocusTarget();
   public lockedTarget: SandboxBody | null = null;
   public tacticalReflexTimer = 0;
   public chargeRatio = 0;
@@ -107,6 +117,8 @@ export class PlayerController {
     this.coyoteTimer = this.dodgeTimer = this.swingTimer = this.swingDuration = this.castTimer = 0;
     this.heavyCast = false;
     this.hp = this.maxHp;
+    this.focus.reset();
+    this.damage.reset();
     this.lockedTarget = null;
     this.tacticalReflexTimer = 0;
     this.chargeRatio = 0;
@@ -246,6 +258,7 @@ export class PlayerController {
   public update(rawDt: number, input: InputSnapshot, wheelOpen: boolean, poseDt = rawDt): void {
     this.elapsed += rawDt;
     const dt = Math.min(rawDt, 0.05);
+    this.damage.beginFrame(dt);
 
     // Only the pose clock can pause on contact. Casting, travel and input use dt.
     this.swingTimer = Math.max(0, this.swingTimer - poseDt);
@@ -286,11 +299,12 @@ export class PlayerController {
       if (this.lockedTarget) {
         this.lockedTarget = null;
       } else {
-        this.lockedTarget = this.findNearestCombatUnit(24);
+        this.lockedTarget = this.focus.acquire(this.physics, this.camera, this.position);
+        if (!this.lockedTarget) this.onCastEffect?.('视野内没有可锁定的目标');
       }
       this.sound.playUiSwitch();
     }
-    if (this.lockedTarget && (this.lockedTarget.state.destroyed || this.physics.getBodyPos(this.lockedTarget).distanceTo(this.position) > 30)) {
+    if (this.lockedTarget && !this.focus.retain(this.physics, this.camera, this.position, this.lockedTarget, dt)) {
       this.lockedTarget = null;
     }
 
@@ -584,13 +598,6 @@ export class PlayerController {
     }
   }
 
-  private getAimRay(): { origin: THREE.Vector3; dir: THREE.Vector3 } {
-    const dir = new THREE.Vector3();
-    this.camera.getWorldDirection(dir);
-    const origin = this.camera.position.clone().addScaledVector(dir, 1.5);
-    return { origin, dir };
-  }
-
   private performMelee(isSpin: boolean, baseDamage: number): void {
     this.swingTimer = this.swingDuration = isSpin ? 0.45 : 0.25;
     this.castTimer = 0;
@@ -649,8 +656,7 @@ export class PlayerController {
     this.castTimer = .24;
     this.swingTimer = 0;
     this.sound.playCast(this.activePhase, false);
-    const { origin, dir } = this.getAimRay();
-    const hit = this.physics.raycast(origin, dir, 48);
+    const { dir, hit } = aimCast(this.physics, this.camera, false);
     const cfg = PHASE_CONFIGS[this.activePhase];
 
     if (!hit) return;
@@ -720,8 +726,7 @@ export class PlayerController {
     this.castTimer = .24;
     this.swingTimer = 0;
     this.sound.playCast(this.activePhase, true);
-    const { origin, dir } = this.getAimRay();
-    const hit = this.physics.raycast(origin, dir, 56);
+    const { dir, hit } = aimCast(this.physics, this.camera, true);
     const cfg = PHASE_CONFIGS[this.activePhase];
     if (!hit) return;
     this.onCastHit?.(hit.point, this.activePhase, true);
@@ -790,20 +795,6 @@ export class PlayerController {
     }
   }
 
-  private findNearestCombatUnit(maxRange: number): SandboxBody | null {
-    let best: SandboxBody | null = null;
-    let bestDist = maxRange;
-    for (const sb of this.physics.bodies) {
-      if (sb.state.destroyed || !sb.state.traits.has('CombatUnit')) continue;
-      const d = this.physics.getBodyPos(sb).distanceTo(this.position);
-      if (d < bestDist) {
-        bestDist = d;
-        best = sb;
-      }
-    }
-    return best;
-  }
-
   private updateVisuals(dt: number, _input: InputSnapshot): void {
     this.group.position.copy(this.position);
     this.gliderMesh.visible = this.locomotion === 'gliding';
@@ -839,10 +830,14 @@ export class PlayerController {
     this.camera.position.lerp(targetCamPos, 1 - Math.exp(-17.25 * dt));
     this.traversal.constrainCamera(this.position, this.camera.position, low);
 
-    const lookAt = this.position.clone().add(new THREE.Vector3(0, 1.75 - this.cameraDrop, 0));
+    // As the camera is pushed in, lower the framing to keep feet in view.
+    const reach = this.camera.position.distanceTo(this.position);
+    const close = aiming ? 0 : 1 - THREE.MathUtils.smoothstep(reach, 2.4, 5.8);
+    const focusHeight = this.hp <= 0 ? 1.03 : 1.75 - this.cameraDrop - .52 * close;
+    const lookAt = this.position.clone().add(new THREE.Vector3(0, focusHeight, 0));
     if (this.lockedTarget && !aiming) {
       const tPos = this.physics.getBodyPos(this.lockedTarget);
-      lookAt.lerp(tPos, 0.45);
+      lookAt.lerp(tPos, 0.45 - .24 * close);
     } else if (aiming) {
       const forward = new THREE.Vector3(
         -Math.sin(this.yaw) * Math.cos(this.pitch),
@@ -855,6 +850,8 @@ export class PlayerController {
   }
 
   public getHudState(): PlayerHudState {
+    const target = this.lockedTarget;
+    const marked = target && this.focus.visible && !target.state.destroyed && target.state.hp > 0;
     const deg = (((-this.yaw * 180) / Math.PI) % 360 + 360) % 360;
     return {
       phase: this.activePhase,
@@ -865,7 +862,13 @@ export class PlayerController {
       aiming: this.chargeRatio > 0,
       chargeRatio: this.chargeRatio,
       highArtReady: this.highArtReady,
-      lockedTargetLabel: this.lockedTarget ? this.lockedTarget.state.label : null,
+      lockedTargetLabel: target?.state.label ?? null,
+      lockPoint: marked ? this.physics.getBodyPos(target) : null,
+      targetHealth: marked ? target.state.hp / Math.max(1, target.state.maxHp) : 0,
+      castLabel: '',
+      hitFlash: this.damage.flash,
+      hasCore: this.energy.resonanceCoreUnlocked,
+      castCost: this.energy.getCost(this.activePhase, this.chargeRatio >= HIGH_ART_THRESHOLD ? 't2' : 't1'),
       yawDeg: deg,
       position: this.position.clone(),
       tacticalReflexTimer: this.tacticalReflexTimer,

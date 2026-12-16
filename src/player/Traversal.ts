@@ -41,12 +41,22 @@ export class Traversal {
       undefined, undefined, undefined, this.solid);
   }
 
-  // Keep the camera on the player's side of walls when orbiting in narrow spaces.
+  // Moving crates and training units can hide the operator just like a wall.
+  // Allow a prop overlapping the player's feet to pass through the orbit origin
+  // instead of collapsing the whole camera onto the character's head.
+  private cameraBlocker = (collider: RAPIER.Collider) => {
+    if (!this.solid(collider)) return false;
+    const body = this.physics.bodyByHandle.get(collider.handle);
+    if (!body?.isDynamic) return true;
+    const c = collider.translation();
+    return Math.hypot(c.x-this.center.x, c.y-this.center.y, c.z-this.center.z) > 1.9;
+  };
+
   constrainCamera(feet: THREE.Vector3, camera: THREE.Vector3, low: boolean): void {
     this.center.copy(feet).addScaledVector(UP, low ? .95 : 1.5);
     this.step.subVectors(camera, this.center);
     const hit = this.physics.world.castShape(this.center, IDENTITY, this.step, this.cameraProbe,
-      .02, 1, false, FIXED, undefined, undefined, undefined, this.solid);
+      .02, 1, false, undefined, undefined, undefined, undefined, this.cameraBlocker);
     if (hit) camera.copy(this.center).addScaledVector(this.step, hit.time_of_impact);
   }
 

@@ -607,3 +607,67 @@ canvas {
 @media (min-width: 941px) and (max-width: 1160px) {
   .wa-env-btn { padding-inline: 7px; }
 }
+
+/* Contextual cues stay out of the center of the charge ring. */
+#wa-cast-tag {
+  position: absolute;
+  left: calc(100% + 6px);
+  background: rgba(13,22,32,.82);
+  border-left: 3px solid var(--phase-color);
+  color: white;
+  font: 700 11px/1.35 var(--font-mono);
+  padding: 3px 7px;
+  white-space: nowrap;
+}
+#wa-cast-tag.low { color: #ffd5be; border-color: #ff754a; }
+#wa-core-status.resonant { color: #58369f; }
+#wa-focus {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  width: 36px;
+  height: 5px;
+  margin-top: -11px;
+  padding: 1px;
+  background: var(--ink);
+  filter: drop-shadow(0 1px 2px #14171fa6);
+}
+#wa-focus i {
+  display: block;
+  height: 100%;
+  background: var(--yellow);
+  transform: scaleX(var(--hp));
+  transform-origin: left;
+}
+#wa-focus::after {
+  content: "";
+  position: absolute;
+  top: 7px;
+  left: 50%;
+  transform: translateX(-50%);
+  border: 6px solid transparent;
+  border-top: 7px solid var(--yellow);
+}
+.wa-lock-banner:not(.climbing) {
+  top: min(78%, calc(100% - 120px));
+  white-space: nowrap;
+  background: rgba(13,22,32,.84);
+  padding: 5px 10px;
+}
+.wa-lock-banner.down {
+  top: max(21%, 110px);
+  color: white;
+  font-size: 14px;
+  padding: 9px 16px;
+  border-left: 4px solid #ff7047;
+}
+#wa-hit-veil {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse closest-side,transparent 65%,rgba(222,55,21,.13) 97%,rgba(255,60,31,.46) 145%);
+  opacity: 0;
+}
+.wa-hp-row.hurt .wa-hp-cell:not(.empty) { background: #ff8862; }
+@media (prefers-reduced-motion: reduce) {
+  #wa-hit-veil { display: none; }
+}

@@ -6,7 +6,7 @@ import type { PhaseId } from '../arts/types';
  * Presentation never writes to physics or determines whether a hit succeeded. */
 export interface ImpactEvent {
   kind: 'explosion' | 'cast' | 'release' | 'charge' | 'reflect' | 'returnHit'
-      | 'land' | 'melee' | 'shatter' | 'reflex';
+      | 'hurt' | 'land' | 'melee' | 'shatter' | 'reflex';
   position: Vector3;
   direction?: Vector3;
   phase: PhaseId;

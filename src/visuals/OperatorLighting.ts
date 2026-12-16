@@ -1,3 +1,5 @@
+import { cloudLight } from './CloudLight';
+import { getBrushField } from './BrushField';
 import * as THREE from 'three';
 
 /** The imported atlas includes shadows and facial highlights. Modulate that
@@ -6,8 +8,13 @@ export function lightOperator(
   atlas: THREE.MeshBasicMaterial,
   sun: THREE.DirectionalLight,
   flash: THREE.PointLight,
+  time: THREE.IUniform<number>,
+  getHit?: () => number,
 ): void {
   const uniforms = {
+    waCloudField: { value: getBrushField() },
+    waCloudTime: time,
+    waHit: { value: 0 },
     waDirect: { value: sun.position },
     waTint: { value: sun.color },
     waShadow: { value: null as THREE.Texture | null },
@@ -18,6 +25,7 @@ export function lightOperator(
   };
   // The first shadow map may be allocated after the GLB finishes loading.
   atlas.onBeforeRender = () => {
+    uniforms.waHit.value = getHit?.() ?? 0;
     uniforms.waShadow.value = sun.shadow.map?.texture ?? null;
     uniforms.waSpill.value.copy(flash.color).multiplyScalar(flash.intensity * .13);
   };
@@ -32,6 +40,9 @@ export function lightOperator(
     `);
     shader.fragmentShader = varyings + `
       #include <packing>
+      ${cloudLight}
+      uniform sampler2D waCloudField;
+      uniform float waCloudTime, waHit;
       uniform vec3 waDirect, waTint, waFlash, waSpill;
       uniform mat4 waMatrix;
       uniform sampler2D waShadow;
@@ -49,19 +60,25 @@ export function lightOperator(
       vec2 d = vec2(.46,.22);
       float visibility = .25*(sunlight(coord,d)+sunlight(coord,-d)
                          +sunlight(coord,vec2(-d.y,d.x))+sunlight(coord,vec2(d.y,-d.x)));
+      vec2 cloudXZ = waWorld.xz - waWorld.y * L.xz * .42;
+      float opening = cloudOpening(cloudWash(waCloudField,cloudXZ,waCloudTime));
+      float shade = (1.-opening) * (1.-moonWash(waTint));
+      // A cool skylight fill keeps the painted face legible under the clouds.
+      visibility *= 1. - .68 * shade;
       float lambert = dot(normalWS,L);
       float band = smoothstep(-.15,.11,lambert)*visibility;
       float facing = abs(dot(normalWS,V));
       float edge = 1.-smoothstep(.12,.54,facing);
       float rim = edge * smoothstep(-.28,.55,lambert) * (.20+.8*visibility);
       vec3 key = mix(vec3(.76,.84,.98),vec3(1.31,1.25,1.12),band);
-      outgoingLight *= key;
+      outgoingLight *= key * mix(vec3(1.),vec3(.85,.92,1.),shade);
       outgoingLight += waTint * rim * (.17+.26*edge) + vec3(.014,.033,.06)*edge;
       // A short, local accent on the side facing an arts impact.
       vec3 delta = waFlash - waWorld;
       float r2 = dot(delta,delta);
       float wrap = smoothstep(-.22,.82,dot(delta, normalWS)*inversesqrt(.01+r2));
       outgoingLight += waSpill * (wrap*.36+edge*.13)/(1.8+r2);
+      outgoingLight += vec3(1.55,.18,.06) * waHit * (.34+.85*edge);
       #include <opaque_fragment>
     `);
   };

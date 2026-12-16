@@ -7,6 +7,7 @@ import { ImpactArt } from './ImpactArt';
 const { smoothstep, damp } = THREE.MathUtils;
 const beats = {
   // Camera impulse, pose hold (seconds), peak light power, light lifetime.
+  hurt:      [.67, .028,  5, .14],
   melee:     [.24, .050,  5, .13],
   cast:      [.18, .025,  8, .19],
   explosion: [.95, .055, 22, .35],

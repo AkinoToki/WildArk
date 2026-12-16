@@ -1,3 +1,4 @@
+import { StructureLight } from './CloudLight';
 import { highlandWind } from './HighlandWind';
 import * as THREE from 'three';
 import { isGrass, meadowHeight, roadX, type MeadowReactions } from '../physics/MeadowReactions';
@@ -92,12 +93,13 @@ function tuft(flower: boolean): THREE.BufferGeometry {
 export class FoliageField {
   public readonly group = new THREE.Group();
   public readonly wind = new MeadowWind();
-  private readonly time = { value: 0 };
+  public readonly time = { value: 0 };
   private readonly player = new THREE.Vector3();
   private readonly sun = new THREE.Color();
   private readonly ambient = new THREE.Color();
   private readonly direction = new THREE.Vector3();
-  private readonly reactionTexture: THREE.DataTexture;
+  private readonly structures = new StructureLight(this.time, this.direction);
+  public readonly reactionTexture: THREE.DataTexture;
   private reactionRevision = -1;
 
   constructor(waterBounds: WaterBounds, mats: ProceduralMaterialSet, private readonly meadow: MeadowReactions) {
@@ -382,6 +384,10 @@ export class FoliageField {
     puffs.position.set(33.2, 12.6, -32.2);
     puffs.boundingSphere = new THREE.Sphere(new THREE.Vector3(4, 3, -2), 10);
     this.group.add(puffs);
+  }
+
+  public shadeStructures(root: THREE.Object3D): void {
+    this.structures.apply(root);
   }
 
   get windTime(): number { return this.time.value; }

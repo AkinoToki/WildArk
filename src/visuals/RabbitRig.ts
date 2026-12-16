@@ -64,7 +64,7 @@ export class RabbitRig {
   private time = 0;
 
   constructor(private readonly player: PlayerController, asset: Pick<GLTF,'scene'|'animations'>,
-    lighting?: { sun: THREE.DirectionalLight; flash: THREE.PointLight }) {
+    lighting?: { sun: THREE.DirectionalLight; flash: THREE.PointLight; time: THREE.IUniform<number> }) {
     const {scene, animations} = asset;
     const skin = scene.getObjectByName('WA_Rabbit');
     const clip = THREE.AnimationClip.findByName(animations,'Defeated_WildArk');
@@ -76,7 +76,7 @@ export class RabbitRig {
     this.skin = skin;
     this.atlas = skin.material;
     this.atlas.toneMapped = false;
-    if (lighting) lightOperator(this.atlas, lighting.sun, lighting.flash);
+    if (lighting) lightOperator(this.atlas, lighting.sun, lighting.flash, lighting.time, () => player.damage.flash);
     this.points = supports(skin.geometry);
     skin.castShadow = true;
     // The bind-pose bounding sphere does not include the tucked or airborne poses.
@@ -119,7 +119,10 @@ export class RabbitRig {
       this.playing = false;
     }
     if (down) {
-      this.mixer.update(dt);
+      // K previews the whole clip, including recovery. A real defeat holds
+      // at the bowed pose (frame 54) until the player redeploys.
+      const remaining = p.hp > 0 ? dt : Math.max(0, 54/30 - this.action.time);
+      this.mixer.update(Math.min(dt, remaining));
       if (this.action.paused && p.hp > 0) p.toggleDefeatPreview();
     } else m.update(p,dt);
 

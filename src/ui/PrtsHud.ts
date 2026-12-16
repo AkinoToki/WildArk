@@ -1,3 +1,4 @@
+import { readLandmark } from './Compass';
 import * as THREE from 'three';
 import { PHASE_CONFIGS, PHASE_ORDER } from '../arts/EnergyCircuit';
 import type { PhaseId } from '../arts/types';
@@ -20,6 +21,11 @@ export class PrtsHud {
   private comboCountEl!: HTMLSpanElement;
   private paletteEls = new Map<PhaseId, { card: HTMLDivElement; fill: HTMLDivElement; pct: HTMLSpanElement }>();
   private chargeCircleEl!: SVGCircleElement;
+  private castTag!: HTMLSpanElement;
+  private focusPin!: HTMLDivElement;
+  private hitVeil!: HTMLDivElement;
+  private coreStatus!: HTMLSpanElement;
+  private readonly marker = new THREE.Vector3();
   private lockBannerEl!: HTMLDivElement;
   private feedEl!: HTMLDivElement;
   private hintsEl!: HTMLDivElement;
@@ -100,17 +106,20 @@ export class PrtsHud {
           </div>
           <div class="wa-hp-row" id="wa-hp-row"></div>
           <div class="wa-meta-row">
-            <span>PRTS 物理反应发现</span>
+            <span id="wa-core-status">PRTS 物理反应发现</span>
             <span id="wa-combos">0 项</span>
           </div>
         </div>
 
+        <div id="wa-hit-veil" aria-hidden="true"></div>
+        <div id="wa-focus" hidden aria-hidden="true"><i></i></div>
         <div class="wa-reticle">
           <svg class="wa-charge-svg" viewBox="0 0 56 56">
             <circle cx="28" cy="28" r="22" fill="none" stroke="rgba(20,23,31,0.22)" stroke-width="4" />
             <circle id="wa-charge-circle" cx="28" cy="28" r="22" fill="none" stroke="var(--phase-color)" stroke-width="4.5" stroke-dasharray="138.2" stroke-dashoffset="138.2" />
           </svg>
           <div class="wa-reticle-dot"></div>
+          <span id="wa-cast-tag" hidden></span>
         </div>
         <div class="wa-lock-banner" id="wa-lock-banner"></div>
 
@@ -156,6 +165,10 @@ export class PrtsHud {
     this.locoEl = hudWrap.querySelector('#wa-loco')!;
     this.comboCountEl = hudWrap.querySelector('#wa-combos')!;
     this.chargeCircleEl = hudWrap.querySelector('#wa-charge-circle')!;
+    this.castTag = hudWrap.querySelector('#wa-cast-tag')!;
+    this.focusPin = hudWrap.querySelector('#wa-focus')!;
+    this.hitVeil = hudWrap.querySelector('#wa-hit-veil')!;
+    this.coreStatus = hudWrap.querySelector('#wa-core-status')!;
     this.lockBannerEl = hudWrap.querySelector('#wa-lock-banner')!;
     this.feedEl = hudWrap.querySelector('#wa-feed')!;
     this.hintsEl = hudWrap.querySelector('#wa-hints')!;
@@ -303,6 +316,12 @@ export class PrtsHud {
     this.relockEl.classList.toggle('on', visible && !this.isTitleVisible());
   }
 
+  public clearTransient(): void {
+    for (const entry of this.toasts) entry.el.remove();
+    for (const entry of this.floatingLabels) entry.el.remove();
+    this.toasts.length = this.floatingLabels.length = 0;
+  }
+
   public pushLog(msg: string, phase?: PhaseId, comboId?: string): void {
     if (comboId && !this.discoveredCombos.has(comboId)) {
       this.discoveredCombos.add(comboId);
@@ -361,6 +380,12 @@ export class PrtsHud {
       this.hpRowEl.children[i].classList.toggle('empty', i >= state.hp);
     }
 
+    const badge = state.hasCore ? '◆ 谐振 · T2 6 SP　反应' : 'PRTS 物理反应发现';
+    if (this.coreStatus.textContent !== badge) this.coreStatus.textContent = badge;
+    this.coreStatus.classList.toggle('resonant',state.hasCore);
+    this.hitVeil.style.opacity = String(state.hitFlash);
+    this.hpRowEl.classList.toggle('hurt', state.hitFlash > .08);
+
     // Locomotion badge
     const locoMap: Record<PlayerHudState['locomotion'], string> = {
       grounded: 'GROUNDED',
@@ -391,21 +416,46 @@ export class PrtsHud {
     const circ = 138.2;
     this.chargeCircleEl.style.strokeDashoffset = String(state.highArtReady ? 0 : circ * (1 - state.chargeRatio));
 
+    const affordable = state.sp[state.phase] >= state.castCost;
+    this.castTag.hidden = !state.aiming || (!state.castLabel && affordable);
+    if (!this.castTag.hidden) {
+      const tag = affordable ? `${state.castLabel} · ${state.castCost} SP` : `技力不足 · ${state.castCost} SP`;
+      if (this.castTag.textContent !== tag) this.castTag.textContent = tag;
+      this.castTag.classList.toggle('low', !affordable);
+    }
+
+    this.focusPin.hidden = true;
+    if (state.lockPoint && state.hp > 0) {
+      const at = this.marker.copy(state.lockPoint);
+      at.y += 1.24;
+      at.project(camera);
+      if (at.z > -1 && at.z < 1 && Math.abs(at.x) < .97 && Math.abs(at.y) < .96) {
+        this.focusPin.style.left = `${(at.x+1)*50}%`;
+        this.focusPin.style.top = `${(1-at.y)*50}%`;
+        this.focusPin.style.setProperty('--hp', String(state.targetHealth));
+        this.focusPin.hidden = false;
+      }
+    }
+
     // Lock-on or pending tether prompt
     const atTunnel = state.locomotion === 'grounded' && !state.aiming && !state.lockedTargetLabel
       && Math.abs(state.position.x - 6.4) < 1.55 && Math.abs(state.position.z - 9.3) < 4 && state.position.y < .3;
     this.lockBannerEl.classList.toggle('climbing', state.locomotion === 'climbing' || atTunnel);
-    if (state.locomotion === 'climbing') {
+    this.lockBannerEl.classList.toggle('down', state.hp === 0);
+    if (state.hp === 0) {
+      this.lockBannerEl.textContent = '演练中断　Backspace 重新部署';
+      this.lockBannerEl.classList.add('on');
+    } else if (state.locomotion === 'climbing') {
       this.lockBannerEl.textContent = 'W S 上下　A D 横移　Space 蹬跳　C 松手';
       this.lockBannerEl.classList.add('on');
     } else if (atTunnel) {
       this.lockBannerEl.textContent = '检修通道　C 蹲下　V 翻滚穿过';
       this.lockBannerEl.classList.add('on');
     } else if (state.pendingTetherLabel) {
-      this.lockBannerEl.textContent = `藤索锚点: ${state.pendingTetherLabel} → 瞄准第二物体按 T2`;
+      this.lockBannerEl.textContent = `已锚定 ${state.pendingTetherLabel}　对第二个物体蓄力施术`;
       this.lockBannerEl.classList.add('on');
     } else if (state.lockedTargetLabel) {
-      this.lockBannerEl.textContent = `LOCKED // ${state.lockedTargetLabel} [Space 闪避]`;
+      this.lockBannerEl.textContent = `${state.lockedTargetLabel}　Space 闪避　Q 解除`;
       this.lockBannerEl.classList.add('on');
     } else {
       this.lockBannerEl.classList.remove('on');
@@ -415,7 +465,7 @@ export class PrtsHud {
     this.reflexEl.classList.toggle('on', state.tacticalReflexTimer > 0);
 
     // Compass projection
-    this.renderCompass(state.position, state.yawDeg, landmarks);
+    this.renderCompass(state.position, state.yawDeg, landmarks, state.hasCore);
 
     // Update toast timers
     for (let i = this.toasts.length - 1; i >= 0; i--) {
@@ -448,11 +498,11 @@ export class PrtsHud {
 
   private readonly marks = new Map<string, HTMLDivElement>();
 
-  private renderCompass(playerPos: THREE.Vector3, yawDeg: number, landmarks: CompassLandmark[]): void {
+  private renderCompass(playerPos: THREE.Vector3, yawDeg: number, landmarks: CompassLandmark[], collected: boolean): void {
     const width = Math.max(this.compassStripEl.clientWidth, 1);
     const project = (bearing: number) => {
       const diff = THREE.MathUtils.euclideanModulo(bearing - yawDeg + 180, 360) - 180;
-      return Math.abs(diff) > 70 ? -1 : 50 + diff * (100 - 6700 / width) / 140;
+      return Math.abs(diff) > 70 ? -1 : 50 + diff * (100 - 7700 / width) / 140;
     };
     const mark = (key: string, x: number, label: string, top: number, color?: string) => {
       let el = this.marks.get(key);
@@ -481,13 +531,18 @@ export class PrtsHud {
 
     // Two label lanes for shared bearings (notably SKY and Z-01 at spawn).
     const occupied: number[][] = [[], []];
-    const spacing = 100 * 63 / width;
+    const spacing = 100 * 74 / width;
     for (const lm of landmarks) {
-      const dx = lm.position.x - playerPos.x, dz = lm.position.z - playerPos.z;
-      const x = project(Math.atan2(dx, -dz) * 180 / Math.PI);
+      const reading = readLandmark(lm,playerPos,yawDeg,collected);
+      if (!reading) {
+        const previous = this.marks.get(lm.id);
+        if (previous) previous.hidden = true;
+        continue;
+      }
+      const x = project(reading.bearing);
       const lane = occupied.findIndex(row => row.every(other => Math.abs(other - x) >= spacing));
       if (lane >= 0 && x >= 0 && x <= 100) occupied[lane].push(x);
-      mark(lm.id, lane < 0 ? -1 : x, `${lm.shortCode} ${Math.round(Math.hypot(dx, dz))}m`, 4 + lane * 14, lm.color);
+      mark(lm.id, lane < 0 ? -1 : x, reading.label, 4 + lane * 14, lm.color);
     }
   }
 }

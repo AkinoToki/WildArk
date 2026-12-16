@@ -1,3 +1,4 @@
+import { buildSpurWalls } from './SpurWalls';
 import { buildBrittleWall, buildRangeStone } from '../visuals/RangeStone';
 import { buildCrossing, buildLineLights } from './Crossing';
 import { buildLandingPad } from '../visuals/LandingPad';
@@ -24,13 +25,15 @@ export interface CompassLandmark {
 }
 
 export class SandboxArena {
+  private readonly resonanceCorePos = new THREE.Vector3(0, 15.2, -6);
   public readonly landmarks: CompassLandmark[] = [
     { id: 'golf', label: '源石高尔夫靶场', shortCode: 'Z-01', color: '#ff5b3a', position: new THREE.Vector3(0, 1, -20) },
+    // Share the two central compass rows with Z-01 before placing side markers.
+    { id: 'sky', label: '浮空残骸·谐振核', shortCode: 'SKY', color: '#a78bfa', position: this.resonanceCorePos },
     { id: 'lake', label: '寒湖浮冰渡口', shortCode: 'Z-02', color: '#38bdf8', position: new THREE.Vector3(-26, 1, -2) },
     { id: 'slope', label: '冰道保龄球斜坡', shortCode: 'Z-03', color: '#facc15', position: new THREE.Vector3(24, 2, -10) },
     { id: 'tower', label: '罗德岛观测哨塔', shortCode: 'Z-04', color: '#34d399', position: new THREE.Vector3(28, 6, -30) },
     { id: 'combat', label: '弹反实战演练区', shortCode: 'Z-05', color: '#f43f5e', position: new THREE.Vector3(-18, 1, 24) },
-    { id: 'sky', label: '浮空残骸·谐振核', shortCode: 'SKY', color: '#a78bfa', position: new THREE.Vector3(0, 14, -6) },
   ];
 
   private scene: THREE.Scene;
@@ -46,7 +49,6 @@ export class SandboxArena {
   private readonly lineLights: THREE.InstancedMesh;
   private turretTimer = 0;
 
-  private resonanceCorePos = new THREE.Vector3(0, 15.2, -6);
   private resonanceCoreMesh?: THREE.Mesh;
   private spNodes: { pos: THREE.Vector3; mesh: THREE.Mesh }[] = [];
 
@@ -80,6 +82,7 @@ export class SandboxArena {
     this.buildSkyAerieAndSpNodes();
     buildClimbingRuins(this.physics, this.mats);
     buildCrossing(this.physics);
+    buildSpurWalls(this.physics);
   }
 
   private addCraftedBox(

@@ -1,3 +1,5 @@
+import { cloudLight } from './CloudLight';
+import { getBrushField } from './BrushField';
 import { highlandWind } from './HighlandWind';
 import * as THREE from 'three';
 import type { SkylineReflection } from './RuinedSkyline';
@@ -177,6 +179,7 @@ export class InteractiveWater {
       uniforms: {
         ...this.reflection.uniforms,
         uTime: { value: 0 },
+        uCloudField: { value: getBrushField() },
         uTowers: { value: skyline?.texture ?? null },
         uPlanes: { value: skyline?.planes ?? [new THREE.Vector4(), new THREE.Vector4()] },
         uSkyHorizon: { value: new THREE.Color('#e8f2fc') },
@@ -191,6 +194,8 @@ export class InteractiveWater {
       },
       vertexShader: `
         ${WAVE_GLSL}
+        ${cloudLight}
+        uniform sampler2D uCloudField;
         uniform vec2 uIslandCenter;
         uniform int uContactCount;
         uniform mat4 uToBox[${MAX_CONTACTS}];
@@ -199,6 +204,7 @@ export class InteractiveWater {
         varying float vRippleCrest;
         varying float vBoxEdge;
         varying float vReflection;
+        varying float vOpening;
 
         // Coarse mirrored silhouettes without a second scene render.
         float hitsBox(vec3 origin, vec3 ray, vec3 halfSize) {
@@ -217,6 +223,7 @@ export class InteractiveWater {
           float crest;
           wp.y += waveHeight(wp.xz, vSlope, crest);
           vWorldPos = wp.xyz;
+          vOpening = cloudOpening(cloudWash(uCloudField,wp.xz,uTime));
           vRippleCrest = min(crest, 1.0);
 
           // Evaluate the surface in each floating box's local unit cube.
@@ -260,6 +267,7 @@ export class InteractiveWater {
         varying float vRippleCrest;
         varying float vBoxEdge;
         varying float vReflection;
+        varying float vOpening;
 
         void main() {
           vec2 p = vWorldPos.xz;
@@ -293,13 +301,18 @@ export class InteractiveWater {
           float day = (1. - dusk) * light;
           vec3 tint = mix(vec3(0.1, 0.19, 0.32), vec3(1.0), light);
           vec3 shallows = mix(vec3(.078,.253,.208), vec3(.047,.405,.317), day);
+          // Dim refracted light, not the reflection of the sky or shore.
+          float sunPatch = mix(1.,vOpening,light);
+          float sparkle = mix(.20,1.25,sunPatch);
           vec3 water = mix(shallows, vec3(.013,.078,.132), depth) * tint;
           water += vec3(.002,.023,.025) * day * smoothstep(.36,.53,gust);
+
+          water *= mix(vec3(.47,.62,.81),vec3(1.12,1.09,1.02),sunPatch);
 
           // Refracted caustic filaments concentrate across shallow gravel.
           vec2 lattice = sin(p * 3.2 + warp.yx * 1.35 + slope * 2.5);
           float caustic = 1.0 - smoothstep(0.02, 0.25, abs(lattice.x + lattice.y + 0.23 * warp.x));
-          water += uSunColor * caustic * (.01 + .055 * light) * (1.0 - 0.94 * depth);
+          water += uSunColor * sparkle * caustic * (.01 + .055 * light) * (1.0 - 0.94 * depth);
 
           vec3 ray = reflect(-V, N);
           float reflectedY = clamp(ray.y, 0.0, 1.0);
@@ -346,7 +359,7 @@ export class InteractiveWater {
           float streak = cos(dot(p,sun)*12. + 2.3*warp.y + .72*crossWave.y - uTime*2.3 + vSlope.x*12.);
           float flecks = smoothstep(1.94,2.35,streak + .41*capillary.x + .39*capillary.y + .83*gust);
           glints += flecks * (.15 + 1.44 * pow(alignment, 6.)) * (day + dusk);
-          col += uSunColor * glints * (0.46 + 0.75 * light) * (1.0 - 0.94 * reflection);
+          col += uSunColor * sparkle * glints * (0.46 + 0.75 * light) * (1.0 - 0.94 * reflection);
 
           // Wet contact band, intermittent foam threads and bright ripple crests.
           col *= 0.52 + 0.48 * smoothstep(0.0, 0.47, edge);

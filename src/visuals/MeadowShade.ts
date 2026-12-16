@@ -1,3 +1,4 @@
+import { cloudLight } from './CloudLight';
 import type { DataTexture, Material, IUniform } from 'three';
 import { getBrushField } from './BrushField';
 import { highlandWind } from './HighlandWind';
@@ -33,20 +34,13 @@ export const meadowWave = `
 
 export const meadowShade = `
   uniform sampler2D uPigment;
-  // Lambert receives a radiance, foliage receives a chromaticity. Divide out
-  // the intensity so they change to the moonlit wash at the same instant.
-  float moonWash(vec3 key) {
-    return smoothstep(.1, .58, (key.b - key.r) / max(.001, max(key.r, key.b)));
-  }
+  ${cloudLight}
   vec4 meadowPigment(vec2 p, float time) {
     vec2 uv = p / 32.;
     vec2 diagonal = mat2(.83, -.55, .55, .83) * uv;
     vec4 strokes = texture2D(uPigment, diagonal);
-    vec2 drift = vec2(-.0013, .0008) * time;
-    float lobe = texture2D(uPigment, uv * .60 + drift + vec2(.29, .64)).r;
-    float offset = texture2D(uPigment, diagonal * .37 + drift * .4 + vec2(.57, .17)).r;
-    float sun = .70 * lobe + .30 * offset + .12 * (strokes.g - .5);
-    return vec4(smoothstep(.395, .56, sun), strokes.gba);
+    float sun = cloudWash(uPigment, p, time) + .10 * (strokes.g - .5);
+    return vec4(cloudOpening(sun), strokes.gba);
   }
   vec3 meadowTurf(vec4 pigment) {
     vec3 shade = mix(vec3(.026, .070, .060), vec3(.048, .109, .073), pigment.y);

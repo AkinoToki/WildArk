@@ -154,7 +154,7 @@ class Paint {
 const castLifetime = { thermal: .78, kinetic: .3, cryo: 1.05, bio: 1.12 };
 const lifetime = {
   explosion: 2.2, land: .85, shatter: 1.05, release: .49, charge: .3, melee: .3,
-  reflect: .3, returnHit: .3, reflex: .3,
+  reflect: .3, returnHit: .3, hurt: .25, reflex: .3,
 };
 type Mark = ImpactEvent & { age: number, real: number, duration: number, seed: number };
 
@@ -207,7 +207,7 @@ export class ImpactArt {
     }
     for (const m of this.marks) {
       const r = Math.max(.35, m.radius);
-      const tint = m.kind === 'reflect' ? 0x4bffff : accents[m.phase];
+      const tint = m.kind === 'hurt' ? 0xff6844 : m.kind === 'reflect' ? 0x4bffff : accents[m.phase];
       if (m.kind !== 'land') this.flash(m, tint);
       if (m.kind === 'explosion') {
         this.front(m, r, .68, fire);

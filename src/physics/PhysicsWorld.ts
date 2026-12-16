@@ -69,6 +69,11 @@ export interface EnemyProjectile {
   life: number;
 }
 
+export interface PulseTarget {
+  /** Returns true when the incoming pulse should be consumed. */
+  contact(from: THREE.Vector3, to: THREE.Vector3): boolean;
+}
+
 export interface ParticleBurst {
   position: THREE.Vector3;
   color: THREE.Color;
@@ -101,6 +106,12 @@ export class PhysicsWorld {
   public ladders: VineLadder[] = [];
   public tethers: BioTether[] = [];
   public enemyProjectiles: EnemyProjectile[] = [];
+  private readonly pulseFrom = new THREE.Vector3();
+  private readonly pulseRay = new RAPIER.Ray(this.pulseFrom, new THREE.Vector3());
+  private readonly isCover = (collider: RAPIER.Collider) => {
+    const traits = this.bodyByHandle.get(collider.handle)?.state.traits;
+    return !traits?.has('Regrowable') && !traits?.has('CombatUnit');
+  };
   public particles: ParticleBurst[] = [];
   public particleLimit = 640;
   private readonly spareParticles: ParticleBurst[] = [];
@@ -867,7 +878,7 @@ export class PhysicsWorld {
     });
   }
 
-  public step(dt: number): void {
+  public step(dt: number, player?: PulseTarget): void {
     this.elapsed += dt;
     const clampedDt = Math.min(dt, 0.05);
     this.world.timestep = clampedDt;
@@ -1137,6 +1148,7 @@ export class PhysicsWorld {
     // 6. Update Enemy Projectiles (including Repulsion Pad deflection!)
     for (let i = this.enemyProjectiles.length - 1; i >= 0; i--) {
       const ep = this.enemyProjectiles[i];
+      this.pulseFrom.copy(ep.position);
       ep.life -= clampedDt;
       ep.position.addScaledVector(ep.velocity, clampedDt);
       ep.mesh.position.copy(ep.position);
@@ -1155,6 +1167,13 @@ export class PhysicsWorld {
             this.callbacks.onReactionLog('斥力弹板弹反敌方炮弹！', 'kinetic', 'repulsion_reflect_bullet');
             break;
           }
+        }
+        if (!ep.reflected && ep.life > 0) {
+          // Solid terrain and props provide cover. Grass is an arts target only.
+          this.pulseRay.dir = ep.velocity;
+          const cover = this.world.castRay(this.pulseRay, clampedDt, true,
+            undefined, undefined, undefined, undefined, this.isCover);
+          if (cover || player?.contact(this.pulseFrom, ep.position)) ep.life = 0;
         }
       } else {
         // Reflected bullet damages combat units!

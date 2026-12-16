@@ -1,3 +1,5 @@
+import { CastPreview } from './visuals/CastPreview';
+import { ValleyPlants } from './visuals/ValleyPlants';
 import { GrassFire } from './visuals/GrassFire';
 import * as THREE from 'three';
 import { ContactShade } from './visuals/ContactShade';
@@ -121,17 +123,21 @@ async function bootstrap(): Promise<void> {
   scene.add(water.group);
 
   const foliage = new FoliageField(physics.waterBounds, mats, physics.meadow);
+  const plants = new ValleyPlants(physics.waterBounds, foliage.reactionTexture, foliage.wind.texture);
   const grassFire = new GrassFire(physics.meadow);
   const belt = createRuinBelt(mats.nightWindowWarm);
   reflectInLake(belt);
+  foliage.shadeStructures(belt);
   for (const light of [atmosphere.hemiLight, atmosphere.sunLight, atmosphere.rimLight, atmosphere.bounceLight]) {
     reflectInLake(light);
   }
-  scene.add(foliage.group, grassFire.mesh, belt);
+  scene.add(foliage.group, plants.group, grassFire.mesh, belt);
 
   const arena = new SandboxArena(scene, physics, mats);
   const flashes = new CastFlash(scene);
   function resetArena(): void {
+    energy.resonanceCoreUnlocked = false;
+    hud.clearTransient();
     flashes.reset();
     feedback.reset();
     foliage.wind.reset();
@@ -139,6 +145,7 @@ async function bootstrap(): Promise<void> {
     arena.rebuild();
     water.reset();
     for (const { state, mesh } of physics.bodies) {
+      foliage.shadeStructures(mesh);
       if (mesh.position.x < -10 && (state.traits.has('ClimbableWall') || state.traits.has('Buoyant'))) {
         reflectInLake(mesh);
       }
@@ -147,11 +154,15 @@ async function bootstrap(): Promise<void> {
   resetArena();
 
   const player = new PlayerController(scene, camera, physics, energy, sound);
+  const preview = new CastPreview(scene, physics);
+  player.damage.onHit = (point, direction) => {
+    impact({ kind: 'hurt', phase: 'thermal', position: point, direction, strength: .84, radius: 1.1 });
+  };
   // Let the title and time controls render while the embedded atlas decodes.
   let rig: RabbitRig | OperatorRig;
   rabbit.then(asset => {
     try {
-      rig = asset ? new RabbitRig(player, asset, { sun: atmosphere.sunLight, flash: feedback.light })
+      rig = asset ? new RabbitRig(player, asset, { sun: atmosphere.sunLight, flash: feedback.light, time: foliage.time })
                   : new OperatorRig(player);
     } catch (error) {
       console.warn('Unexpected rabbit rig. Using the field operator.',error);
@@ -277,6 +288,7 @@ async function bootstrap(): Promise<void> {
     );
     foliage.update(rawDt, player.position, atmosphere.liveSunColor, atmosphere.hemiLight.color, atmosphere.liveSunDir);
 
+    plants.update(foliage.windTime, player.position, atmosphere.liveSunColor, atmosphere.hemiLight.color, atmosphere.liveSunDir);
     if (hud.isTitleVisible()) {
       // Skim the eastern bank. Parallax separates the pier from the skyline.
       titleTime += Math.min(elapsed, .1);
@@ -297,6 +309,7 @@ async function bootstrap(): Promise<void> {
     if (snap.resetPressed) {
       resetArena();
       player.resetPosition();
+      playerWaterRippleTimer = 0;
       hud.pushLog('PRTS 实验场已重置！所有物件、炮台与 SP 恢复初始状态');
       sound.playUiSwitch();
     }
@@ -324,7 +337,8 @@ async function bootstrap(): Promise<void> {
       }
     }
 
-    physics.step(scaledDt);
+    physics.step(scaledDt, player.damage);
+    preview.update(player, camera, snap.aimHeld && !wheelOpen, rawDt);
     foliage.wind.update(scaledDt, player, physics);
     foliage.syncReactions();
     grassFire.update(scaledDt, foliage.windTime);
@@ -353,7 +367,8 @@ async function bootstrap(): Promise<void> {
     feedback.update(scaledDt, rawDt, player);
     feedback.applyCamera(camera, snap.aimHeld);
     const hudState = player.getHudState();
-    hudState.aiming = snap.aimHeld && player.locomotion !== 'defeated';
+    hudState.aiming = snap.aimHeld && !wheelOpen && player.locomotion !== 'defeated' && player.locomotion !== 'rolling';
+    hudState.castLabel = preview.label;
     hud.update(rawDt, hudState, arena.landmarks, camera);
     draw(elapsed);
     feedback.restoreCamera(camera);

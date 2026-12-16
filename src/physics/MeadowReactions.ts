@@ -1,3 +1,4 @@
+import { insideSpur } from '../sandbox/SpurPlan';
 import { insideFooting } from '../sandbox/TransitPlan';
 import { MathUtils } from 'three';
 import rules from '../../data/chemistry_rules.json';
@@ -7,16 +8,40 @@ import type { WaterBounds } from '../visuals/InteractiveWater';
 
 const smooth = MathUtils.smoothstep;
 
-// Sample the playable verge at 2 m intervals. Keep a full cell of clearance
-// between the first raised vertex and every lab, lake curb, road and spawn pad.
-export function bank(x: number, z: number): number {
+// A skewed oval with zero slope at the toe. The 2 m samples on either
+// side of the road must stay at grade, including the lamp and gravel strips.
+function knoll(dx: number, dz: number, rx: number, rz: number, rise: number, skew: number) {
+  const u = (dx + skew * dz) / rx, v = dz / rz;
+  return rise * Math.max(0, 1 - u*u - v*v) ** 2;
+}
+
+function relief(x: number, z: number): number {
   const side = Math.max(
     smooth(x, 38, 48), smooth(-x, 42, 48),
     smooth(-z, 42, 48), smooth(z, 34, 46),
     smooth(x, 8, 21) * smooth(z, 10, 24),
     smooth(-x, 16, 34) * smooth(-z, 20, 36)
   );
-  return side * (0.75 + 0.21 * Math.sin(x * 0.23 + z * 0.18) + 0.13 * Math.cos(z * 0.35 - x * 0.12));
+  const verge = side * (.75 + .21 * Math.sin(x * .23 + z * .18) + .13 * Math.cos(z * .35 - x * .12));
+  // Stagger the two shoulders across the bend. The island appears to
+  // the left of the first one before the boulders come into view.
+  const roadside = smooth(Math.abs(x-roadX(z)), 4.55, 6.25);
+  return Math.max(verge,
+    roadside * knoll(x+5.8, z+1.5, 5.1, 5.5, 2.15, .42),
+    roadside * knoll(x-10.7, z-1.4, 4.8, 6.3, 2.26, -.21),
+    smooth(x, 6, 11) * knoll(x-13.6, z-30, 9.9, 11.9, 3.47, -.29),
+    knoll(x+35, z+32, 9.2, 12, 2.15, -.52),
+    knoll(x+29, z+28, 7.2, 7.6, 1.46, -.72),
+    knoll(x-5, z+41, 11.9, 7.9, 3.48, .26));
+}
+
+// Share the 51×51 vertex heights between the mesh, Rapier, plant placement
+// and the fire simulation. Only off-grid probes need a fresh evaluation.
+const heights = Float64Array.from({length: 51*51}, (_,i) =>
+  relief((i%51)*2-50,Math.floor(i/51)*2-50));
+export function bank(x: number, z: number): number {
+  return Math.abs(x) <= 50 && Math.abs(z) <= 50 && x%2 === 0 && z%2 === 0
+    ? heights[(z/2+25)*51+x/2+25] : relief(x,z);
 }
 
 // Same triangle diagonal and interpolation as PlaneGeometry / Rapier, so roots
@@ -38,7 +63,7 @@ export function roadX(z: number): number {
 // Shared with the instanced foliage. Empty lab floors, water, ruined buildings
 // and the road must interrupt the fire front as well as the grass silhouette.
 export function isGrass(x: number, z: number, wb: WaterBounds): boolean {
-  return !(insideFooting(x, z) || Math.abs(x) >= 48 || Math.abs(z) >= 48
+  return !(insideFooting(x, z) || insideSpur(x, z) || Math.abs(x) >= 48 || Math.abs(z) >= 48
     || (x >= wb.minX - 1 && x <= wb.maxX + 1 && z >= wb.minZ - 1 && z <= wb.maxZ + 1)
     || Math.hypot(x, z - 22) < 5.1
     || (z >= -9 && z < 19 && Math.abs(x - roadX(z)) < 2.28)

@@ -197,8 +197,14 @@ export class RabbitMotion {
     this.hips.position.y -= sink;
     this.hips.position.z -= .047*fold + .078*climb;
     this.hips.position.x += .005*rest*sin(t*1.47) + .012*run*cos(stride);
-    this.spine(.58*lean+.073*release,-.12*run*strideWave+.36*twist,.028*run*cos(stride));
-    this.chest(.42*lean+.12*strike,.64*twist-.15*this.aim,-.11*run*this.strafe+.07*twist-bankRoll);
+    // Let the shoulders take the contact. Keep planted feet and aim independent.
+    const hit = free ? p.damage.flash : 0;
+    const impulse = p.damage.direction, facing = p.group.rotation.y;
+    const lateral = hit * (impulse.x*cos(facing) - impulse.z*sin(facing));
+    const push = hit * (impulse.x*sin(facing) + impulse.z*cos(facing));
+    this.spine(.58*lean+.073*release-.11*push,-.12*run*strideWave+.36*twist,.028*run*cos(stride)+.10*lateral);
+    this.chest(.42*lean+.12*strike-.10*push,.64*twist-.15*this.aim,
+      -.11*run*this.strafe+.07*twist-bankRoll+.12*lateral);
     this.neck(-.24*lean,-.48*twist,-.027*rest*sin(t*1.36)+.48*bankRoll);
     this.head(lerp(-.47*lean+.019*sin(t*2.94-.3)-.17*climb+.15*fold,.43,curl),
       rest*(.104*sin(t*.92)+.026*sin(2*t))+.1*climb*this.strafe,.022*sin(t*2));
