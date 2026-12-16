@@ -1,0 +1,27 @@
+// Ridges and towers share a low, wind-driven bank of haze. Only integrate
+// the far part of the ray here: the near mist shells already cover the meadow.
+vec3 throughValley(vec3 radiance, vec3 point, float layer) {
+  vec3 ray = point - cameraPosition;
+  float reach = max(length(ray), .01);
+  float path = min(.48 * reach, 70.);
+  vec3 start = point - ray * (path / reach);
+  vec2 flow = (start.xz + point.xz) * .0028 - vec2(.0026, .0007) * uTime;
+  float bank = texture2D(uNoise, flow).r;
+
+  // Mean exponential density over the segment. Evaluate from the lower
+  // end so both upward and downward views stay finite, even at the horizon.
+  vec2 h = max(vec2(start.y, point.y), vec2(0.)) / (9. + 5. * bank);
+  float dh = abs(h.y - h.x);
+  float mean = dh < .01 ? 1. - .5 * dh : (1. - exp(-dh)) / dh;
+  float mist = path * exp(-min(h.x, h.y)) * mean * (.021 + .021 * bank);
+  float air = reach * (.00068 + .00112 * layer);
+  float transmission = exp(-air - mist);
+
+  // Sun-facing haze warms up at dusk. Keep skylight in the shaded valleys.
+  float mu = clamp(dot(ray / reach, uSunDir), 0., 1.);
+  float phase = .36 * mu * mu + .64 * pow(mu, 12.);
+  vec3 ambient = mix(uHorizon, uZenith, .38 + .16 * uDusk);
+  vec3 scatter = ambient + uSunColor * (.04 + phase * (.22 + .61 * uDusk))
+               * (.68 + .56 * bank) * (1. - uNight);
+  return mix(scatter, radiance, transmission);
+}

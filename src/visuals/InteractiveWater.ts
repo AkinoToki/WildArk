@@ -182,8 +182,12 @@ export class InteractiveWater {
           vec2 crossWave = sin(vec2(5.0, 7.9) * p.yx + p * 3.7 - uTime * 1.5);
           vec2 capillary = sin(vec2(dot(p, vec2(6.5, 8.0)), dot(p, vec2(4.3, 14.7)))
                               + uTime * vec2(3.8, 4.2) + warp * 3.0 + crossWave * 1.7 + vSlope * 12.0);
-          capillary *= 1.0 - smoothstep(0.09, 0.46, length(fwidth(p)));
-          vec2 slope = vSlope + capillary * 0.014;
+          // Broad wind lanes modulate the finest waves only. Preserve the
+          // actual ripple normals as the reflected skyline recedes.
+          float footprint = length(fwidth(p));
+          float gust = .5 + .5 * sin(dot(p, vec2(.42, -.24)) - uTime * .8 + warp.x * .35);
+          capillary *= 1.0 - smoothstep(0.09, 0.46, footprint);
+          vec2 slope = vSlope + capillary * mix(.004, .016, gust);
           vec3 N = normalize(vec3(-slope.x, 1.0, -slope.y));
           float fresnel = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 3.6);
 
@@ -215,9 +219,10 @@ export class InteractiveWater {
             vec3 hit = vWorldPos+distanceToCard*ray;
             vec2 q = vec2(.5 + dot(hit.xz,vec2(-plane.y,plane.x))/(.95*plane.w), (hit.y+6.)/plane.w);
             if (q.x < 0. || q.x > 1. || q.y > 1.) continue;
-            vec4 paint = textureLod(uTowers, vec2((float(i)+.002+.996*q.x)/3., .012+.988*q.y), 2.);
+            float lod = 2. + 1.6 * smoothstep(.06, .42, footprint);
+            vec4 paint = textureLod(uTowers, vec2((float(i)+.002+.996*q.x)/3., .012+.988*q.y), lod);
             vec3 tower = paint.rgb * uSunColor * .57 + vec3(.023,.06,.085)*tint;
-            float veil = smoothstep(.04,.33,q.y) * (i == 0 ? .85 : .57);
+            float veil = smoothstep(.04,.41,q.y) * exp(-distanceToCard * (i == 0 ? .002 : .004));
             sky = mix(sky,tower,veil*paint.a);
           }
           float reflection = smoothstep(0.2, 0.8, vReflection + agitation * 1.8);

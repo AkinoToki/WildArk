@@ -2,6 +2,7 @@ import { createWindbreak } from './Windbreak';
 import * as THREE from 'three';
 import { addRuinedSkyline, type SkylineReflection } from './RuinedSkyline';
 import { reflectInLake } from './LakeReflection';
+import valleyAir from './ValleyAir.glsl?raw';
 
 export interface SkyPalette {
   zenith: THREE.Color;
@@ -125,7 +126,7 @@ const skyFragment = skyUniforms + `
   }
 `;
 
-const ridgesFragment = skyUniforms + `
+const ridgesFragment = skyUniforms + valleyAir + `
   varying vec3 vWorld;
   void main() {
     vec3 normal = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
@@ -140,10 +141,7 @@ const ridgesFragment = skyUniforms + `
     face *= 1.0 - uNight * 0.91;
     vec3 cap = uCloud * (0.36 + 0.51 * sun) + uZenith * 0.15;
     vec3 rock = mix(face * (0.65 + 0.6 * sun) + uSunColor * sun * 0.054, cap, snow);
-    vec3 air = mix(uHorizon, uZenith, 0.36 + uDusk * 0.32);
-    float haze = smoothstep(65.0, 265.0, distance(cameraPosition, vWorld));
-    float valley = 1.0 - smoothstep(-7.0, 24.0, vWorld.y);
-    vec3 col = mix(rock, air, clamp(0.13 + haze * 0.69 + valley * 0.36, 0.0, 0.85));
+    vec3 col = throughValley(rock, vWorld, 1.4 + 1.85 * farRidge);
     gl_FragColor = vec4(col, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>

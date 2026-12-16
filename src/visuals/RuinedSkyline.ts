@@ -1,14 +1,15 @@
 import * as THREE from 'three';
 import ruinsUrl from '../assets/HighriseRuins.webp?inline';
 import { reflectInLake } from './LakeReflection';
+import valleyAir from './ValleyAir.glsl?raw';
 
 // Bearing from north, distance, height, atlas tile, depth layer.
 // The first two buildings flank the lake and are reflected in its surface.
 const districts = [
-  [-31.5, 101, 66, 0, 0], [-48, 135, 71, 1, 1], [-6, 142, 57, 1, 1],
-  [37, 136, 80, 2, .85], [58, 104, 51, 1, .15],
-  [107, 110, 62, 0, .15], [135, 143, 81, 1, 1],
-  [190, 119, 68, 2, .45], [217, 137, 63, 1, .9], [271, 126, 60, 2, .6],
+  [-31.5, 101, 66, 0, 0], [-48, 135, 57, 1, 1], [-6, 142, 48, 1, 1],
+  [37, 136, 80, 2, .85], [62, 104, 39, 1, .15],
+  [107, 110, 62, 0, .15], [135, 143, 64, 1, 1],
+  [190, 119, 68, 2, .45], [217, 137, 52, 1, .9], [271, 126, 60, 2, .6],
 ] as const;
 
 export interface SkylineReflection {
@@ -21,20 +22,23 @@ export interface SkylineReflection {
 // connected when the player flies past. The left satellite is set back.
 function relief(tile: number, u: number, v: number): number {
   const step = THREE.MathUtils.smoothstep;
-  const plinth = step(v, .08, .24);
+  const plinth = step(v, .07, .22);
   if (tile === 0) {
-    const seam = u - (.39 + .38 * v);
-    const flank = THREE.MathUtils.clamp(-seam * 33, 0, 8);
-    const openFloors = step(seam, -.02, .05) * 2.5 + Math.max(0, seam) * 16;
-    const satellite = 8 * (1 - step(u - v * .29, .08, .19));
-    return (flank + openFloors + satellite) * plinth + 4 * step(v, .88, 1);
+    const seam = u - (.37 + .32 * v);
+    const wall = Math.max(-seam * 18, seam * 21);
+    const recess = step(seam, -.018, .06) * (1 - step(v, .75, .84));
+    return (Math.min(8, wall) + 2.8 * recess) * plinth;
   }
   if (tile === 1) {
-    const bridge = step(u, .40, .58) * (1 - step(u, .7, .9));
-    return (Math.min(9, 32 * Math.abs(u - .21)) + 4 * bridge) * plinth;
+    const left = 21 * Math.abs(u - .34);
+    const right = 25 * Math.abs(u - .73) + 2;
+    const core = step(u, .48, .55) * (1 - step(u, .65, .73));
+    return (Math.min(left, right) + core * (7 - 5 * step(v, .34, .41))) * plinth;
   }
-  const edge = Math.min(Math.abs(u - .37 + v * .15), Math.abs(u - .72 - v * .07));
-  return (Math.min(8, edge * 32) + 4 * step(v, .25, .55)) * plinth;
+  // A straight flat-roofed slab in front of a separate, leaning glass tower.
+  const leaning = 4 + 19 * Math.abs(u - .17 - .21 * v);
+  const upright = 18 * Math.abs(u - .90 + .02 * v);
+  return Math.min(leaning, upright) * plinth;
 }
 
 // Project the original art from the centre of the map onto fixed relief
@@ -89,38 +93,27 @@ export function addRuinedSkyline(scene: THREE.Scene, lighting: Record<string, TH
       varying float vLayer;
       varying vec2 vUv;
       varying vec3 vWorld;
+      ${valleyAir}
+      float windowDistance(vec2 offset) {
+        vec2 d = abs(offset) / vec2(.012, .005);
+        return max(d.x, d.y);
+      }
       void main() {
         vec4 paint = texture2D(uAtlas, vUv);
         if (paint.a < .48) discard;
-        vec3 ray = vWorld - cameraPosition;
-        float distanceToEye = length(ray);
-        float phase = pow(max(0.,dot(normalize(ray),uSunDir)), 9.);
-        float height = max(vWorld.y,0.);
-        vec2 flow = (vWorld.xz + vec2(.77,1.27)*height)*.008;
-        float cloud = texture2D(uNoise, flow - vec2(.004*uTime,0.)).r;
-        float valley = exp(-.108 * max(0., height - 4. - 11.*cloud));
-        float air = 1. - exp(-distanceToEye * (.00077 + .00138*vLayer + .011*valley));
         float sun = smoothstep(.06,.66,dot(paint.rgb,vec3(.26,.64,.10)));
         vec3 shade = mix(vec3(.70,.86,1.04), vec3(.69,.38,.52), uDusk);
         vec3 facade = paint.rgb * mix(shade, 1.35*uSunColor, sun);
         facade = mix(facade, paint.rgb*vec3(.052,.107,.215), uNight);
-        vec3 haze = mix(uHorizon,uZenith,.38+.13*uDusk);
-        float glow = exp(-.089*abs(height - 15.)) * (.08+.19*cloud);
-        haze += glow * uSunColor * (1.-uNight);
-        vec3 color = mix(facade, haze, air) + uSunColor*phase*.19*(1.-uNight);
-        // A few remaining amber service lights follow the leaning floor slabs.
-        if (uNight + uDusk > .05 && vUv.x < .3333) {
-          vec2 tile = vec2(vUv.x*3.,vUv.y);
-          vec2 local = tile - vec2(.658,.614);
-          vec2 bay = vec2(local.x-.376*local.y,local.y+.304*local.x);
-          vec2 floorCell = bay * vec2(43.,24.);
-          vec2 f = abs(fract(floorCell)-.5);
-          float seed = fract(sin(dot(floor(floorCell),vec2(17.8,78.1)))*512.);
-          if (bay.x>-.06 && bay.x<.127 && abs(bay.y)<.23 && seed>.86) {
-            float slit = (1.-smoothstep(.22,.39,f.x)) * (1.-smoothstep(.04,.19,f.y));
-            color += vec3(2.5,1.04,.29)*slit*(uNight+.21*uDusk)*(1.-air);
-          }
+        // Three warm slits tucked under the exposed slabs of the first tower.
+        if (vUv.x < 1./3.) {
+          vec2 bay = vec2(vUv.x * 3., vUv.y);
+          bay.y += .22 * (bay.x - .65);
+          float d = min(windowDistance(bay - vec2(.624,.533)), windowDistance(bay - vec2(.669,.533)));
+          d = min(d, windowDistance(bay - vec2(.68,.639)));
+          facade += vec3(1.7,.66,.18) * (1. - smoothstep(.4, 1., d)) * (uNight + .21*uDusk);
         }
+        vec3 color = throughValley(facade, vWorld, vLayer);
         gl_FragColor = vec4(color, 1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
