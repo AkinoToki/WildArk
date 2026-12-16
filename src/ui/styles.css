@@ -569,3 +569,41 @@ canvas {
 @media (max-width: 490px) {
   .wa-hints { max-height: calc(100dvh - 198px); }
 }
+
+.wa-fx-panel {
+  position: absolute;
+  top: calc(100% + 9px);
+  right: 0;
+  background: var(--paper);
+  color: var(--ink);
+  border: 2px solid currentColor;
+  box-shadow: 3px 3px var(--ink);
+  padding: 12px;
+  font: 700 12px var(--font-mono);
+}
+.wa-fx-panel label { display: flex; align-items: center; gap: 22px; }
+.wa-fx-panel label + label { margin-top: 10px; }
+.wa-fx-panel select {
+  padding: 3px 8px;
+  border: 1px solid currentColor;
+  font: inherit;
+  color: inherit;
+  background: white;
+  cursor: pointer;
+}
+#wa-charge-circle.ready {
+  filter: drop-shadow(0 0 4px var(--phase-color));
+  stroke: white;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #wa-charge-circle.ready {
+    transform-origin: center;
+    animation: wa-lock-in .24s ease-out;
+  }
+  @keyframes wa-lock-in {
+    35% { transform: scale(.72); stroke-width: 7; }
+  }
+}
+@media (min-width: 941px) and (max-width: 1160px) {
+  .wa-env-btn { padding-inline: 7px; }
+}

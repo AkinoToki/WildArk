@@ -1,3 +1,4 @@
+import { highlandWind } from './HighlandWind';
 import * as THREE from 'three';
 import { meadowHeight, type MeadowReactions } from '../physics/MeadowReactions';
 
@@ -6,6 +7,7 @@ import { meadowHeight, type MeadowReactions } from '../physics/MeadowReactions';
 export class GrassFire {
   readonly mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>;
   private readonly clock = { value: 0 };
+  private readonly windTime = { value: 0 };
   private readonly cells: THREE.InstancedBufferAttribute;
   private revision = -1;
 
@@ -22,8 +24,10 @@ export class GrassFire {
     geometry.setAttribute('cell', this.cells);
     const material = new THREE.ShaderMaterial({
       depthWrite: false, transparent: true,
-      uniforms: { clock: this.clock },
+      uniforms: { clock: this.clock, windTime: this.windTime },
       vertexShader: `
+        ${highlandWind}
+        uniform float windTime;
         attribute vec4 cell;
         uniform float clock;
         varying vec2 p;
@@ -34,7 +38,7 @@ export class GrassFire {
           p = vec2(uv.x*2.-1.,uv.y*2.4);
           vec3 world = cell.xyz;
           world.xz += .31 * vec2(sin(seed*3.),cos(seed*5.));
-          world.xz += vec2(.13,-.08) * p.y*p.y;
+          world.xz += highlandFlow(cell.xz, windTime) * .16 * p.y*p.y;
           world.y += p.y * (.85+.25*cos(seed)+.11*sin(4.*seed+clock*8.)) * (.28+.72*heat);
           vec4 eye = viewMatrix * vec4(world, 1.);
           eye.x += .78 * p.x;
@@ -69,7 +73,8 @@ export class GrassFire {
     this.mesh.visible = false;
   }
 
-  update(dt: number): void {
+  update(dt: number, windTime = this.clock.value + dt): void {
+    this.windTime.value = windTime;
     this.clock.value += dt;
     if (this.revision === this.meadow.revision) return;
     this.revision = this.meadow.revision;

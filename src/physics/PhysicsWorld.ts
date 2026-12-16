@@ -4,6 +4,7 @@ import chemistryRulesData from '../../data/chemistry_rules.json';
 import { calculateImpactDamage, resolveStimulus } from '../arts/ChemistryEngine';
 import type { PhaseId, SandboxEntityState, StimulusPayload, WorldTrait } from '../arts/types';
 import { createArcPulse, releaseArcPulse, updateArcPulse } from '../visuals/ArcPulse';
+import type { ImpactEvent } from '../core/ImpactEvent';
 import { MeadowReactions } from './MeadowReactions';
 
 const RULES = chemistryRulesData;
@@ -69,7 +70,11 @@ export interface EnemyProjectile {
 }
 
 export interface ParticleBurst {
-  mesh: THREE.Mesh;
+  position: THREE.Vector3;
+  color: THREE.Color;
+  width: number;
+  height: number;
+  fresh: boolean;
   velocity: THREE.Vector3;
   life: number;
   maxLife: number;
@@ -77,6 +82,7 @@ export interface ParticleBurst {
 }
 
 export interface SandboxEventCallbacks {
+  onImpact?: (event: ImpactEvent) => void;
   onReactionLog: (msg: string, phase?: PhaseId, comboId?: string) => void;
   onFloatingNumber: (worldPos: THREE.Vector3, text: string, color: string) => void;
   onSound: (kind: 'explosion' | 'shatter' | 'bounce' | 'cast' | 'reflex') => void;
@@ -96,6 +102,8 @@ export class PhysicsWorld {
   public tethers: BioTether[] = [];
   public enemyProjectiles: EnemyProjectile[] = [];
   public particles: ParticleBurst[] = [];
+  public particleLimit = 640;
+  private readonly spareParticles: ParticleBurst[] = [];
 
   public readonly waterBounds = { minX: -40, maxX: -12, minZ: -18, maxZ: 14, surfaceY: 0.15 };
   public readonly meadow = new MeadowReactions(this.waterBounds);
@@ -125,7 +133,6 @@ export class PhysicsWorld {
     for (const l of this.ladders) this.scene.remove(l.mesh);
     for (const t of this.tethers) this.scene.remove(t.mesh);
     for (const ep of this.enemyProjectiles) releaseArcPulse(ep.mesh);
-    for (const pt of this.particles) this.scene.remove(pt.mesh);
 
     this.bodies = [];
     this.bodyByHandle.clear();
@@ -133,7 +140,8 @@ export class PhysicsWorld {
     this.ladders = [];
     this.tethers = [];
     this.enemyProjectiles = [];
-    this.particles = [];
+    this.spareParticles.push(...this.particles);
+    this.particles.length = 0;
     this.iceConstructs = [];
     this.meadow.reset();
     this.world.free();
@@ -587,7 +595,10 @@ export class PhysicsWorld {
         `蓄能 ${Math.round(sb.stasisStoredPower)}`,
         '#facc15'
       );
-      this.callbacks.onSound('bounce');
+      if (this.callbacks.onImpact) {
+        this.callbacks.onImpact({ kind: 'charge', position: this.getBodyPos(sb), direction: sb.stasisStoredDir,
+          phase: 'kinetic', strength: sb.stasisStoredPower / RULES.sandbox.stasisMaxImpulse, radius: 1.5 });
+      } else this.callbacks.onSound('bounce');
       return;
     }
 
@@ -614,6 +625,8 @@ export class PhysicsWorld {
     }
     if (res.tags.includes('SHATTERED')) {
       this.callbacks.onSound('shatter');
+      this.callbacks.onImpact?.({ kind: 'shatter', position: this.getBodyPos(sb), direction: hitDir,
+        phase: 'cryo', strength: 1, radius: 2.3 });
       this.spawnBurst(this.getBodyPos(sb), 0x38bdf8, 22);
       this.callbacks.onFloatingNumber(
         this.getBodyPos(sb).add(new THREE.Vector3(0, 1.8, 0)),
@@ -653,25 +666,11 @@ export class PhysicsWorld {
 
   public triggerExplosion(center: THREE.Vector3, radius: number, impulseStrength: number, sourcePhase: PhaseId): void {
     if (sourcePhase === 'thermal') this.reactMeadow('thermal', center, Math.min(3.2, radius));
-    this.callbacks.onSound('explosion');
-    this.spawnBurst(center, 0xff5b3a, 28);
-    this.spawnBurst(center, 0xfacc15, 14);
-
-    // Expanding shockwave ring visual
-    const ring = new THREE.Mesh(
-      new THREE.RingGeometry(0.4, radius * 0.85, 24),
-      new THREE.MeshBasicMaterial({ color: 0xff7b54, side: THREE.DoubleSide, transparent: true, opacity: 0.75 })
-    );
-    ring.position.copy(center).add(new THREE.Vector3(0, 0.25, 0));
-    ring.rotation.x = -Math.PI / 2;
-    this.scene.add(ring);
-    this.particles.push({
-      mesh: ring,
-      velocity: new THREE.Vector3(0, 0.4, 0),
-      life: 0.35,
-      maxLife: 0.35,
-      gravity: 0,
-    });
+    if (this.callbacks.onImpact) {
+      this.callbacks.onImpact({ kind: 'explosion', position: center, phase: sourcePhase, strength: 1, radius });
+    } else this.callbacks.onSound('explosion');
+    this.spawnBurst(center, 0xff5b3a, 14);
+    this.spawnBurst(center, 0xfacc15, 7);
 
     for (const sb of [...this.bodies]) {
       if (sb.state.destroyed) continue;
@@ -743,7 +742,9 @@ export class PhysicsWorld {
     const pos = this.getBodyPos(sb);
     if (sb.stasisCage) {
       sb.stasisCage.position.copy(pos);
-      sb.stasisCage.rotation.y += 0.04;
+      const compression = 1 - THREE.MathUtils.smoothstep(sb.state.stasisTimer, 0, .32);
+      sb.stasisCage.rotation.y = this.elapsed * (1.8 + 2 * sb.stasisStoredPower / RULES.sandbox.stasisMaxImpulse);
+      sb.stasisCage.scale.setScalar(1 - .28 * compression);
     }
     if (sb.stasisArrow) {
       sb.stasisArrow.position.copy(pos);
@@ -776,7 +777,10 @@ export class PhysicsWorld {
       .multiplyScalar(sb.stasisStoredPower * Math.max(1.2, sb.state.mass * 0.72));
     sb.body.applyImpulse({ x: impulse.x, y: impulse.y, z: impulse.z }, true);
     this.spawnBurst(this.getBodyPos(sb), 0xfacc15, 20);
-    this.callbacks.onSound('explosion');
+    if (this.callbacks.onImpact) {
+      this.callbacks.onImpact({ kind: 'release', phase: 'kinetic', position: this.getBodyPos(sb),
+        strength: sb.stasisStoredPower / RULES.sandbox.stasisMaxImpulse, direction: sb.stasisStoredDir, radius: 3.6 });
+    } else this.callbacks.onSound('explosion');
   }
 
   public spawnEnemyProjectile(origin: THREE.Vector3, velocity: THREE.Vector3): void {
@@ -794,27 +798,29 @@ export class PhysicsWorld {
     });
   }
 
+  // ArtsVfx already draws these as instances. Recycle only trajectory data,
+  // rather than allocating a hidden mesh, material and geometry per fleck.
+  private particle(color: number, width: number, height: number, life: number, gravity: number): ParticleBurst {
+    const pt = this.spareParticles.pop() ?? {
+      position: new THREE.Vector3(), velocity: new THREE.Vector3(), color: new THREE.Color(),
+      width, height, life, gravity, maxLife: life, fresh: true,
+    };
+    pt.fresh = true;
+    pt.color.setHex(color);
+    pt.width = width;
+    pt.height = height;
+    pt.gravity = gravity;
+    pt.maxLife = pt.life = life;
+    this.particles.push(pt);
+    return pt;
+  }
+
   public spawnBurst(pos: THREE.Vector3, colorHex: number, count: number): void {
-    for (let i = 0; i < count; i++) {
-      const size = 0.12 + Math.random() * 0.16;
-      const mesh = new THREE.Mesh(
-        new THREE.BoxGeometry(size, size, size),
-        new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.95 })
-      );
-      mesh.position.copy(pos);
-      this.scene.add(mesh);
-      const vel = new THREE.Vector3(
-        (Math.random() - 0.5) * 9,
-        2 + Math.random() * 7,
-        (Math.random() - 0.5) * 9
-      );
-      this.particles.push({
-        mesh,
-        velocity: vel,
-        life: 0.4 + Math.random() * 0.45,
-        maxLife: 0.85,
-        gravity: 16,
-      });
+    for (let i = 0; i < count && this.particles.length < this.particleLimit; i++) {
+      const size = .12 + Math.random() * .16;
+      const pt = this.particle(colorHex, size, size, .4 + Math.random() * .45, 16);
+      pt.position.copy(pos);
+      pt.velocity.set((Math.random() - .5) * 9, 2 + Math.random() * 7, (Math.random() - .5) * 9);
     }
   }
 
@@ -1048,6 +1054,18 @@ export class PhysicsWorld {
       sb.mesh.position.set(t.x, t.y, t.z);
       sb.mesh.quaternion.set(r.x, r.y, r.z, r.w);
 
+      // A sharp loss of downward speed at a real support, never during free fall.
+      if (this.callbacks.onImpact && sb.isDynamic && !sb.state.isStasis && sb.prevVel.y < -7 &&
+          sb.body.linvel().y > sb.prevVel.y * .25) {
+        const hit = this.world.castRayAndGetNormal(new RAPIER.Ray(t, { x: 0, y: -1, z: 0 }),
+          2.2, false, undefined, undefined, sb.collider);
+        if (hit && hit.normal.y > .65) {
+          const strength = Math.min(1, -sb.prevVel.y * Math.sqrt(sb.state.mass) / 30);
+          this.callbacks.onImpact({ kind: 'land', phase: 'kinetic', strength, radius: 1.25 + 3.8 * strength,
+            position: new THREE.Vector3(t.x, t.y - hit.timeOfImpact, t.z) });
+        }
+      }
+
       // High-speed movable object colliding with CombatUnit or BrittleRock
       if (sb.isDynamic && sb.prevVel.length() >= RULES.damage.impactMinSpeed) {
         const curPos = new THREE.Vector3(t.x, t.y, t.z);
@@ -1103,22 +1121,12 @@ export class PhysicsWorld {
     for (let i = this.patches.length - 1; i >= 0; i--) {
       const p = this.patches[i];
       p.remainingSec -= clampedDt;
-      if (p.hasUpdraft && Math.random() < 0.4) {
+      if (p.hasUpdraft && this.particles.length < this.particleLimit && Math.random() < 24 * clampedDt) {
         const rx = (Math.random() - 0.5) * p.radius * 1.5;
         const rz = (Math.random() - 0.5) * p.radius * 1.5;
-        const ribbon = new THREE.Mesh(
-          new THREE.BoxGeometry(0.08, 0.9, 0.08),
-          new THREE.MeshBasicMaterial({ color: 0xffb38a, transparent: true, opacity: 0.75 })
-        );
-        ribbon.position.set(p.position.x + rx, p.position.y + 0.4, p.position.z + rz);
-        this.scene.add(ribbon);
-        this.particles.push({
-          mesh: ribbon,
-          velocity: new THREE.Vector3(0, 8.5, 0),
-          life: 1.1,
-          maxLife: 1.1,
-          gravity: -2.0,
-        });
+        const ribbon = this.particle(0xffb38a, .08, .9, 1.1, -2);
+        ribbon.position.set(p.position.x + rx, p.position.y + .4, p.position.z + rz);
+        ribbon.velocity.set(.7, 8.5, -.45);
       }
       if (p.remainingSec <= 0) {
         this.scene.remove(p.mesh);
@@ -1139,7 +1147,10 @@ export class PhysicsWorld {
           if (patch.kind === 'repulsion_pad' && ep.position.distanceTo(patch.position) < patch.radius + 0.6) {
             ep.reflected = true;
             ep.velocity.reflect(patch.normal).multiplyScalar(RULES.sandbox.projectileReflectMultiplier);
-            this.callbacks.onSound('bounce');
+            if (this.callbacks.onImpact) {
+              this.callbacks.onImpact({ kind: 'reflect', phase: 'kinetic', position: ep.position,
+                direction: ep.velocity, strength: .85, radius: 1.8 });
+            } else this.callbacks.onSound('bounce');
             this.spawnBurst(ep.position, 0xfacc15, 12);
             this.callbacks.onReactionLog('斥力弹板弹反敌方炮弹！', 'kinetic', 'repulsion_reflect_bullet');
             break;
@@ -1162,6 +1173,8 @@ export class PhysicsWorld {
               },
               ep.velocity.clone().normalize()
             );
+            this.callbacks.onImpact?.({ kind: 'returnHit', phase: 'kinetic', position: ep.position,
+              direction: ep.velocity, strength: 1, radius: 2.5 });
             ep.life = 0;
             break;
           }
@@ -1181,13 +1194,11 @@ export class PhysicsWorld {
       const pt = this.particles[i];
       pt.life -= clampedDt;
       pt.velocity.y -= pt.gravity * clampedDt;
-      pt.mesh.position.addScaledVector(pt.velocity, clampedDt);
-      const alpha = Math.max(0, pt.life / pt.maxLife);
-      const mat = pt.mesh.material as THREE.Material & { opacity?: number };
-      if (typeof mat.opacity === 'number') mat.opacity = alpha;
+      pt.position.addScaledVector(pt.velocity, clampedDt);
       if (pt.life <= 0) {
-        this.scene.remove(pt.mesh);
-        this.particles.splice(i, 1);
+        this.spareParticles.push(pt);
+        const last = this.particles.pop()!;
+        if (i < this.particles.length) this.particles[i] = last;
       }
     }
   }

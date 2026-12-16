@@ -1,6 +1,8 @@
+import { highlandWind } from './HighlandWind';
 import * as THREE from 'three';
 import { isGrass, meadowHeight, roadX, type MeadowReactions } from '../physics/MeadowReactions';
 import { meadowGrowth, meadowReactions, meadowShade } from './MeadowShade';
+import { MeadowWind } from './MeadowWind';
 import { getBrushField } from './BrushField';
 import { addLandscape } from './HighlandTerrain';
 import type { WaterBounds } from './InteractiveWater';
@@ -84,6 +86,7 @@ function tuft(flower: boolean): THREE.BufferGeometry {
 
 export class FoliageField {
   public readonly group = new THREE.Group();
+  public readonly wind = new MeadowWind();
   private readonly time = { value: 0 };
   private readonly player = new THREE.Vector3();
   private readonly sun = new THREE.Color();
@@ -96,7 +99,7 @@ export class FoliageField {
     this.reactionTexture = new THREE.DataTexture(meadow.pixels, meadow.size, meadow.size);
     this.reactionTexture.minFilter = this.reactionTexture.magFilter = THREE.LinearFilter;
     this.syncReactions();
-    addLandscape(this.group, mats, this.time, this.reactionTexture);
+    addLandscape(this.group, mats, this.time, this.reactionTexture, this.wind.texture);
     const mat = new THREE.ShaderMaterial({
       side: THREE.DoubleSide,
       fog: true,
@@ -107,6 +110,7 @@ export class FoliageField {
         uMask: { value: bladeMask() },
         uPigment: { value: getBrushField() },
         uMeadow: { value: this.reactionTexture },
+        uLean: { value: this.wind.texture },
         uTime: this.time,
         uPlayer: { value: this.player },
         uSun: { value: this.sun },
@@ -120,9 +124,11 @@ export class FoliageField {
         varying vec3 tint;
         varying vec3 glow;
         varying vec3 maskUV;
+        ${highlandWind}
         ${meadowShade}
         ${meadowReactions}
         #include <common>
+        #include <lights_pars_begin>
         #include <shadowmap_pars_vertex>
         #include <fog_pars_vertex>
         void main() {
@@ -141,21 +147,26 @@ export class FoliageField {
           float width = mix(1., stubble * 1.65, ash);
           vec3 world = (instanceMatrix * vec4(position * vec3(width, growth, width), 1.)).xyz;
           // All instances bend in world space, independently of tuft yaw.
-          float phase = dot(root.xz, vec2(0.28, -0.39)) - uTime * 2.4;
+          // Slow, broad lanes travel in the same direction as the lake gusts.
+          float lane = gustLane(root.xz, uTime);
+          float phase = dot(root.xz, vec2(.39, -.31)) - uTime * 2.4 + .72 * sin(lane);
           float flutter = sin(root.x * 1.7 + root.z * 0.18 - uTime * 4.8);
           float crest = smoothstep(-0.5, 0.93, sin(phase + 0.72 * sin(root.x * 0.42 + root.z * 0.2)));
           float rebound = sin(phase * 2.0 + 0.3) * 0.11;
-          float wind = 0.13 + 0.56 * crest + flutter * 0.09 + rebound;
+          float wind = .09 + (.52 + .15 * sin(lane)) * crest + flutter * .06 + rebound;
           wind += (.86 * pulse - .47) * heat;
-          float bend = h * h * instanceMatrix[1].y * growth * (1. - .91 * ice);
-          world.xz += vec2(0.68, -0.51) * wind * bend;
-          world.y -= wind * wind * bend * 0.34;
-
+          vec2 memory = leanAt(root.xz);
+          float laid = min(1., length(memory));
           vec3 delta = root - uPlayer;
           float dist = length(delta.xz);
-          float push = (1.0 - smoothstep(0.12, 1.63, dist)) * (1.0 - smoothstep(0.35, 1.5, abs(delta.y)));
-          world.xz += delta.xz * push * bend / max(dist, 0.01);
-          world.y -= push * bend * 0.48;
+          float push = (1. - smoothstep(.12, 1.44, dist)) * (1. - smoothstep(.16, .58, abs(delta.y)));
+          vec2 lean = vec2(.8, -.6) * wind * (1. - laid * .94) + memory;
+          lean = mix(lean, delta.xz / max(dist, .01), push * (1. - .67 * laid));
+          lean *= (1. - .96 * ice) * (1. - .7 * ash);
+          float beta = min(.982, length(lean));
+          float bend = h * h * instanceMatrix[1].y * growth;
+          world.xz += lean * bend;
+          world.y -= (1. - sqrt(1. - beta * beta)) * bend;
 
           // Keep the cloud breaks continuous across the turf and the blade canopy.
           vec3 eye = normalize(cameraPosition - root);
@@ -169,8 +180,13 @@ export class FoliageField {
           vec3 shadyTips = mix(vec3(.054, .104, .085), vec3(.105, .163, .105), pigment.y);
           vec3 sunnyTips = mix(vec3(.54, .71, .19), vec3(.97, 1.19, .39), pigment.y);
           vec3 leaves = mix(rootColor, mix(shadyTips, sunnyTips, pigment.x), tip);
-          tint = leaves * illumination * (.80 + .38 * instanceColor.r);
-          tint += vec3(.47, .52, .19) * uSun * tip * tip * pigment.x * (.36 * rim + .37 * pigment.w + .16 * crest);
+          // Keep the brightest stroke on the shoulder of the wave. Flattened
+          // leaves lose the highlight, preserving a legible track behind props.
+          float sheen = exp(-31. * (beta - .5) * (beta - .5));
+          float shadow = smoothstep(.57, .98, beta);
+          tint = leaves * illumination * (.83 + .32 * instanceColor.r) * (1. - .42 * shadow);
+          tint += vec3(.47, .52, .19) * uSun * tip * tip * pigment.x
+            * (.36 * rim + .27 * pigment.w + .32 * sheen) * (1. - .83 * shadow);
           float moon = smoothstep(.10, .55, uSun.b - uSun.r);
           tint = mix(tint, vec3(.013, .030, .035) + h * vec3(.016, .04, .051), moon * .95);
           if (petal > .5) {
@@ -187,6 +203,15 @@ export class FoliageField {
           glow += vec3(.03,.19,.36) * ice * h;
           vec4 worldPosition = vec4(world, 1.0);
           vec4 mvPosition = viewMatrix * worldPosition;
+          #if NUM_POINT_LIGHTS > 0
+            // Short local arts flashes reach a blade even in a cliff's shadow.
+            for (int i = 0; i < NUM_POINT_LIGHTS; i++) {
+              vec3 offset = pointLights[i].position - mvPosition.xyz;
+              float d2 = dot(offset, offset), cut = pointLights[i].distance;
+              float edge = cut > 0. ? max(0., 1. - d2 / (cut * cut)) : 1.;
+              glow += pointLights[i].color * edge * edge * (.08 + .28 * tip) / (1. + d2);
+            }
+          #endif
           vec3 transformedNormal = mat3(viewMatrix) * vec3(0., 1., 0.);
           #include <shadowmap_vertex>
           gl_Position = projectionMatrix * mvPosition;
@@ -209,8 +234,8 @@ export class FoliageField {
           if (maskUV.z < -0.5) {
             vec4 blade = texture2D(uMask, maskUV.xy);
             if (blade.a < 0.42) discard;
-            painted *= 0.82 + 0.31 * blade.r;
-            painted += painted * smoothstep(.68, .94, blade.r) * smoothstep(.4, .86, maskUV.y) * .17;
+            painted *= .97 + .06 * blade.r;
+            painted += painted * smoothstep(.85, .98, blade.r) * smoothstep(.4, .86, maskUV.y) * .09;
           }
           painted *= mix(vec3(.27, .42, .54), vec3(1.), getShadowMask());
           gl_FragColor = vec4(painted + glow, 1.0);
@@ -273,7 +298,12 @@ export class FoliageField {
         }
         mesh.setMatrixAt(placed, dummy.matrix);
         if (flower) color.setHex(palette[Math.floor(rand() * palette.length)]);
-        else color.setScalar(rand() * 0.44 + patch * 0.56);
+        else {
+          // Four broad value groups run along the prevailing wind.
+          const clump = meadowGrowth(x * 1.55 + z * .65, z * 1.65 + x * .65);
+          const tone = Math.min(3, Math.floor(4 * (.6 * clump + .4 * patch)));
+          color.setScalar(.9 * tone / 3 + .1 * rand());
+        }
         mesh.setColorAt(placed++, color);
       }
       mesh.count = placed;
@@ -297,10 +327,12 @@ export class FoliageField {
         uniform float uTime;
         varying vec2 point;
         varying float alpha;
+        ${highlandWind}
         void main() {
           float id = float(gl_InstanceID);
           float t = fract(uTime / 5.4 + id / 20.0);
           vec3 plume = vec3(9.0 * t * t + sin(id * 23.0) * t, 7.6 * t - t * t, -4.3 * t * t);
+          plume.xz += (highlandFlow(modelMatrix[3].xz, uTime) - vec2(.8, -.6)) * t * 2.;
           vec4 mv = modelViewMatrix * vec4(plume, 1.0);
           mv.xy += position.xy * (0.96 + t * 4.6);
           gl_Position = projectionMatrix * mv;
@@ -326,9 +358,12 @@ export class FoliageField {
     this.group.add(puffs);
   }
 
+  get windTime(): number { return this.time.value; }
+
   public update(dt: number, playerPos: THREE.Vector3, sunColor: THREE.Color, hemiSky: THREE.Color, sunDir: THREE.Vector3): void {
     this.time.value += dt;
     this.player.copy(playerPos);
+    if (Math.abs(playerPos.y - meadowHeight(playerPos.x, playerPos.z)) > .18) this.player.y = 1000;
     this.sun.copy(sunColor);
     this.ambient.copy(hemiSky);
     this.direction.copy(sunDir);

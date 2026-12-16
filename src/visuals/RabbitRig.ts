@@ -3,6 +3,7 @@ import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import type { PlayerController } from '../player/PlayerController';
 import { prepareEquipment, makeSail } from './FieldOperator';
 import { RabbitMotion } from './RabbitMotion';
+import { StaffArc } from './StaffArc';
 
 const { PI, sin, cos } = Math;
 const { smoothstep, lerp } = THREE.MathUtils;
@@ -43,6 +44,7 @@ export class RabbitRig {
   private readonly facing = new THREE.Group();
   private readonly pivot = new THREE.Group();
   private readonly motion: RabbitMotion;
+  private readonly arc: StaffArc;
   private readonly skin: THREE.SkinnedMesh;
   private readonly atlas: THREE.MeshBasicMaterial;
   private readonly points;
@@ -52,6 +54,8 @@ export class RabbitRig {
   private readonly sample = new THREE.Vector3();
   private readonly hand = new THREE.Vector3();
   private readonly orientation = new THREE.Quaternion();
+  private readonly pose = new THREE.Quaternion();
+  private readonly angles = new THREE.Euler();
   private readonly sling = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,0,1),-.74);
   private playing = false;
   private time = 0;
@@ -79,6 +83,7 @@ export class RabbitRig {
     // Native soles-to-tips height 1 m, +Z forward. Keep the controller's
     // foot origin and -Z heading, with clearance inside the 2.02 m capsule.
     const cloth = prepareEquipment(player);
+    this.arc = new StaffArc(player.group);
     this.facing.name = 'Rabbit';
     this.facing.scale.setScalar(1.98);
     scene.position.set(0,-.36,-.053);
@@ -97,7 +102,7 @@ export class RabbitRig {
     const p = this.player, m = this.motion;
     this.time += dt;
     // Retain the painted KHR_materials_unlit values. Only a restrained colour
-    // wash follows the existing 4.6 s sky transition, with no new lights.
+    // wash follows the 4.6 s sky transition and the nearby arts flash.
     if (sun) this.atlas.color.setRGB(.24+.76*sun.r,.35+.72*sun.g,.4+.87*sun.b);
     const down = p.locomotion === 'defeated';
     if (down && !this.playing) {
@@ -116,7 +121,7 @@ export class RabbitRig {
     const roll = p.locomotion === 'rolling' ? p.rollProgress : 0;
     const diff = p.yaw-p.group.rotation.y;
     const turn = down ? 0 : Math.atan2(sin(diff),cos(diff))*m.ride;
-    this.facing.rotation.y = PI+turn;
+    this.facing.rotation.y = PI+turn+(down ? 0 : m.turn);
     this.pivot.rotation.set(2*PI*smoothstep(roll,.12,.89),0,.15*m.curl*sin(2*PI*roll));
     this.pivot.position.set(0,.36,0);
     if (down || roll > 0 || p.locomotion === 'grounded' || p.locomotion === 'crouching') {
@@ -131,6 +136,7 @@ export class RabbitRig {
     }
     p.staffGroup.visible = !down && m.curl < .94;
     if (!down) this.equip(dt,turn);
+    this.arc.update(m,p.staffGroup,p.castSocket,p.activePhase);
   }
 
   private groundSkin(rolling: boolean) {
@@ -150,8 +156,8 @@ export class RabbitRig {
 
   private equip(dt: number, turn: number) {
     const { group, staffGroup: staff, staffCrystalMat, chargeRatio } = this.player;
-    const { palm, ride, climb, glide, fold, curl } = this.motion;
-    staffCrystalMat.emissiveIntensity = 1.23+.1*sin(this.time*3)+chargeRatio*2.35;
+    const { palm, ride, climb, glide, fold, curl, spin, sweep, strike, release } = this.motion;
+    staffCrystalMat.emissiveIntensity = 1.23+.1*sin(this.time*3)+chargeRatio*2.35+release*3.5+strike*1.7;
     // Follow the hand in player-local space. Stow the staff on the back while
     // climbing and transfer it to the skimmer pivot when taking flight.
     this.hand.set(0,.045,.015);
@@ -162,9 +168,23 @@ export class RabbitRig {
     staff.scale.setScalar(Math.max(.001,scale*(1-curl)));
     staff.position.copy(this.hand).lerp(this.sample.set(.03,.84,.48),stow)
       .lerp(this.sample.set(0,.443,0),ride);
+    // Keep the skimmer and stowed staff independent of melee orientation.
+    // The spin is applied around the character, never interpolated across
+    // the quaternion's short arc, so it completes a full turn.
+    if (this.player.swinging && this.player.locomotion !== 'riding') staff.rotation.set(.15,0,-.12);
     this.orientation.slerp(staff.quaternion,1-Math.exp(-23*dt));
     staff.quaternion.copy(this.orientation).slerp(this.sling,stow);
     staff.rotateZ(-.12 * (1-stow) * (1-ride));
+    if (strike) {
+      const pitch = spin ? -1.48 : lerp(-1.09,-1.67,sweep);
+      const yaw = spin ? -.77 : lerp(-1.06,1.23,sweep);
+      this.pose.setFromEuler(this.angles.set(pitch,yaw,0,'YXZ'));
+      staff.quaternion.slerp(this.pose,strike);
+      staff.rotateOnWorldAxis(up,this.motion.turn);
+    } else if (release || chargeRatio) {
+      this.pose.setFromEuler(this.angles.set(-1.12,.08,-.16,'YXZ'));
+      staff.quaternion.slerp(this.pose,Math.max(.48*chargeRatio,release)*(1-ride)*(1-stow));
+    }
     staff.rotateOnWorldAxis(up,turn);
     const axisY = this.sample.copy(up).applyQuaternion(staff.quaternion).y;
     if (axisY > .1) staff.translateY(Math.max(0,1.1*staff.scale.y+(.028-staff.position.y)/axisY));

@@ -1,3 +1,4 @@
+import { highlandWind } from './HighlandWind';
 import * as THREE from 'three';
 import type { SkylineReflection } from './RuinedSkyline';
 import type { SandboxBody } from '../physics/PhysicsWorld';
@@ -154,6 +155,7 @@ export class InteractiveWater {
         }
       `,
       fragmentShader: `
+        ${highlandWind}
         uniform float uTime;
         uniform sampler2D uMirror;
         uniform mat4 uMirrorVP;
@@ -185,7 +187,7 @@ export class InteractiveWater {
           // Broad wind lanes modulate the finest waves only. Preserve the
           // actual ripple normals as the reflected skyline recedes.
           float footprint = length(fwidth(p));
-          float gust = .5 + .5 * sin(dot(p, vec2(.42, -.24)) - uTime * .8 + warp.x * .35);
+          float gust = .5 + .5 * sin(gustLane(p, uTime) + warp.x * .35);
           capillary *= 1.0 - smoothstep(0.09, 0.46, footprint);
           vec2 slope = vSlope + capillary * mix(.004, .016, gust);
           vec3 N = normalize(vec3(-slope.x, 1.0, -slope.y));

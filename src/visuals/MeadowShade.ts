@@ -39,6 +39,10 @@ export const meadowShade = `
 // along the reaction front, consistently on the turf and at the roots.
 export const meadowReactions = `
   uniform sampler2D uMeadow;
+  uniform sampler2D uLean;
+  vec2 leanAt(vec2 p) {
+    return (texture2D(uLean, p / 100. + .5).rg * 255. - 128.) / 127.;
+  }
   vec4 meadowAt(vec2 p) {
     vec2 ripple = sin(p.yx * 5.3 + p * 2.1) * .115;
     return texture2D(uMeadow, (p + ripple) / vec2(textureSize(uMeadow, 0)) + .5);
@@ -47,6 +51,10 @@ export const meadowReactions = `
 
 const soilReactions = `
   vec4 field = meadowAt(meadowXZ);
+  // A cooler stroke connects the shadowed roots where the canopy opens up.
+  float pressure = length(leanAt(meadowXZ));
+  float flattened = smoothstep(.2, .92, pressure) * (1. - smoothstep(.09, .7, max(field.g, field.b)));
+  outgoingLight *= mix(vec3(1.), vec3(.51, .65, .77), flattened);
   if (any(greaterThan(field, vec4(0.)))) {
     float ash = smoothstep(.09,.76,field.g);
     float ice = smoothstep(.23,.72,field.b);
@@ -68,19 +76,22 @@ const soilReactions = `
   }
 `;
 
-export function shadeGround(mat: Material, time: IUniform<number>, reactions?: DataTexture): void {
-  mat.customProgramCacheKey = () => reactions ? 'meadow' : 'path';
+export function shadeGround(mat: Material, time: IUniform<number>, field?: { reactions: DataTexture; lean: DataTexture }): void {
+  mat.customProgramCacheKey = () => field ? 'meadow' : 'path';
   mat.onBeforeCompile = shader => {
     shader.uniforms.uWindTime = time;
-    if (reactions) shader.uniforms.uMeadow = { value: reactions };
+    if (field) {
+      shader.uniforms.uMeadow = { value: field.reactions };
+      shader.uniforms.uLean = { value: field.lean };
+    }
     shader.uniforms.uPigment = { value: getBrushField() };
     shader.vertexShader = 'varying vec2 meadowXZ;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
       #include <begin_vertex>
       meadowXZ = (modelMatrix * vec4(position, 1.)).xz;
     `);
-    shader.fragmentShader = meadowShade + (reactions ? meadowReactions : '') +
+    shader.fragmentShader = meadowShade + (field ? meadowReactions : '') +
       'varying vec2 meadowXZ; uniform float uWindTime;\n' +
-      (reactions ? shader.fragmentShader.replace('#include <color_fragment>', `
+      (field ? shader.fragmentShader.replace('#include <color_fragment>', `
         #include <color_fragment>
         vec4 pigment = meadowPigment(meadowXZ, uWindTime);
         diffuseColor.rgb *= meadowTurf(pigment) * (.86 + .31 * pigment.z);

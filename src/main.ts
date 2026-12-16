@@ -21,6 +21,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import rabbitUrl from './assets/characters/wildark-rabbit/Web/WildArk-Rabbit-Web.glb?url';
 import { RabbitRig } from './visuals/RabbitRig';
 import { CastFlash } from './visuals/CastFlash';
+import { ImpactFeedback } from './visuals/ImpactFeedback';
+import type { ImpactEvent } from './core/ImpactEvent';
 import { ArtsVfx } from './visuals/ArtsVfx';
 
 const TIME_LABELS: Record<TimeOfDayMode, string> = {
@@ -82,8 +84,25 @@ async function bootstrap(): Promise<void> {
   });
 
   let water!: InteractiveWater;
+  const feedback = new ImpactFeedback(scene);
+  reflectInLake(feedback.light);
+
+  function impact(e: ImpactEvent): void {
+    const { kind, position, strength, radius } = e;
+    const wet = physics.isInWater(position);
+    if (wet) water.addRipple(position.x, position.z, 1.5 * strength);
+    if (kind === 'explosion' || kind === 'land' || kind === 'release' || kind === 'reflect' ||
+        (kind === 'cast' && e.phase === 'kinetic')) {
+      foliage.wind.shock(position, radius * 1.28, strength);
+    }
+    // Don't raise dry dust from a water landing.
+    if (kind === 'land' && wet) return;
+    feedback.emit(e, player.position);
+    sound.playImpact(e, position.distanceTo(player.position));
+  }
 
   const physics = new PhysicsWorld(scene, {
+    onImpact: impact,
     onReactionLog: (msg, phase, comboId) => hud.pushLog(msg, phase, comboId),
     onFloatingNumber: (pos, text, color) => hud.spawnFloatingNumber(pos, text, color),
     onSound: (kind) => {
@@ -114,6 +133,9 @@ async function bootstrap(): Promise<void> {
   const flashes = new CastFlash(scene);
   function resetArena(): void {
     flashes.reset();
+    feedback.reset();
+    foliage.wind.reset();
+    sound.reset();
     arena.rebuild();
     water.reset();
     for (const { state, mesh } of physics.bodies) {
@@ -142,9 +164,25 @@ async function bootstrap(): Promise<void> {
   contact.update();
   player.group.visible = false;
   const socketPos = new THREE.Vector3();
-  player.onCastHit = (point, phase, charged) =>
+  const ray = new THREE.Vector3();
+  player.onCastHit = (point, phase, charged) => {
     flashes.emit(player.castSocket.getWorldPosition(socketPos), point, phase, charged);
+    // A thermal T2 has its own blast, including when a volatile object chains.
+    if (phase !== 'thermal' || !charged) {
+      impact({ kind: 'cast', phase, position: point, direction: ray.subVectors(point, socketPos).normalize(),
+        strength: charged ? 1 : .45, radius: charged ? 3.3 : 1.65 });
+    }
+  };
   player.onCastEffect = (msg, phase, comboId) => hud.pushLog(msg, phase, comboId);
+
+  // Explicit FX tiers are independent of GI+, so the high tier also works
+  // without float targets. Keep the same light count at either tier.
+  hud.setupFeedback((high, motion) => {
+    feedback.art.setQuality(high);
+    feedback.motion = motion;
+    physics.particleLimit = high ? 640 : 192;
+    foliage.wind.setQuality(high);
+  });
 
   // Wire UI interactions
   hud.onStartClick = () => {
@@ -271,9 +309,10 @@ async function bootstrap(): Promise<void> {
     const worldScale = wheelOpen ? 0.2 : player.getTimeScale();
     const scaledDt = rawDt * worldScale;
 
-    flashes.update(scaledDt);
-    player.update(rawDt, snap, wheelOpen);
-    rig.update(rawDt,atmosphere.liveSunColor);
+    const poseDt = feedback.beginFrame(rawDt, worldScale < 1 || player.locomotion === 'defeated');
+    flashes.update(scaledDt, rawDt);
+    player.update(rawDt, snap, wheelOpen, poseDt);
+    rig.update(poseDt, feedback.operatorLight(atmosphere.liveSunColor, player.position));
 
     if (physics.isInWater(player.position)) {
       playerWaterRippleTimer += rawDt;
@@ -285,11 +324,12 @@ async function bootstrap(): Promise<void> {
     }
 
     physics.step(scaledDt);
+    foliage.wind.update(scaledDt, player, physics);
     foliage.syncReactions();
-    grassFire.update(scaledDt);
+    grassFire.update(scaledDt, foliage.windTime);
     water.syncContacts(physics.bodies);
     contact.update(player.position);
-    artsVfx.update(scaledDt);
+    artsVfx.update(scaledDt, player);
     arena.update(
       scaledDt,
       player.position,
@@ -309,10 +349,13 @@ async function bootstrap(): Promise<void> {
       }
     );
 
+    feedback.update(scaledDt, rawDt, player);
+    feedback.applyCamera(camera, snap.aimHeld);
     const hudState = player.getHudState();
     hudState.aiming = snap.aimHeld && player.locomotion !== 'defeated';
     hud.update(rawDt, hudState, arena.landmarks, camera);
     draw(elapsed);
+    feedback.restoreCamera(camera);
     requestAnimationFrame(frame);
   }
 

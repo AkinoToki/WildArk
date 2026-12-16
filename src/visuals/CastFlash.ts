@@ -11,7 +11,7 @@ export class CastFlash {
   private readonly strokes = new THREE.InstancedMesh(new THREE.OctahedronGeometry(1),
     new THREE.MeshBasicMaterial({ transparent: true, opacity: .77, depthWrite: false }), capacity * 48);
   private readonly casts = Array.from({ length: capacity }, () => ({
-    origin: new THREE.Vector3(), frame: new THREE.Quaternion(), length: 0, t: 1,
+    origin: new THREE.Vector3(), frame: new THREE.Quaternion(), length: 0, t: 1, age: 0,
     phase: 'thermal' as PhaseId, charged: false, colour: new THREE.Color(), edge: new THREE.Color(),
   }));
   private next = 0;
@@ -40,6 +40,7 @@ export class CastFlash {
     cast.colour.set(PHASE_CONFIGS[phase].colorHex).multiplyScalar(1.35);
     cast.edge.set(PHASE_CONFIGS[phase].accentHex).multiplyScalar(2.55);
     cast.t = 0;
+    cast.age = 0;
     this.update(0);
   }
 
@@ -49,12 +50,15 @@ export class CastFlash {
     this.strokes.count = this.next = 0;
   }
 
-  update(dt: number): void {
+  update(dt: number, realDt = dt): void {
     const mesh = this.strokes;
     mesh.count = 0;
     for (const cast of this.casts) {
       if (cast.t >= 1) continue;
-      cast.t += dt / (cast.charged ? .255 : .165);
+      // A short real-time flare, then a slower echo. Cap the stretch in
+      // tactical reflex mode so the next cast still reads independently.
+      cast.age += realDt;
+      cast.t += Math.max(dt,realDt*.68) / (cast.charged ? .255 : .165);
       if (cast.t >= 1) continue;
       const { t, length, phase, frame, origin, colour, edge, charged } = cast;
       const scale = (charged ? 1.45 : 1) * Math.min(1, length / 1.3);
@@ -74,19 +78,24 @@ export class CastFlash {
         mesh.setColorAt(mesh.count++, tint);
       };
 
-      // Show the entire ray immediately. The afterimage retracts from the staff.
-      stroke(t * length, 0, 0, length, 0, 0, .036, colour);
+      // Hit and trace coincide. A very thin hot filament flares briefly,
+      // then the remaining coloured brushwork follows the point of impact.
+      const flash = Math.max(0,1-cast.age/(charged ? .079 : .053));
+      const withdraw = 1-(1-t)**2;
+      stroke(withdraw*length, 0, 0, length, 0, 0, .034+.024*flash, colour);
+      if (flash > 0) stroke(0,0,0,length,0,0,.021*flash,edge);
       const rays = charged ? 8 : 4;
-      for (let i = 0; i < rays; i++) {
+      for (let i = 0; flash > 0 && i < rays; i++) {
         const angle = i * tau / rays + .6;
-        stroke(0, .035 * scale, angle, .16 * scale, (.24 + .27 * t) * scale, angle, .025, edge);
+        stroke(0, (.035+.17*(1-flash))*scale, angle, .16*scale, (.47-.23*flash)*scale, angle, .031*flash, edge);
       }
 
       const n = charged ? 12 : 8;
+      const spread = scale * (.38+.62*THREE.MathUtils.smoothstep(t,0,.39));
       for (let i = 0; i < n; i++) {
         const u = (i + t) / n, z = u * length;
         const step = Math.min(length / n, length - z);
-        const radius = scale * Math.sin(Math.PI * u);
+        const radius = spread * Math.sin(Math.PI * u);
         const angle = i * 2.4 + t;
         if (phase === 'thermal') {
           // Asymmetric sparks diverge from the hot central cut.
@@ -108,7 +117,7 @@ export class CastFlash {
           for (let side = 0; side < 2; side++) {
             const a = u * tau * 1.25 + t * 2 + side * Math.PI;
             const delta = step / length;
-            stroke(z, radius * .21, a, z + step, scale * Math.sin(Math.PI * (u + delta)) * .21,
+            stroke(z, radius * .21, a, z + step, spread * Math.sin(Math.PI * (u + delta)) * .21,
               a + delta * tau * 1.25, .035, side ? edge : colour);
           }
         }

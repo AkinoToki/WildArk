@@ -85,6 +85,11 @@ export class PrtsHud {
           <button class="wa-env-btn" data-time="dusk">黄昏</button>
           <button class="wa-env-btn" data-time="night">星夜</button>
           <button class="wa-env-btn" id="wa-gi-btn" aria-pressed="false" title="湖面实时倒影、环境反射与柔光（独立显卡推荐）">GI+</button>
+          <button class="wa-env-btn" id="wa-fx" aria-expanded="false" aria-controls="wa-fx-panel" title="战斗特效与镜头动效" aria-label="战斗特效与镜头动效">FX</button>
+          <div class="wa-fx-panel" id="wa-fx-panel" hidden>
+            <label>特效密度<select id="wa-density"><option value="1">精细</option><option value="0">轻量</option></select></label>
+            <label>镜头动效<select id="wa-motion"><option value="1">标准</option><option value="0.4">轻微</option><option value="0">关闭</option></select></label>
+          </div>
           <button class="wa-env-btn" id="wa-mute-btn" title="音效开关 [M]"></button>
         </div>
 
@@ -254,6 +259,30 @@ export class PrtsHud {
     }
   }
 
+  public setupFeedback(apply: (high: boolean, motion: number) => void): void {
+    const button = this.root.querySelector<HTMLButtonElement>('#wa-fx')!;
+    const panel = this.root.querySelector<HTMLElement>('#wa-fx-panel')!;
+    const density = this.root.querySelector<HTMLSelectElement>('#wa-density')!;
+    const motion = this.root.querySelector<HTMLSelectElement>('#wa-motion')!;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) motion.value = '0';
+    if (navigator.hardwareConcurrency <= 4) density.value = '0';
+    const toggle = (open: boolean) => {
+      button.setAttribute('aria-expanded', String(open));
+      button.classList.toggle('active', open);
+      panel.hidden = !open;
+    };
+    const refresh = () => apply(density.value === '1', Number(motion.value));
+    button.addEventListener('click', () => toggle(panel.hidden));
+    panel.addEventListener('change', refresh);
+    document.addEventListener('pointerdown', e => {
+      if (!panel.hidden && e.target !== button && !panel.contains(e.target as Node)) toggle(false);
+    });
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && !panel.hidden) toggle(false);
+    });
+    refresh();
+  }
+
   public setMuteVisual(muted: boolean): void {
     this.muteBtn.classList.toggle('muted', muted);
     this.muteBtn.setAttribute('aria-label', muted ? '打开音效' : '关闭音效');
@@ -357,9 +386,10 @@ export class PrtsHud {
     }
 
     this.chargeCircleEl.parentElement!.parentElement!.classList.toggle('aiming', state.aiming || state.chargeRatio > 0);
+    this.chargeCircleEl.classList.toggle('ready', state.highArtReady);
     // Charge Ring SVG
     const circ = 138.2;
-    this.chargeCircleEl.style.strokeDashoffset = `${circ * (1 - state.chargeRatio)}`;
+    this.chargeCircleEl.style.strokeDashoffset = String(state.highArtReady ? 0 : circ * (1 - state.chargeRatio));
 
     // Lock-on or pending tether prompt
     const atTunnel = state.locomotion === 'grounded' && !state.aiming && !state.lockedTargetLabel

@@ -8,6 +8,7 @@ import type { PhysicsWorld, SandboxBody } from '../physics/PhysicsWorld';
 import { Traversal } from './Traversal';
 
 const RULES = chemistryRulesData;
+const HIGH_ART_THRESHOLD = .92;
 
 export type LocomotionState = 'grounded' | 'airborne' | 'gliding' | 'climbing' | 'riding' | 'dodging'
   | 'crouching' | 'rolling' | 'defeated';
@@ -19,6 +20,7 @@ export interface PlayerHudState {
   maxHp: number;
   locomotion: LocomotionState;
   aiming: boolean;
+  highArtReady: boolean;
   chargeRatio: number; // 0..1 for T2 Brush/Arts Charge Ring
   lockedTargetLabel: string | null;
   yawDeg: number;
@@ -48,12 +50,18 @@ export class PlayerController {
   public lockedTarget: SandboxBody | null = null;
   public tacticalReflexTimer = 0;
   public chargeRatio = 0;
+  public get highArtReady(): boolean {
+    return this.chargeRatio >= HIGH_ART_THRESHOLD && this.energy.canAfford(this.activePhase, 't2');
+  }
 
   public readonly staffGroup = new THREE.Group();
   public staffCrystalMat!: THREE.MeshStandardMaterial;
   public readonly gliderMesh = new THREE.Group();
   public get swinging(): boolean { return this.swingTimer > 0; }
-  private swingTimer = 0;
+  public swingTimer = 0;
+  public swingDuration = 0;
+  public castTimer = 0;
+  public heavyCast = false;
   private dodgeTimer = 0;
   private dodgeDir = new THREE.Vector3();
   private readonly traversal: Traversal;
@@ -96,7 +104,8 @@ export class PlayerController {
     this.traversal.reset();
     this.group.rotation.y = 0;
     this.rollProgress = this.nextGrabAt = this.rollReadyAt = this.cameraDrop = 0;
-    this.coyoteTimer = this.dodgeTimer = this.swingTimer = 0;
+    this.coyoteTimer = this.dodgeTimer = this.swingTimer = this.swingDuration = this.castTimer = 0;
+    this.heavyCast = false;
     this.hp = this.maxHp;
     this.lockedTarget = null;
     this.tacticalReflexTimer = 0;
@@ -234,9 +243,13 @@ export class PlayerController {
     else if (this.locomotion === 'defeated') this.locomotion = 'grounded';
   }
 
-  public update(rawDt: number, input: InputSnapshot, wheelOpen: boolean): void {
+  public update(rawDt: number, input: InputSnapshot, wheelOpen: boolean, poseDt = rawDt): void {
     this.elapsed += rawDt;
     const dt = Math.min(rawDt, 0.05);
+
+    // Only the pose clock can pause on contact. Casting, travel and input use dt.
+    this.swingTimer = Math.max(0, this.swingTimer - poseDt);
+    this.castTimer = Math.max(0, this.castTimer - poseDt);
 
     // 1. Camera look, also available during the clip preview.
     if (!wheelOpen) {
@@ -248,7 +261,7 @@ export class PlayerController {
       this.locomotion = 'defeated';
       this.traversal.reset();
       this.lockedTarget = null;
-      this.chargeRatio = this.tacticalReflexTimer = this.swingTimer = this.rollProgress = 0;
+      this.chargeRatio = this.tacticalReflexTimer = this.swingTimer = this.castTimer = this.rollProgress = 0;
       this.velocity.set(0, Math.min(0,this.velocity.y) - 24 * dt, 0);
       this.traversal.move(this.position, this.velocity, dt, false);
       this.updateVisuals(dt,input);
@@ -330,6 +343,8 @@ export class PlayerController {
         if (!ep.reflected && ep.position.distanceTo(this.position) < 3.6 && this.tacticalReflexTimer <= 0) {
           this.tacticalReflexTimer = 1.75;
           this.sound.playTacticalReflex();
+          this.physics.callbacks.onImpact?.({ kind: 'reflex', phase: 'cryo', position: this.position,
+            direction: this.dodgeDir, radius: 1.8, strength: .78 });
           this.onCastEffect?.('战术神经加速触发！（Tactical Reflex · 慢动作反击窗口）', 'cryo', 'tactical_reflex_dodge');
         }
       }
@@ -508,7 +523,13 @@ export class PlayerController {
     }
 
     // Integrate & resolve collisions against ground/platforms/walls
+    const fallSpeed = -this.velocity.y;
     const supported = this.traversal.move(this.position, this.velocity, dt, this.locomotion === 'crouching');
+    if (supported && !grounded && fallSpeed > 7) {
+      const strength = THREE.MathUtils.clamp((fallSpeed - 6) / 16, .16, 1);
+      this.physics.callbacks.onImpact?.({ kind: 'land', phase: 'kinetic', position: this.position,
+        strength, radius: 1.35 + 4.1 * strength });
+    }
     if (supported && !crouching) this.locomotion = 'grounded';
     else if (!supported && grounded) this.locomotion = 'airborne';
     this.clampArenaBounds();
@@ -539,10 +560,14 @@ export class PlayerController {
     if (input.aimHeld) {
       // Holding RMB: tap LMB -> T1 flick, hold LMB -> fill charge ring -> T2 High Arts!
       if (input.lmbHeld) {
-        this.chargeRatio = Math.min(1, this.chargeRatio + dt / 0.55);
+        const before = this.chargeRatio;
+        this.chargeRatio = Math.min(1, before + dt / 0.55);
+        if (before < HIGH_ART_THRESHOLD && this.highArtReady) {
+          this.sound.playReady(this.activePhase);
+        }
       }
       if (input.lmbReleased) {
-        if (this.chargeRatio >= 0.92) {
+        if (this.chargeRatio >= HIGH_ART_THRESHOLD) {
           this.castTier2();
         } else {
           this.castTier1();
@@ -567,7 +592,8 @@ export class PlayerController {
   }
 
   private performMelee(isSpin: boolean, baseDamage: number): void {
-    this.swingTimer = isSpin ? 0.45 : 0.25;
+    this.swingTimer = this.swingDuration = isSpin ? 0.45 : 0.25;
+    this.castTimer = 0;
     this.sound.playMelee(this.activePhase);
     const cfg = PHASE_CONFIGS[this.activePhase];
     const radius = isSpin ? 4.4 : 3.4;
@@ -583,6 +609,7 @@ export class PlayerController {
       isSpin ? 18 : 8
     );
 
+    let nearest: THREE.Vector3 | undefined;
     for (const sb of [...this.physics.bodies]) {
       if (sb.state.destroyed) continue;
       const bPos = this.physics.getBodyPos(sb);
@@ -591,6 +618,11 @@ export class PlayerController {
       if (dist > radius) continue;
       if (!isSpin && dist > 1.2 && toB.clone().normalize().dot(forward) < 0.15) continue;
 
+      // Terrain slabs can be close to the player by origin. Only give contact
+      // feedback for a real interactive target, once per sweep.
+      if (!sb.state.isStasis && (sb.isDynamic || sb.state.traits.has('CombatUnit') ||
+          sb.state.traits.has('BrittleRock') || sb.state.traits.has('Flammable')) &&
+          (!nearest || dist < nearest.distanceTo(center))) nearest = bPos;
       this.physics.applyStimulusToBody(
         sb,
         {
@@ -604,6 +636,8 @@ export class PlayerController {
         forward
       );
     }
+    if (nearest) this.physics.callbacks.onImpact?.({ kind: 'melee', phase: this.activePhase,
+      position: nearest, direction: forward, strength: isSpin ? 1 : .5, radius: isSpin ? 1.8 : .95 });
   }
 
   private castTier1(): void {
@@ -611,6 +645,9 @@ export class PlayerController {
       this.onCastEffect?.('该相位技力（SP）不足！请切换相位或采集源石簇', this.activePhase);
       return;
     }
+    this.heavyCast = false;
+    this.castTimer = .24;
+    this.swingTimer = 0;
     this.sound.playCast(this.activePhase, false);
     const { origin, dir } = this.getAimRay();
     const hit = this.physics.raycast(origin, dir, 48);
@@ -679,6 +716,9 @@ export class PlayerController {
       this.onCastEffect?.('高阶重构技力（12 SP）不足！', this.activePhase);
       return;
     }
+    this.heavyCast = true;
+    this.castTimer = .24;
+    this.swingTimer = 0;
     this.sound.playCast(this.activePhase, true);
     const { origin, dir } = this.getAimRay();
     const hit = this.physics.raycast(origin, dir, 56);
@@ -772,8 +812,7 @@ export class PlayerController {
       this.staffGroup.position.set(0, 0.32, 0);
       this.staffGroup.rotation.set(Math.PI / 2, 0, 0);
     } else if (this.swingTimer > 0) {
-      this.swingTimer = Math.max(0, this.swingTimer - dt);
-      const t = this.swingTimer / 0.25;
+      const t = this.swingTimer / this.swingDuration;
       this.staffGroup.position.set(0.55, 0.6, -0.5);
       this.staffGroup.rotation.set(-1.1, t * Math.PI * 1.4, 0.4);
     } else {
@@ -825,6 +864,7 @@ export class PlayerController {
       locomotion: this.locomotion,
       aiming: this.chargeRatio > 0,
       chargeRatio: this.chargeRatio,
+      highArtReady: this.highArtReady,
       lockedTargetLabel: this.lockedTarget ? this.lockedTarget.state.label : null,
       yawDeg: deg,
       position: this.position.clone(),

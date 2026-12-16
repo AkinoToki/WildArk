@@ -66,7 +66,13 @@ export class RabbitMotion {
   private strafe = 0;
   private forward = 1;
   private aim = 0;
-  private swing = 0;
+  // Attack tracks run in the player's clock. The body turns around the
+  // capsule only for a spin, and counterbalances a normal cut with the hips.
+  spin = false;
+  turn = 0;
+  sweep = 0;
+  strike = 0;
+  release = 0;
   curl = 0;
   climb = 0;
   glide = 0;
@@ -121,7 +127,18 @@ export class RabbitMotion {
     this.jump = damp(this.jump,+(state === 'airborne'),15,dt);
     this.dash = damp(this.dash,+(state === 'dodging'),22,dt);
     this.aim = damp(this.aim,p.chargeRatio,16,dt);
-    this.swing = damp(this.swing,+p.swinging,22,dt);
+    const age = p.swingDuration ? 1-p.swingTimer/p.swingDuration : 1;
+    const free = state !== 'rolling' && state !== 'riding' && state !== 'gliding' && !climbing;
+    this.spin = p.swingDuration > .3;
+    this.strike = free && p.swinging ? (.32+.68*smoothstep(age,0,.18))*(1-smoothstep(age,.64,1)) : 0;
+    this.sweep = smoothstep(age,.035,this.spin ? .87 : .68);
+    this.turn = this.spin && this.strike ? 2*PI*this.sweep : 0;
+    // The shoulders snap forward on release and settle later than the flash.
+    const phase = 1-p.castTimer/.24;
+    const snap = lerp(p.heavyCast ? .5 : .17,p.heavyCast ? 1 : .68,smoothstep(phase,0,.23));
+    this.release = snap*(1-smoothstep(phase,.23,1))*clamp(1-this.climb-this.ride-this.glide-this.curl,0,1);
+    const { strike, release, sweep, spin } = this;
+    const twist = strike*(spin ? .28 : lerp(-.38,.72,sweep))+.29*release;
     if (ground && this.lastVy < -3) this.landing = Math.min(1,-this.lastVy/17);
     this.lastVy = v.y;
     this.landing *= Math.exp(-10*dt);
@@ -132,16 +149,16 @@ export class RabbitMotion {
     const breath = sin(t*2.94), strideWave = sin(stride);
     const rest = Math.max(0,1-run-climb-jump-flight-fold-dash);
     const sink = .007 + .003*breath + run*(.018 + .014*cos(2*stride))
-      + .111*fold + .049*this.landing + .033*climb;
+      + .111*fold + .049*this.landing + .033*climb + .018*strike + .009*release;
     const lean = lerp(.032+.018*breath+.27*run*(1-.8*fold)+.58*fold+.4*dash+.18*jump+.38*flight+
       .12*climb+.4*vault+.19*this.landing,1.23,curl);
     this.hips.position.copy(this.restHip);
     this.hips.position.y -= sink;
     this.hips.position.z -= .047*fold + .078*climb;
     this.hips.position.x += .005*rest*sin(t*1.47) + .012*run*cos(stride);
-    this.spine(.58*lean,-.12*run*strideWave,.028*run*cos(stride));
-    this.chest(.42*lean,.22*this.swing-.15*this.aim,-.11*run*this.strafe);
-    this.neck(-.24*lean,0,-.027*rest*sin(t*1.36));
+    this.spine(.58*lean+.073*release,-.12*run*strideWave+.36*twist,.028*run*cos(stride));
+    this.chest(.42*lean+.12*strike,.64*twist-.15*this.aim,-.11*run*this.strafe+.07*twist);
+    this.neck(-.24*lean,-.48*twist,-.027*rest*sin(t*1.36));
     this.head(lerp(-.47*lean+.019*sin(t*2.94-.3)-.17*climb+.15*fold,.43,curl),
       rest*(.104*sin(t*.92)+.026*sin(2*t))+.1*climb*this.strafe,.022*sin(t*2));
 
@@ -179,10 +196,12 @@ export class RabbitMotion {
       // Keep the staff hand relatively quiet while the free arm counter-swings.
       const right = s < 0;
       const wave = run*step*(right ? .29 : .68)*this.forward;
-      const arm = wave + lean*.45 - .25*jump - .24*fold - (right ? .51*this.aim+.48*this.swing : 0);
-      leg.arm(lerp(lerp(arm,-1.77+.75*reach+vault,climb),-1.89,curl),0,
-        s*(-.21+.22*climb+.82*glide+.22*ride+.14*fold));
-      leg.elbow(lerp(lerp(right ? -1.1-.23*this.aim : -.31-.56*run,-.8-.56*reach,climb),-1.26,curl));
+      const reachOut = right ? Math.max(.51*this.aim,.78*strike,.98*release) : -.32*twist;
+      const arm = wave + lean*.45 - .25*jump - .24*fold - reachOut;
+      leg.arm(lerp(lerp(arm,-1.77+.75*reach+vault,climb),-1.89,curl),right ? .43*twist : 0,
+        s*(-.21+.22*climb+.82*glide+.22*ride+.14*fold+.36*strike));
+      const elbow = right ? -1.1-.23*this.aim+.45*strike+.4*release : -.31-.56*run-.32*strike;
+      leg.elbow(lerp(lerp(elbow,-.8-.56*reach,climb),-1.26,curl));
       leg.hand(right ? -.16 : .095);
       const flick = .14*Math.pow(Math.max(0,sin(t*2.7+.38*s)),18)*rest;
       const ear = -.33*run-.43*flight-.045*sin(t*3+s)-flick-1.8*fold-.42*curl-.28*climb;
@@ -201,7 +220,7 @@ export class RabbitMotion {
     for (let i=0;i<this.tail.length;i++) {
       const wind = .055*sin(3.2*t-.83*i)+.105*run*cos(stride-1.14*i);
       this.tail[i](wind + (i===0 ? .38*run+.42*flight+.21*fold : .06*flight),
-        0,.075*sin(2.7*t-.52*i)+.09*run*sin(stride-.67*i));
+        0,.075*sin(2.7*t-.52*i)+.09*run*sin(stride-.67*i)+.13*twist);
     }
   }
 }

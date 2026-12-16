@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { PHASE_CONFIGS } from '../arts/EnergyCircuit';
+import type { PlayerController } from '../player/PlayerController';
 import rules from '../../data/chemistry_rules.json';
 import type { PhysicsWorld, SandboxBody } from '../physics/PhysicsWorld';
 
@@ -45,7 +47,7 @@ export class ArtsVfx {
   private rings = new EffectsBatch(new THREE.TorusGeometry(1, .015, 4, 40), 72);
   private clock = 0;
   private p = new THREE.Vector3();
-  private seenBursts = new WeakSet<THREE.Mesh>();
+  private readonly focus = new THREE.Vector3();
   private impact = new THREE.Vector3();
   private born = new WeakMap<object, number>();
   private charge = new WeakMap<SandboxBody, number>();
@@ -81,8 +83,9 @@ export class ArtsVfx {
         pulse.strength = ratio || before + .55;
       }
       if (!body.state.isStasis) continue;
-      const angle = this.clock * 2;
-      const r = 1.5 + .06 * Math.sin(angle * 2);
+      const compression = 1 - THREE.MathUtils.smoothstep(body.state.stasisTimer, 0, .32);
+      const angle = this.clock * 2 + compression * 1.2;
+      const r = 1.5 + .06 * Math.sin(angle * 2) - compression * .57;
       for (const side of [-1, 1]) {
         this.rings.emit(center, r, r, 1.3, GOLD, 2 + ratio, 1.13 * side, angle);
       }
@@ -168,39 +171,53 @@ export class ArtsVfx {
   }
 
   private bursts(dt: number): void {
-    // Let the simulation keep integrating trajectories. Replace its one draw per box
-    // with faceted instances, while retaining separate shockwave disc geometry.
     let i = 0;
-    for (const { mesh, life, maxLife, velocity } of this.physics.particles) {
-      if (!(mesh.geometry instanceof THREE.BoxGeometry) || !(mesh.material instanceof THREE.MeshBasicMaterial)) continue;
-      // Undo just the last simulated integration step when locating a fresh
-      // burst. Multiple pieces, including explosion colours, share one origin.
-      if (!this.seenBursts.has(mesh)) {
-        this.seenBursts.add(mesh);
-        if (mesh.geometry.parameters.height < .8) {
-          this.waterHit(this.p.copy(mesh.position).addScaledVector(velocity, -dt));
-        }
+    for (const particle of this.physics.particles) {
+      const { position, life, maxLife, velocity, color: rgb, width, height } = particle;
+      if (particle.fresh) {
+        particle.fresh = false;
+        if (height < .8) this.waterHit(this.p.copy(position).addScaledVector(velocity, -dt));
       }
-      mesh.visible = this.motes.count >= this.motes.instanceMatrix.count;
-      if (mesh.visible) continue;
-      const { width, height } = mesh.geometry.parameters;
       const alpha = life / maxLife, size = Math.sqrt(alpha);
-      const rgb = mesh.material.color;
       const ice = rgb.b > rgb.r * 1.3 && rgb.b > rgb.g;
       const spark = rgb.r > rgb.b * 1.6;
       const spin = height > .8 ? 0 : (1 - alpha) * 6 + i++;
-      this.motes.emit(mesh.position, width * size * .455, height * size * (ice ? 1.38 : .86), width * size * .386,
+      this.motes.emit(position, width * size * .455, height * size * (ice ? 1.38 : .86), width * size * .386,
         ice && i % 3 === 1 ? 0xb6f7ff : rgb, spark ? 3.1 : 1.91, spin, spin * .65, spin * .38);
     }
   }
 
-  update(dt: number): void {
+  // Use the same two instance batches for the convergence at the staff tip.
+  // Its position follows the current skinned hand, even when the camera orbits.
+  private gather(player: PlayerController): void {
+    const k = player.chargeRatio;
+    if (k < .12 || !player.staffGroup.visible) return;
+    const ready = player.highArtReady;
+    const phase = PHASE_CONFIGS[player.activePhase];
+    const center = player.castSocket.getWorldPosition(this.focus);
+    const radius = ready ? .21 : .48 - .23 * k;
+    const angle = this.clock * 4;
+    if (ready) {
+      const rot = player.camera.rotation;
+      this.rings.emit(center, radius, radius, .8, phase.accentHex, 2.6, rot.x, rot.y, rot.z);
+    }
+    for (let i=0; i<9; i++) {
+      const a = angle + i * Math.PI * 2 / 9;
+      const size = k * (i%3 === 0 ? .045 : .025);
+      this.p.set(radius * Math.cos(a), radius * Math.sin(a), .06 * Math.sin(2*a))
+        .applyQuaternion(player.camera.quaternion).add(center);
+      this.motes.emit(this.p, size, size * 1.6, size, ready ? phase.accentHex : phase.colorHex, 2.5, 0, 0, a);
+    }
+  }
+
+  update(dt: number, player?: PlayerController): void {
     this.clock += dt;
     if (this.world !== this.physics.world) {
       this.world = this.physics.world;
       for (const pulse of this.pulses) pulse.age = 1;
     }
     this.motes.count = this.rings.count = 0;
+    if (player) this.gather(player);
     this.kinetic(dt);
     this.growth();
     this.impact.set(Infinity, Infinity, Infinity);

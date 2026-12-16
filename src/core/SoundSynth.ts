@@ -1,130 +1,229 @@
 import type { PhaseId } from '../arts/types';
+import type { ImpactEvent } from './ImpactEvent';
 
-/**
- * Zero-asset procedural WebAudio synthesizer for crisp PRTS UI clicks
- * and tactile Originium Arts sound feedback.
- */
+const key: Record<PhaseId, number> = { thermal: 480, cryo: 760, kinetic: 580, bio: 640 };
+type Voice = 'sine' | 'triangle' | 'bandpass' | 'lowpass';
+
+/** Offline-friendly Web Audio. All accents run on the audio clock even in tactical slow motion. */
 export class SoundSynth {
-  private ctx: AudioContext | null = null;
-  public enabled = true;
+  private ctx?: AudioContext;
+  private bus!: DynamicsCompressorNode;
+  private noise?: AudioBuffer;
+  private readonly voices = new Set<AudioScheduledSourceNode>();
+  private readonly lastContact = new Map<ImpactEvent['kind'], number>();
+  private audible = true;
   public volume = 0.35;
 
-  private ensureContext(): AudioContext | null {
-    if (!this.enabled) return null;
-    if (!this.ctx && typeof window !== 'undefined') {
-      const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (AC) this.ctx = new AC();
+  public get enabled(): boolean { return this.audible; }
+  public set enabled(value: boolean) {
+    this.audible = value;
+    if (!value) this.reset();
+  }
+
+  /** Also cancel notes queued to play later, e.g. the echoes of a release. */
+  public reset(): void {
+    for (const voice of this.voices) voice.stop();
+    this.voices.clear();
+    this.lastContact.clear();
+  }
+
+  private ensureContext(): AudioContext | undefined {
+    if (!this.enabled || this.volume <= 0 || typeof window === 'undefined') return;
+    if (!this.ctx) {
+      const AC = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AC) return;
+      this.ctx = new AC();
+      this.bus = this.ctx.createDynamicsCompressor();
+      this.bus.threshold.value = -10;
+      this.bus.knee.value = 6;
+      this.bus.ratio.value = 12;
+      this.bus.attack.value = .002;
+      this.bus.release.value = .11;
+      const headroom = this.ctx.createGain();
+      headroom.gain.value = .68;
+      this.bus.connect(headroom).connect(this.ctx.destination);
     }
-    if (this.ctx && this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {});
-    }
+    if (this.ctx.state === 'suspended') void this.ctx.resume().catch(() => {});
     return this.ctx;
   }
 
   public playUiSwitch(phase?: PhaseId): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
-    const freqMap: Record<PhaseId, number> = {
-      thermal: 480,
-      cryo: 760,
-      kinetic: 580,
-      bio: 640,
-    };
-    const freq = phase ? freqMap[phase] : 620;
-    this.tone(ctx, 'triangle', freq, freq * 1.25, 0.08, 0.25);
+    const f = phase ? key[phase] : 620;
+    this.layer(ctx, 'triangle', f, f * 1.25, .08, .24);
+  }
+
+  /** One short resolving interval at the actual high-arts threshold. */
+  public playReady(phase: PhaseId): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const f = key[phase];
+    this.layer(ctx, 'sine', f * .75, f, .08, .16);
+    this.layer(ctx, 'sine', f * 1.5, f * 1.5, .15, .13, .04);
   }
 
   public playMelee(phase: PhaseId): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
-    const base = phase === 'kinetic' ? 160 : phase === 'cryo' ? 420 : 260;
-    this.tone(ctx, 'sawtooth', base, base * 0.45, 0.12, 0.22);
+    const f = key[phase];
+    this.layer(ctx, 'bandpass', f * 4, 330, .18, .52, 0, .025);
+    this.layer(ctx, 'triangle', f * .54, 76, .13, .14, .012);
   }
 
   public playCast(phase: PhaseId, heavy: boolean): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
-    const dur = heavy ? 0.26 : 0.12;
-    if (phase === 'thermal') {
-      this.tone(ctx, 'sawtooth', heavy ? 220 : 340, 80, dur, heavy ? 0.4 : 0.24);
-    } else if (phase === 'cryo') {
-      this.tone(ctx, 'sine', heavy ? 980 : 820, 1420, dur, 0.28);
-    } else if (phase === 'kinetic') {
-      this.tone(ctx, 'square', heavy ? 150 : 240, heavy ? 420 : 480, dur, 0.22);
-    } else {
-      this.tone(ctx, 'triangle', 320, 680, dur, 0.25);
+    const d = heavy ? .26 : .13;
+    switch (phase) {
+      case 'thermal':
+        this.layer(ctx, 'bandpass', 1100, 3900, d, .39);
+        this.layer(ctx, 'triangle', heavy ? 220 : 340, 85, d, .24);
+        break;
+      case 'cryo':
+        this.layer(ctx, 'bandpass', 6600, 2400, d, .25);
+        this.layer(ctx, 'sine', 1020, 1370, d, .16);
+        this.layer(ctx, 'sine', 1940, 2050, d * 1.15, .085, .043);
+        if (heavy) this.layer(ctx, 'sine', 2680, 2660, .28, .064, .09);
+        break;
+      case 'kinetic':
+        this.layer(ctx, 'triangle', 174, 466, d, .23);
+        this.layer(ctx, 'sine', 350, 930, d, .095, .014);
+        break;
+      case 'bio':
+        this.layer(ctx, 'bandpass', 510, 3200, d * 1.5, .32, 0, .045);
+        this.layer(ctx, 'sine', 315, 330, d, .21);
+        this.layer(ctx, 'sine', 465, 495, d, .14, d * .38);
+        if (heavy) this.layer(ctx, 'sine', 640, 660, .35, .11, .182, .022);
+        break;
     }
   }
 
-  public playExplosion(): void {
+  /** World contacts are independent of the local swing or cast. Merge simultaneous debris. */
+  public playImpact(e: ImpactEvent, distance: number): void {
+    if (e.kind === 'cast' || e.kind === 'reflex' || e.kind === 'shatter') return;
     const ctx = this.ensureContext();
     if (!ctx) return;
-    this.tone(ctx, 'sawtooth', 140, 32, 0.45, 0.5);
-    this.noiseBurst(ctx, 0.35, 0.35);
+    const since = ctx.currentTime - (this.lastContact.get(e.kind) ?? -Infinity);
+    if (since < .03) return;
+    this.lastContact.set(e.kind, ctx.currentTime);
+    const s = e.strength;
+    const volume = (.38 + .62 * s) / (1 + (distance / 18) ** 2);
+    const gain = volume * (since < .22 ? .74 : 1);
+    switch (e.kind) {
+      case 'charge': {
+        // Rising resonator follows the stored power, including charge from chain reactions.
+        const f = 290 * 2 ** (1.6 * s);
+        this.layer(ctx, 'triangle', f * 1.2, f, .105, .27 * gain);
+        this.layer(ctx, 'sine', f * 2, f * 2, .22, .12 * gain, .018);
+        if (s >= .99) this.layer(ctx, 'sine', f * 1.5, f * 1.5, .48, .16 * gain, .081);
+        break;
+      }
+      case 'release':
+        this.layer(ctx, 'bandpass', 4600, 620, .38, .58 * gain);
+        this.layer(ctx, 'sine', 248, 54, .46, .56 * gain);
+        this.layer(ctx, 'triangle', 890, 220, .3, .14 * gain, .045);
+        if (s >= .99) this.layer(ctx, 'lowpass', 690, 96, .74, .88 * gain, .104, .03);
+        break;
+      case 'reflect':
+        this.layer(ctx, 'bandpass', 6700, 1300, .076, .57 * gain);
+        this.layer(ctx, 'sine', 1250, 1200, .26, .24 * gain);
+        this.layer(ctx, 'sine', 2330, 2320, .31, .12 * gain, .016);
+        break;
+      case 'explosion':
+        this.playExplosion(gain);
+        break;
+      case 'returnHit':
+      case 'melee':
+      case 'land': {
+        const landing = e.kind === 'land';
+        const length = e.kind === 'melee' ? .14 : .36;
+        this.layer(ctx, 'sine', landing ? 105 : 202, 48, length, .46 * gain);
+        this.layer(ctx, 'lowpass', landing ? 1240 : 3600, 280, length * .7, .68 * gain);
+        if (landing) this.layer(ctx, 'bandpass', 720, 340, .31, .32 * gain, .066, .03);
+        break;
+      }
+    }
+  }
+
+  public playExplosion(gain = 1): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    // Initial snap, descending pressure, then warm low debris and late grit.
+    this.layer(ctx, 'lowpass', 5400, 680, .15, .82 * gain);
+    this.layer(ctx, 'sine', 156, 36, .56, .62 * gain);
+    this.layer(ctx, 'lowpass', 1080, 120, 1.28, 1.2 * gain, .036, .036);
+    this.layer(ctx, 'bandpass', 3600, 870, .52, .22 * gain, .14, .022);
   }
 
   public playShatter(): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
-    this.tone(ctx, 'triangle', 1400, 620, 0.18, 0.35);
-    this.tone(ctx, 'sine', 1950, 980, 0.22, 0.28);
+    this.layer(ctx, 'bandpass', 7400, 890, .28, .42);
+    this.layer(ctx, 'triangle', 1400, 620, .18, .19);
+    this.layer(ctx, 'sine', 1950, 980, .22, .14, .023);
+    this.layer(ctx, 'sine', 2430, 2350, .24, .08, .092);
   }
 
   public playBounce(): void {
     const ctx = this.ensureContext();
-    if (!ctx) return;
-    this.tone(ctx, 'sine', 210, 640, 0.16, 0.32);
+    if (ctx) this.layer(ctx, 'sine', 210, 640, .16, .32);
   }
 
   public playTacticalReflex(): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
-    this.tone(ctx, 'sine', 960, 240, 0.4, 0.4);
+    this.layer(ctx, 'bandpass', 5900, 240, .45, .37, 0, .016);
+    this.layer(ctx, 'sine', 960, 240, .42, .19);
+    this.layer(ctx, 'sine', 165, 65, .52, .24, .085, .046);
   }
 
-  private tone(
-    ctx: AudioContext,
-    type: OscillatorType,
-    startFreq: number,
-    endFreq: number,
-    duration: number,
-    gainPeak: number
-  ): void {
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(startFreq, now);
-    osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), now + duration);
-
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(gainPeak * this.volume, now + 0.012);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
-
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + duration + 0.02);
-  }
-
-  private noiseBurst(ctx: AudioContext, duration: number, gainPeak: number): void {
-    const sampleCount = Math.floor(ctx.sampleRate * duration);
-    const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < sampleCount; i++) {
-      data[i] = (Math.random() * 2 - 1) * (1 - i / sampleCount);
+  /** Oscillator or swept noise, with a common attack and exponential release. */
+  private layer(ctx: AudioContext, type: Voice, from: number, to: number,
+    duration: number, peak: number, delay = 0, attack = .004): void {
+    if (this.voices.size >= 32) return;
+    const t = ctx.currentTime + delay;
+    const amp = ctx.createGain();
+    const end = t + duration;
+    let voice: AudioScheduledSourceNode;
+    let frequency: AudioParam;
+    if (type === 'lowpass' || type === 'bandpass') {
+      if (!this.noise) {
+        this.noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+        const data = this.noise.getChannelData(0);
+        for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = this.noise;
+      src.loop = true;
+      const filter = ctx.createBiquadFilter();
+      filter.type = type;
+      filter.Q.value = type === 'lowpass' ? -2 : .75;
+      src.connect(filter).connect(amp);
+      voice = src;
+      frequency = filter.frequency;
+    } else {
+      const osc = ctx.createOscillator();
+      osc.type = type;
+      osc.connect(amp);
+      voice = osc;
+      frequency = osc.frequency;
     }
-    const src = ctx.createBufferSource();
-    src.buffer = buffer;
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.value = 600;
-    const gain = ctx.createGain();
-    gain.gain.value = gainPeak * this.volume;
-
-    src.connect(filter);
-    filter.connect(gain);
-    gain.connect(ctx.destination);
-    src.start();
+    frequency.setValueAtTime(from, t);
+    frequency.exponentialRampToValueAtTime(to, end);
+    const level = peak * this.volume;
+    amp.gain.setValueAtTime(0, t);
+    amp.gain.linearRampToValueAtTime(level, t + attack);
+    amp.gain.exponentialRampToValueAtTime(Math.max(.00001, level * .006), end);
+    amp.gain.linearRampToValueAtTime(0, end + .004);
+    amp.connect(this.bus);
+    this.voices.add(voice);
+    voice.onended = () => {
+      this.voices.delete(voice);
+      voice.disconnect();
+      amp.disconnect();
+    };
+    voice.start(t);
+    voice.stop(end + .005);
   }
 }
