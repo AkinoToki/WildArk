@@ -1,16 +1,12 @@
 import * as THREE from 'three';
+import { EnvironmentBackdrop, type SkyPalette } from './EnvironmentBackdrop';
 
 export type TimeOfDayMode = 'day' | 'dusk' | 'night';
 
-interface AtmospherePreset {
-  zenith: THREE.Color;
-  horizon: THREE.Color;
-  groundBounce: THREE.Color;
+interface AtmospherePreset extends SkyPalette {
   fogColor: THREE.Color;
   fogDensity: number;
-  sunColor: THREE.Color;
   sunIntensity: number;
-  sunPos: THREE.Vector3;
   hemiSky: THREE.Color;
   hemiGround: THREE.Color;
   hemiIntensity: number;
@@ -18,66 +14,70 @@ interface AtmospherePreset {
   rimIntensity: number;
   exposure: number;
   starOpacity: number;
-  nightGlow: number; // 0 in day, 0.45 in dusk, 1.0 in night
+  nightGlow: number;
   fireflyOpacity: number;
-  cloudTint: THREE.Color;
 }
+
+const PROBE_INTENSITY = 0.58;
 
 const PRESETS: Record<TimeOfDayMode, AtmospherePreset> = {
   day: {
-    zenith: new THREE.Color('#6db3f2'),
-    horizon: new THREE.Color('#e8f2fc'),
+    dusk: 0, night: 0,
+    zenith: new THREE.Color('#287bdd'),
+    horizon: new THREE.Color('#b2ddff'),
     groundBounce: new THREE.Color('#8bb374'),
-    fogColor: new THREE.Color('#dcebfb'),
-    fogDensity: 0.0052,
-    sunColor: new THREE.Color('#fff9eb'),
-    sunIntensity: 2.1,
-    sunPos: new THREE.Vector3(44, 58, -32),
-    hemiSky: new THREE.Color('#d8eeff'),
-    hemiGround: new THREE.Color('#6f8c60'),
-    hemiIntensity: 1.15,
-    rimColor: new THREE.Color('#a5d8ff'),
-    rimIntensity: 0.55,
+    fogColor: new THREE.Color('#b7d8f7'),
+    fogDensity: 0.0071,
+    sunColor: new THREE.Color('#fff0cf'),
+    sunIntensity: 3.95,
+    sunPos: new THREE.Vector3(45, 38, -43),
+    hemiSky: new THREE.Color('#a7d4ff'),
+    hemiGround: new THREE.Color('#526967'),
+    hemiIntensity: 0.78,
+    rimColor: new THREE.Color('#a9ccff'),
+    rimIntensity: 0.52,
     exposure: 1.08,
     starOpacity: 0.0,
-    nightGlow: 0.1,
+    nightGlow: 0,
     fireflyOpacity: 0.0,
     cloudTint: new THREE.Color('#ffffff'),
   },
   dusk: {
-    zenith: new THREE.Color('#2d2559'),
-    horizon: new THREE.Color('#fb8c52'),
+    dusk: 1, night: 0,
+    zenith: new THREE.Color('#34276d'),
+    horizon: new THREE.Color('#ff9464'),
     groundBounce: new THREE.Color('#6d4c41'),
     fogColor: new THREE.Color('#e39774'),
     fogDensity: 0.0064,
-    sunColor: new THREE.Color('#ff9d52'),
-    sunIntensity: 2.55,
-    sunPos: new THREE.Vector3(-58, 17, -48),
-    hemiSky: new THREE.Color('#f9a876'),
+    sunColor: new THREE.Color('#ff9e40'),
+    sunIntensity: 3.25,
+    sunPos: new THREE.Vector3(-38, 19, -68),
+    hemiSky: new THREE.Color('#ffbfad'),
     hemiGround: new THREE.Color('#473545'),
     hemiIntensity: 0.92,
-    rimColor: new THREE.Color('#ff7b3b'),
-    rimIntensity: 1.15,
+    rimColor: new THREE.Color('#ff8c57'),
+    rimIntensity: 0.68,
     exposure: 1.04,
-    starOpacity: 0.25,
+    starOpacity: 0.08,
     nightGlow: 0.65,
     fireflyOpacity: 0.35,
-    cloudTint: new THREE.Color('#ffbf96'),
+    cloudTint: new THREE.Color('#ff9450'),
   },
   night: {
-    zenith: new THREE.Color('#060d1f'),
-    horizon: new THREE.Color('#1a2a4a'),
+    dusk: 0, night: 1,
+    zenith: new THREE.Color('#0b163f'),
+    horizon: new THREE.Color('#365b8c'),
     groundBounce: new THREE.Color('#132238'),
     fogColor: new THREE.Color('#13213b'),
     fogDensity: 0.0072,
-    sunColor: new THREE.Color('#a7c7ff'),
-    sunIntensity: 1.05,
-    sunPos: new THREE.Vector3(32, 42, -55),
-    hemiSky: new THREE.Color('#3b598a'),
-    hemiGround: new THREE.Color('#10192b'),
-    hemiIntensity: 0.72,
-    rimColor: new THREE.Color('#38bdf8'),
-    rimIntensity: 0.85,
+    sunColor: new THREE.Color('#87bafa'),
+    sunIntensity: 0.89,
+    sunPos: new THREE.Vector3(29, 20, -72),
+    hemiSky: new THREE.Color('#5879ac'),
+    hemiGround: new THREE.Color('#273756'),
+    hemiIntensity: 0.82,
+    rimColor: new THREE.Color('#66aaff'),
+    rimIntensity: 0.68,
     exposure: 1.02,
     starOpacity: 1.0,
     nightGlow: 1.0,
@@ -106,25 +106,22 @@ export class AtmosphereController {
   private transitionProgress = 1;
   private readonly transitionDuration = 4.6; // Smooth 4.6s cinematic sky shift
 
-  private skyMat!: THREE.ShaderMaterial;
+  private readonly backdrop: EnvironmentBackdrop;
   private starMat!: THREE.ShaderMaterial;
   private starPoints!: THREE.Points;
   private fireflyMat!: THREE.ShaderMaterial;
   private fireflyPoints!: THREE.Points;
-  private clouds: THREE.Mesh[] = [];
-  private cloudMat!: THREE.MeshStandardMaterial;
-  private pmrem: THREE.PMREMGenerator | null = null;
-  private envScene = new THREE.Scene();
-  private envSkyMat!: THREE.ShaderMaterial;
-  private currentEnvRT: THREE.WebGLRenderTarget | null = null;
-
+  private probeStartIntensity = PROBE_INTENSITY;
+  private probeMode?: TimeOfDayMode;
+  private pmrem?: THREE.PMREMGenerator;
+  private readonly reflections = new Map<TimeOfDayMode, THREE.WebGLRenderTarget>();
   private windowLampMat: THREE.MeshStandardMaterial;
   private elapsed = 0;
 
   // Live interpolated colors exposed for InteractiveWater
-  public readonly liveHorizonColor = new THREE.Color('#e8f2fc');
-  public readonly liveZenithColor = new THREE.Color('#6db3f2');
-  public readonly liveSunColor = new THREE.Color('#fff9eb');
+  public readonly liveHorizonColor = new THREE.Color('#b2ddff');
+  public readonly liveZenithColor = new THREE.Color('#287bdd');
+  public readonly liveSunColor = new THREE.Color('#fff0cf');
   public readonly liveSunDir = new THREE.Vector3(0.5, 0.7, -0.4).normalize();
 
   constructor(
@@ -154,162 +151,71 @@ export class AtmosphereController {
     this.sunLight = new THREE.DirectionalLight(PRESETS.day.sunColor, PRESETS.day.sunIntensity);
     this.sunLight.position.copy(PRESETS.day.sunPos);
     this.sunLight.castShadow = true;
-    this.sunLight.shadow.mapSize.set(1024, 1024);
-    this.sunLight.shadow.bias = -0.0004;
-    this.sunLight.shadow.normalBias = 0.03;
+    this.sunLight.shadow.mapSize.set(1536, 1536);
+    this.sunLight.shadow.bias = -0.00015;
+    this.sunLight.shadow.normalBias = 0.022;
     this.sunLight.shadow.camera.left = -62;
     this.sunLight.shadow.camera.right = 62;
     this.sunLight.shadow.camera.top = 62;
     this.sunLight.shadow.camera.bottom = -62;
-    this.sunLight.shadow.camera.near = 5;
-    this.sunLight.shadow.camera.far = 190;
+    this.sunLight.shadow.camera.near = 1;
+    this.sunLight.shadow.camera.far = 170;
     this.scene.add(this.sunLight);
 
     this.rimLight = new THREE.DirectionalLight(PRESETS.day.rimColor, PRESETS.day.rimIntensity);
     this.rimLight.position.set(-40, 28, 48);
     this.scene.add(this.rimLight);
 
-    this.bounceLight = new THREE.DirectionalLight(PRESETS.day.groundBounce, 0.36);
+    this.bounceLight = new THREE.DirectionalLight(PRESETS.day.groundBounce, 0.26);
     this.bounceLight.position.set(18, -24, 24);
     this.scene.add(this.bounceLight);
 
-    this.buildSkyDomeAndIBL();
-    this.buildDistantMountainsAndClouds();
+    this.backdrop = new EnvironmentBackdrop(scene);
     this.buildStarfield();
     this.buildFireflies();
 
-    this.applyInterpolated(1.0, false);
+    this.applyInterpolated(1.0);
   }
 
   /**
    * User-controlled toggle for hardware-GPU PMREM sky-dome IBL reflections.
    */
   public setPmremIblEnabled(enabled: boolean): void {
+    if (this.usePmremIbl === enabled) return;
     this.usePmremIbl = enabled;
     if (enabled) {
-      if (!this.pmrem) {
-        this.pmrem = new THREE.PMREMGenerator(this.renderer);
-      }
       this.refreshPMREM();
     } else {
       this.scene.environment = null;
     }
   }
 
-  private buildSkyDomeAndIBL(): void {
-    const makeSkyMat = () =>
-      new THREE.ShaderMaterial({
-        side: THREE.BackSide,
-        depthWrite: false,
-        uniforms: {
-          uZenith: { value: PRESETS.day.zenith.clone() },
-          uHorizon: { value: PRESETS.day.horizon.clone() },
-          uGround: { value: PRESETS.day.groundBounce.clone() },
-          uSunDir: { value: PRESETS.day.sunPos.clone().normalize() },
-          uSunColor: { value: PRESETS.day.sunColor.clone() },
-        },
-        vertexShader: `
-          varying vec3 vWorldDir;
-          void main() {
-            vec4 wp = modelMatrix * vec4(position, 1.0);
-            vWorldDir = normalize(position);
-            gl_Position = projectionMatrix * viewMatrix * wp;
-          }
-        `,
-        fragmentShader: `
-          uniform vec3 uZenith;
-          uniform vec3 uHorizon;
-          uniform vec3 uGround;
-          uniform vec3 uSunDir;
-          uniform vec3 uSunColor;
-          varying vec3 vWorldDir;
-          void main() {
-            vec3 d = normalize(vWorldDir);
-            float h = d.y;
-            vec3 sky = h >= 0.0
-              ? mix(uHorizon, uZenith, pow(clamp(h, 0.0, 1.0), 0.52))
-              : mix(uHorizon, uGround, pow(clamp(-h, 0.0, 1.0), 0.45));
-            float sunDot = max(dot(d, normalize(uSunDir)), 0.0);
-            sky += uSunColor * (pow(sunDot, 16.0) * 0.28 + pow(sunDot, 180.0) * 1.1);
-            gl_FragColor = vec4(sky, 1.0);
-          }
-        `,
-      });
-
-    this.skyMat = makeSkyMat();
-    const skyDome = new THREE.Mesh(new THREE.SphereGeometry(190, 16, 10), this.skyMat);
-    this.scene.add(skyDome);
-
-    this.envSkyMat = makeSkyMat();
-    const envDome = new THREE.Mesh(new THREE.SphereGeometry(20, 12, 8), this.envSkyMat);
-    this.envScene.add(envDome);
-  }
-
+  // No convolution until explicit opt-in. Cache only three small sky probes,
+  // independent of cloud drift; interpolate direct lighting during each change.
   private refreshPMREM(): void {
-    if (!this.pmrem || !this.usePmremIbl) return;
-    const nextRT = this.pmrem.fromScene(this.envScene, 0.03);
-    this.scene.environment = nextRT.texture;
-    this.scene.environmentIntensity = 0.72;
-    if (this.currentEnvRT) {
-      this.currentEnvRT.dispose();
+    const mode = this.currentMode;
+    let rt = this.reflections.get(mode);
+    if (!rt) {
+      this.pmrem ??= new THREE.PMREMGenerator(this.renderer);
+      this.backdrop.setLight(PRESETS[mode]);
+      rt = this.pmrem.fromScene(this.backdrop.reflectionScene, 0, 0.1, 100, { size: 64 });
+      this.reflections.set(mode, rt);
+      const progress = this.smoothstep(this.transitionProgress);
+      this.backdrop.setLight(this.lerpPreset(this.fromPreset, this.toPreset, progress));
     }
-    this.currentEnvRT = nextRT;
-  }
-
-  private buildDistantMountainsAndClouds(): void {
-    // Low-contrast distant Terra snow mountain silhouette ring (lightweight Lambert!)
-    const mountainGroup = new THREE.Group();
-    const rockMat = new THREE.MeshLambertMaterial({ color: 0x8ea3bd });
-    const snowMat = new THREE.MeshLambertMaterial({ color: 0xeaf2fb });
-
-    const peakCount = 18;
-    for (let i = 0; i < peakCount; i++) {
-      const angle = (i / peakCount) * Math.PI * 2;
-      const dist = 108 + (i % 3) * 14;
-      const h = 24 + ((i * 19) % 26);
-      const r = 20 + ((i * 11) % 14);
-
-      const peak = new THREE.Mesh(new THREE.ConeGeometry(r, h, 5), rockMat);
-      peak.position.set(Math.cos(angle) * dist, h * 0.42 - 4, Math.sin(angle) * dist);
-      peak.rotation.y = i * 0.7;
-      mountainGroup.add(peak);
-
-      const cap = new THREE.Mesh(new THREE.ConeGeometry(r * 0.46, h * 0.46, 5), snowMat);
-      cap.position.set(Math.cos(angle) * dist, h * 0.69 - 4, Math.sin(angle) * dist);
-      cap.rotation.y = i * 0.7;
-      mountainGroup.add(cap);
-    }
-    this.scene.add(mountainGroup);
-
-    // Drifting mountain mist clouds (lightweight Lambert!)
-    this.cloudMat = new THREE.MeshLambertMaterial({
-      color: 0xffffff,
-      transparent: true,
-      opacity: 0.75,
-    }) as unknown as THREE.MeshStandardMaterial;
-    for (let i = 0; i < 10; i++) {
-      const angle = (i / 10) * Math.PI * 2;
-      const dist = 78 + (i % 3) * 16;
-      const cloud = new THREE.Mesh(
-        new THREE.SphereGeometry(7 + (i % 3) * 2.5, 8, 6),
-        this.cloudMat
-      );
-      cloud.scale.set(2.4, 0.48, 1.25);
-      cloud.position.set(Math.cos(angle) * dist, 19 + (i % 4) * 5, Math.sin(angle) * dist);
-      cloud.userData = { angle, dist, speed: 0.008 + (i % 3) * 0.003 };
-      this.scene.add(cloud);
-      this.clouds.push(cloud);
-    }
+    this.probeMode = mode;
+    this.scene.environment = rt.texture;
+    this.scene.environmentIntensity = PROBE_INTENSITY;
   }
 
   private buildStarfield(): void {
-    const count = 650;
+    const count = 1150;
     const positions = new Float32Array(count * 3);
     const phases = new Float32Array(count);
     for (let i = 0; i < count; i++) {
       const theta = Math.random() * Math.PI * 2;
       const phi = Math.acos(0.12 + Math.random() * 0.88); // upper hemisphere
-      const r = 188;
+      const r = 1;
       positions[i * 3] = r * Math.sin(phi) * Math.cos(theta);
       positions[i * 3 + 1] = r * Math.cos(phi);
       positions[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
@@ -332,9 +238,9 @@ export class AtmosphereController {
         varying float vPhase;
         void main() {
           vPhase = aPhase;
-          vec4 mv = modelViewMatrix * vec4(position, 1.0);
-          gl_PointSize = 2.6 + sin(aPhase * 3.0) * 1.1;
-          gl_Position = projectionMatrix * mv;
+          vec4 clip = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0);
+          gl_PointSize = 1.6 + 2.4 * pow(abs(sin(aPhase * 2.0)), 12.0);
+          gl_Position = clip.xyww;
         }
       `,
       fragmentShader: `
@@ -345,12 +251,14 @@ export class AtmosphereController {
           float d = length(gl_PointCoord - 0.5);
           if (d > 0.5) discard;
           float twinkle = 0.55 + 0.45 * sin(uTime * 2.8 + vPhase * 5.0);
-          float alpha = smoothstep(0.5, 0.05, d) * twinkle * uOpacity;
+          float alpha = (1.0 - smoothstep(0.04, 0.5, d)) * twinkle * uOpacity;
           gl_FragColor = vec4(0.92, 0.96, 1.0, alpha);
         }
       `,
     });
     this.starPoints = new THREE.Points(geo, this.starMat);
+    this.starPoints.frustumCulled = false;
+    this.starPoints.renderOrder = -999;
     this.starPoints.visible = false;
     this.scene.add(this.starPoints);
   }
@@ -362,7 +270,7 @@ export class AtmosphereController {
     const seeds = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
       positions[i * 3] = (Math.random() - 0.5) * 86;
-      positions[i * 3 + 1] = 0.7 + Math.random() * 3.2;
+      positions[i * 3 + 1] = 0.55 + Math.random() ** 2 * 2.0;
       positions[i * 3 + 2] = (Math.random() - 0.5) * 86;
       seeds[i * 3] = Math.random() * 6.28;
       seeds[i * 3 + 1] = 0.6 + Math.random() * 1.4;
@@ -391,7 +299,7 @@ export class AtmosphereController {
           p.y += sin(uTime * 1.1 * aSeed.y + aSeed.x * 2.0) * 0.45;
           p.z += cos(uTime * 0.65 * aSeed.y + aSeed.x) * 1.2;
           vec4 mv = modelViewMatrix * vec4(p, 1.0);
-          gl_PointSize = clamp(90.0 / max(1.0, -mv.z), 3.0, 11.0);
+          gl_PointSize = clamp(155.0 / max(1.0, -mv.z), 4.0, 17.0);
           gl_Position = projectionMatrix * mv;
         }
       `,
@@ -404,8 +312,10 @@ export class AtmosphereController {
           if (d > 0.5) discard;
           float blink = smoothstep(-0.2, 0.9, sin(uTime * 2.2 * vSeed.y + vSeed.x * 3.7));
           vec3 col = mix(vec3(1.0, 0.85, 0.35), vec3(0.32, 0.86, 1.0), vSeed.z);
-          float alpha = smoothstep(0.5, 0.0, d) * blink * uOpacity;
-          gl_FragColor = vec4(col, alpha);
+          float alpha = (exp(-d * d * 180.0) + 0.24 * exp(-d * d * 18.0)) * blink * uOpacity;
+          gl_FragColor = vec4(col * 2.6, min(alpha, 1.0));
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
         }
       `,
     });
@@ -415,9 +325,10 @@ export class AtmosphereController {
   }
 
   public setMode(mode: TimeOfDayMode): void {
-    if (mode === this.currentMode && this.transitionProgress >= 1) return;
+    if (mode === this.currentMode) return;
     // Snapshot current live values as starting preset for seamless mid-transition switching
     const t = this.smoothstep(this.transitionProgress);
+    this.probeStartIntensity = this.usePmremIbl ? this.scene.environmentIntensity : PROBE_INTENSITY;
     this.fromPreset = this.lerpPreset(this.fromPreset, this.toPreset, t);
     this.toPreset = PRESETS[mode];
     this.currentMode = mode;
@@ -438,6 +349,8 @@ export class AtmosphereController {
 
   private lerpPreset(a: AtmospherePreset, b: AtmospherePreset, t: number): AtmospherePreset {
     return {
+      dusk: THREE.MathUtils.lerp(a.dusk, b.dusk, t),
+      night: THREE.MathUtils.lerp(a.night, b.night, t),
       zenith: a.zenith.clone().lerp(b.zenith, t),
       horizon: a.horizon.clone().lerp(b.horizon, t),
       groundBounce: a.groundBounce.clone().lerp(b.groundBounce, t),
@@ -459,7 +372,7 @@ export class AtmosphereController {
     };
   }
 
-  private applyInterpolated(tRaw: number, forcePmrem: boolean): void {
+  private applyInterpolated(tRaw: number): void {
     const t = this.smoothstep(tRaw);
     const p = this.lerpPreset(this.fromPreset, this.toPreset, t);
 
@@ -468,13 +381,7 @@ export class AtmosphereController {
     this.liveSunColor.copy(p.sunColor);
     this.liveSunDir.copy(p.sunPos).normalize();
 
-    for (const mat of [this.skyMat, this.envSkyMat]) {
-      mat.uniforms.uZenith.value.copy(p.zenith);
-      mat.uniforms.uHorizon.value.copy(p.horizon);
-      mat.uniforms.uGround.value.copy(p.groundBounce);
-      mat.uniforms.uSunDir.value.copy(this.liveSunDir);
-      mat.uniforms.uSunColor.value.copy(p.sunColor);
-    }
+    this.backdrop.setLight(p);
 
     const fog = this.scene.fog as THREE.FogExp2;
     fog.color.copy(p.fogColor);
@@ -482,7 +389,7 @@ export class AtmosphereController {
 
     this.sunLight.color.copy(p.sunColor);
     this.sunLight.intensity = p.sunIntensity;
-    this.sunLight.position.copy(p.sunPos);
+    this.sunLight.position.copy(this.liveSunDir).multiplyScalar(85);
 
     this.hemiLight.color.copy(p.hemiSky);
     this.hemiLight.groundColor.copy(p.hemiGround);
@@ -497,13 +404,17 @@ export class AtmosphereController {
     this.starPoints.visible = p.starOpacity > 0.01;
     this.fireflyMat.uniforms.uOpacity.value = p.fireflyOpacity;
     this.fireflyPoints.visible = p.fireflyOpacity > 0.01;
-    this.cloudMat.color.copy(p.cloudTint);
 
     // Night warm glowing windows on observation tower & sky aerie
-    this.windowLampMat.emissiveIntensity = 0.15 + p.nightGlow * 2.1;
+    this.windowLampMat.emissiveIntensity = 0.1 + p.nightGlow * 3.1;
+    this.windowLampMat.emissive.setRGB(1.0, 0.51 - 0.19 * p.nightGlow, 0.06 - 0.04 * p.nightGlow);
 
-    if (forcePmrem && this.usePmremIbl) {
-      this.refreshPMREM();
+    // Fade only indirect reflections around the hand-off. Leave the four
+    // lights interpolating continuously even if a transition is interrupted.
+    if (this.usePmremIbl) {
+      if (t >= 0.5 && this.probeMode !== this.currentMode) this.refreshPMREM();
+      const intensity = t < 0.5 ? this.probeStartIntensity : PROBE_INTENSITY;
+      this.scene.environmentIntensity = intensity * THREE.MathUtils.smoothstep(Math.abs(t - 0.5), 0, 0.36);
     }
   }
 
@@ -512,17 +423,11 @@ export class AtmosphereController {
     this.starMat.uniforms.uTime.value = this.elapsed;
     this.fireflyMat.uniforms.uTime.value = this.elapsed;
 
-    // Drift distant mountain clouds gently around the horizon
-    for (const c of this.clouds) {
-      c.userData.angle += c.userData.speed * dt;
-      c.position.x = Math.cos(c.userData.angle) * c.userData.dist;
-      c.position.z = Math.sin(c.userData.angle) * c.userData.dist;
-    }
+    this.backdrop.update(this.elapsed);
 
     if (this.transitionProgress < 1) {
       this.transitionProgress = Math.min(1, this.transitionProgress + dt / this.transitionDuration);
-      const finished = this.transitionProgress >= 1;
-      this.applyInterpolated(this.transitionProgress, finished);
+      this.applyInterpolated(this.transitionProgress);
     }
   }
 }

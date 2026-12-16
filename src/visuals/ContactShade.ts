@@ -1,0 +1,77 @@
+import * as THREE from 'three';
+import RAPIER from '@dimforge/rapier3d-compat';
+import type { PhysicsWorld, SandboxBody } from '../physics/PhysicsWorld';
+
+const UP = new THREE.Vector3(0, 1, 0);
+
+// One draw for foot and prop contact. Project along gravity onto the actual
+// support plane, including moving platforms. Never project across open air.
+export class ContactShade {
+  private readonly discs: THREE.InstancedMesh;
+  private readonly pose = new THREE.Object3D();
+  private readonly ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
+  private readonly normal = new THREE.Vector3();
+  private readonly tint = new THREE.Color();
+
+  constructor(private readonly physics: PhysicsWorld) {
+    const mat = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false,
+      polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2,
+      vertexShader: `
+        varying vec2 offset;
+        varying float weight;
+        void main() {
+          offset = uv * 2. - 1.;
+          weight = instanceColor.r;
+          gl_Position = projectionMatrix * viewMatrix * instanceMatrix * vec4(position, 1.);
+        }`,
+      fragmentShader: `
+        varying vec2 offset;
+        varying float weight;
+        void main() {
+          float fade = max(0., 1. - dot(offset, offset));
+          gl_FragColor = vec4(.008, .018, .033, .55 * weight * fade * fade);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+    });
+    this.discs = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), mat, 48);
+    this.discs.count = 0;
+    this.discs.frustumCulled = false;
+    this.discs.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.discs.renderOrder = 2;
+    physics.scene.add(this.discs);
+  }
+
+  private place(position: THREE.Vector3, radius: number, drop: number, owner?: SandboxBody): void {
+    this.ray.origin.x = position.x;
+    this.ray.origin.y = position.y;
+    this.ray.origin.z = position.z;
+    const hit = this.physics.world.castRayAndGetNormal(this.ray, drop + .72, false,
+      undefined, undefined, owner?.collider);
+    if (!hit || hit.normal.y < .76 || this.discs.count >= this.discs.instanceMatrix.count) return;
+    const { normal, pose } = this;
+    normal.copy(hit.normal).normalize();
+    pose.position.copy(position);
+    pose.position.y -= hit.timeOfImpact;
+    if (this.physics.isInWater(pose.position)) return;
+    pose.position.addScaledVector(normal, .026);
+    pose.quaternion.setFromUnitVectors(UP, normal);
+    pose.scale.setScalar(radius * 2);
+    pose.updateMatrix();
+    this.discs.setMatrixAt(this.discs.count, pose.matrix);
+    this.tint.setScalar(1 - THREE.MathUtils.smoothstep(hit.timeOfImpact - drop, 0, .72));
+    this.discs.setColorAt(this.discs.count++, this.tint);
+  }
+
+  update(feet?: THREE.Vector3): void {
+    this.discs.count = 0;
+    if (feet) this.place(this.pose.position.copy(feet).addScaledVector(UP, .22), .72, .22);
+    for (const body of this.physics.bodies) {
+      if (!body.isDynamic || body.state.destroyed) continue;
+      this.place(body.mesh.position, 1.46, .95, body);
+    }
+    this.discs.instanceMatrix.needsUpdate = true;
+    if (this.discs.instanceColor) this.discs.instanceColor.needsUpdate = true;
+  }
+}

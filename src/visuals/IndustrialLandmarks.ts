@@ -1,0 +1,421 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import type { ProceduralMaterialSet } from './ProceduralMaterials';
+
+type XYZ = [number, number, number];
+const halfPi = Math.PI / 2;
+const up = new THREE.Vector3(0, 1, 0);
+
+// Bake local transforms once. Each material costs one draw per independently moving assembly.
+class Assembly {
+  private readonly parts = new Map<THREE.Material, THREE.BufferGeometry[]>();
+
+  part(mat: THREE.Material, geo: THREE.BufferGeometry, at: XYZ, rx = 0, ry = 0, rz = 0): void {
+    if (rx) geo.rotateX(rx);
+    if (ry) geo.rotateY(ry);
+    if (rz) geo.rotateZ(rz);
+    geo.translate(...at);
+    if (!this.parts.has(mat)) this.parts.set(mat, []);
+    this.parts.get(mat)!.push(geo);
+  }
+
+  box(mat: THREE.Material, size: XYZ, at: XYZ, ry = 0): void {
+    this.part(mat, new THREE.BoxGeometry(...size), at, 0, ry);
+  }
+
+  beam(mat: THREE.Material, width: number, a: XYZ, b: XYZ): void {
+    const v = new THREE.Vector3(...b).sub(new THREE.Vector3(...a));
+    const center = v.clone().multiplyScalar(0.5).add(new THREE.Vector3(...a));
+    const geo = new THREE.BoxGeometry(width, v.length(), width);
+    geo.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, v.normalize()));
+    this.part(mat, geo, center.toArray());
+  }
+
+  ring(mat: THREE.Material, radius: number, thickness: number, at: XYZ, tilt = halfPi): void {
+    this.part(mat, new THREE.TorusGeometry(radius, thickness, 6, 24), at, tilt);
+  }
+
+  build(): THREE.Group {
+    const group = new THREE.Group();
+    for (const [mat, parts] of this.parts) {
+      const batch = new THREE.Mesh(mergeGeometries(parts), mat);
+      batch.castShadow = batch.receiveShadow = mat instanceof THREE.MeshStandardMaterial && !mat.emissive.getHex();
+      group.add(batch);
+    }
+    return group;
+  }
+}
+
+function canvasTexture(w: number, h: number, paint: (ctx: CanvasRenderingContext2D) => void): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  paint(canvas.getContext('2d')!);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+function stencil(id: string, label: string, accent = '#facc15'): THREE.MeshLambertMaterial {
+  const map = canvasTexture(512, 128, ctx => {
+    ctx.fillStyle = '#18181b';
+    ctx.fillRect(0, 0, 512, 128);
+    ctx.fillStyle = accent;
+    ctx.fillRect(0, 0, 172, 128);
+    ctx.fillRect(470, 0, 10, 128);
+    ctx.fillRect(490, 0, 22, 128);
+    ctx.fillStyle = '#18181b';
+    ctx.font = '900 92px sans-serif';
+    ctx.fillText(id, 20, 97, 132);
+    ctx.fillStyle = '#e7ecf2';
+    ctx.font = 'bold 22px sans-serif';
+    ctx.fillText('RHODES   /   FIELD', 196, 42);
+    ctx.font = 'bold 45px sans-serif';
+    ctx.fillText(label, 194, 99, 245);
+  });
+  return new THREE.MeshLambertMaterial({ map });
+}
+
+/** Cached props are reattached when Rapier rebuilds its bodies on Backspace. */
+export class IndustrialLandmarks {
+  readonly ramp: THREE.Group;
+  readonly platform: THREE.Group;
+  readonly tower: THREE.Group;
+  readonly mill: THREE.Group;
+  readonly sky: THREE.Group;
+  readonly turret: THREE.Group;
+  private readonly rotor = new THREE.Group();
+  private readonly stabilizer = new THREE.Group();
+  private readonly fallTime = { value: 0 };
+  private readonly yellow = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.48 });
+  private readonly glass: THREE.MeshStandardMaterial;
+  private readonly lens = new THREE.MeshStandardMaterial({ color: 0xfa3553, emissive: 0xff1e42 });
+  private readonly casingPalette = new Map<THREE.MeshStandardMaterial, THREE.Color>();
+  private readonly reticle = new THREE.Group();
+  private lastHp = Infinity;
+  private impact = 0;
+
+  constructor(private readonly mats: ProceduralMaterialSet) {
+    this.glass = mats.nightWindowWarm.clone();
+    this.glass.emissive.setHex(0xffde9c);
+    this.glass.emissiveMap = canvasTexture(64, 64, ctx => {
+      const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+      g.addColorStop(0, '#fffbe3');
+      g.addColorStop(0.55, '#ffc277');
+      g.addColorStop(1, '#ed5d23');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 64, 64);
+    });
+    const lane = this.buildLane();
+    this.ramp = lane.ramp;
+    this.platform = lane.platform;
+    this.tower = this.buildOutpost();
+    this.mill = this.buildMill();
+    this.sky = this.buildAerie();
+    this.turret = this.buildTurret();
+  }
+
+  private buildLane(): { ramp: THREE.Group; platform: THREE.Group } {
+    const { rivetedIron: steel, hazardYellow, rhodesBeaconCyan: blue } = this.mats;
+    const lane = new Assembly();
+    const high = new Assembly();
+    const plate = stencil('03', 'SLIDE');
+    // Rails are local to the existing inclined body so the walking surface is unchanged.
+    for (const side of [-1, 1]) {
+      const x = side * 4.96;
+      for (let i = -4; i <= 4; i++) {
+        lane.box(steel, [0.15, 1.12, 0.16], [x, 0.86, 2 * i]);
+        lane.box(blue, [0.16, 0.12, 0.17], [x, 1.18, 2 * i]);
+      }
+      lane.box(this.yellow, [0.12, 0.12, 16.2], [x, 1.42, 0]);
+      lane.box(steel, [0.1, 0.1, 16.2], [x, 0.86, 0]);
+      lane.box(hazardYellow, [0.39, 0.014, 17.6], [4.53 * side, 0.404, 0]);
+      lane.part(plate, new THREE.PlaneGeometry(3.8, 0.95), [x + side * 0.1, 0.85, 0], 0, side * halfPi);
+      high.part(plate, new THREE.PlaneGeometry(4.6, 1.15), [side * 5.01, 0.55, 0], 0, side * halfPi);
+    }
+    high.part(plate, new THREE.PlaneGeometry(5.8, 1.45), [0, 0.8, -3.01], 0, Math.PI);
+    lane.part(plate, new THREE.PlaneGeometry(4.4, 1.1), [0, 0.414, 5.9], -halfPi);
+    return { ramp: lane.build(), platform: high.build() };
+  }
+
+  private buildOutpost(): THREE.Group {
+    const { rivetedIron: steel, oxidizedCopper: copper, warmWood: timber, rhodesBeaconCyan: blue,
+      concretePanel: white } = this.mats;
+    const t = new Assembly();
+    t.box(white, [7, 10, 7], [0, 0, 0]);
+    t.box(steel, [7.14, 3.35, 7.14], [0, -3.325, 0]);
+    t.box(steel, [7.4, 0.26, 7.4], [0, 4.89, 0]);
+    t.box(this.yellow, [7.25, 0.13, 7.25], [0, 4.66, 0]);
+    t.part(stencil('04', 'SURVEY', '#52cabc'), new THREE.PlaneGeometry(3.4, 0.85), [0.4, -0.57, 3.52]);
+    for (const side of [-1, 1]) {
+      const x = 3.47 * side;
+      for (const z of [-3.47, 3.47]) t.box(steel, [0.32, 6.56, 0.32], [x, 1.54, z]);
+      t.beam(steel, 0.21, [x, -1.65, -3.37], [x, 4.7, 3.37]);
+      t.beam(steel, 0.21, [x, 4.7, -3.37], [x, -1.65, 3.37]);
+    }
+
+    // Cantilevered observation room. Keep the central climbing strip clear.
+    t.box(timber, [3.4, 2.8, 3.8], [-4.3, 2.4, 0.6]);
+    t.box(copper, [3.7, 0.25, 4.1], [-4.3, 3.85, 0.6]);
+    t.box(timber, [3.4, 0.24, 5.6], [-5.05, 0.94, 1.1]);
+    for (const z of [-1.3, 1.1, 3.35]) {
+      t.beam(steel, 0.24, [-3.48, -1.7, z], [-6.52, 0.84, z]);
+      t.box(steel, [3.42, 0.2, 0.23], [-5.05, 0.74, z]);
+    }
+    for (let i = 0; i <= 4; i++) {
+      t.box(steel, [0.09, 0.89, 0.09], [-6.68, 1.46, -1.62 + i * 1.36]);
+      if (i > 0) t.box(steel, [0.09, 0.89, 0.09], [-6.68 + i * 0.79, 1.46, 3.82]);
+    }
+    for (const y of [1.43, 1.91]) {
+      t.box(this.yellow, [0.08, 0.08, 5.52], [-6.68, y, 1.1]);
+      t.box(this.yellow, [3.26, 0.08, 0.08], [-5.1, y, 3.82]);
+    }
+    // Porthole assembly, from outside in: iron collar, copper lip, shaded glass, muntins.
+    const port = (x: number, y: number, z: number, yaw = 0) => {
+      const at = (d: number): XYZ => [x + d * Math.sin(yaw), y, z + d * Math.cos(yaw)];
+      t.part(steel, new THREE.CylinderGeometry(0.63, 0.66, 0.16, 16), at(0.06), halfPi, yaw);
+      t.part(copper, new THREE.TorusGeometry(0.5, 0.075, 5, 16), at(0.157), 0, yaw);
+      t.part(this.glass, new THREE.CircleGeometry(0.49, 20), at(0.152), 0, yaw);
+      t.box(steel, [0.055, 0.96, 0.06], at(0.188), yaw);
+      t.box(steel, [0.96, 0.055, 0.06], at(0.188), yaw);
+    };
+    for (const x of [-0.36, 1.24]) for (const y of [1.15, 3.05]) port(x, y, 3.5);
+    port(-4.78, 2.47, 2.5);
+    port(-6, 2.47, 0.6, -halfPi);
+    for (const x of [-2, 0, 2]) port(x, 2.28, -3.5, Math.PI);
+
+    // Offset risers with rolled elbows, clamped joints and hand wheels.
+    for (const [x, y] of [[-2.52, 3.62], [-1.79, 2.02], [2.62, 3.16]]) {
+      t.part(copper, new THREE.CylinderGeometry(0.168, 0.168, y + 4.8, 10), [x, (y - 4.8) / 2, 3.85]);
+      t.part(copper, new THREE.TorusGeometry(0.46, 0.168, 8, 8, halfPi), [x, y, 3.39], 0, -halfPi);
+      for (const k of [-4.56, -1.62, 0.23, y - 0.2]) {
+        t.part(steel, new THREE.CylinderGeometry(0.235, 0.235, 0.15, 10), [x, k, 3.85]);
+      }
+      if (x === -1.79) continue;
+      t.part(copper, new THREE.CylinderGeometry(0.12, 0.12, 0.5, 8), [x, -2.65, 4.06], halfPi);
+      t.ring(this.yellow, 0.35, 0.055, [x, -2.65, 4.3], 0);
+      t.box(this.yellow, [0.7, 0.06, 0.07], [x, -2.65, 4.3]);
+      t.box(this.yellow, [0.06, 0.7, 0.07], [x, -2.65, 4.3]);
+    }
+
+    // Chimney lip matches the smoke emitter (33.2, 12.6, -32.2).
+    t.part(steel, new THREE.CylinderGeometry(0.47, 0.77, 2.57, 14, 1, true), [2.2, 6.27, 1.8]);
+    for (let i = 0; i < 4; i++) t.ring(copper, 0.74 - i * 0.09, 0.094, [2.2, 5.21 + i * 0.78, 1.8]);
+    t.part(steel, new THREE.CylinderGeometry(0.64, 0.85, 1.1, 12), [-1.5, 5.54, -1.2]);
+    t.part(copper, new THREE.CylinderGeometry(0.08, 0.16, 4, 8), [-1.5, 6.96, -1.2]);
+    t.part(blue, new THREE.SphereGeometry(0.22, 10, 6), [-1.5, 9, -1.2]);
+    const cups = new Assembly();
+    for (let i = 0; i < 3; i++) {
+      const angle = i * Math.PI * 2 / 3;
+      const at: XYZ = [1.42 * Math.sin(angle), 0, 1.42 * Math.cos(angle)];
+      cups.beam(steel, 0.09, [0, 0, 0], at);
+      cups.part(this.yellow, new THREE.SphereGeometry(0.33, 8, 6, 0, Math.PI), at, 0, angle + halfPi);
+    }
+    this.rotor.add(cups.build());
+    this.rotor.position.set(-1.5, 8.25, -1.2);
+    return t.build().add(this.rotor);
+  }
+
+  private buildMill(): THREE.Group {
+    const m = new Assembly();
+    const { oxidizedCopper: copper, concretePanel: white, rivetedIron: steel, warmWood: timber } = this.mats;
+    m.part(copper, new THREE.CylinderGeometry(0.65, 0.72, 0.9, 12), [0, 0, 0], halfPi);
+    m.ring(steel, 1.04, 0.085, [0, 0, -0.21], 0);
+    m.part(this.yellow, new THREE.CylinderGeometry(0.32, 0.38, 0.14, 8), [0, 0, 0.47], halfPi);
+    for (let i = 0; i < 4; i++) {
+      const a = i * halfPi;
+      const blade = (mat: THREE.Material, w: number, h: number, y: number, z: number, offset = 0) => {
+        m.part(mat, new THREE.BoxGeometry(w, h, 0.12), [
+          offset * Math.cos(a) - y * Math.sin(a), y * Math.cos(a) + offset * Math.sin(a), z,
+        ], 0, 0, a);
+      };
+      blade(timber, 0.23, 3.63, 1.92, -0.1);
+      blade(white, 0.93, 2.62, 2.44, 0.04, 0.24);
+      blade(this.yellow, 0.96, 0.41, 3.43, 0.12, 0.24);
+      blade(steel, 0.09, 3.16, 2.16, 0.13, -0.2);
+    }
+    return m.build();
+  }
+
+  private buildAerie(): THREE.Group {
+    const hull = new Assembly();
+    const { warmWood: wood, rivetedIron: steel, oxidizedCopper: copper, concretePanel: white } = this.mats;
+    const plasma = this.mats.rhodesBeaconCyan.clone();
+    plasma.emissiveIntensity = 2.35;
+    hull.box(white, [11, 1.2, 11], [0, 0, 0]);
+    hull.box(wood, [8.5, 0.03, 4.2], [0, 0.606, 2.5]);
+    hull.box(steel, [10.8, 0.53, 10.8], [0, -0.85, 0]);
+    hull.part(steel, new THREE.CylinderGeometry(5, 1.45, 3.45, 8), [0, -2.72, 0]);
+    hull.ring(copper, 4.64, 0.24, [0, -1.39, 0]);
+    hull.ring(copper, 1.6, 0.2, [0, -4.23, 0]);
+    hull.part(plasma, new THREE.CylinderGeometry(1.3, 0.26, 1.4, 8), [0, -5, 0]);
+    hull.part(stencil('07', 'AERIE', '#38bdf8'), new THREE.PlaneGeometry(3.8, 0.95), [0, 0, 5.51]);
+
+    // Four outboard pods hang clear of the hull.
+    for (const x of [-4.42, 4.42]) {
+      for (const z of [-4.42, 4.42]) {
+        hull.part(steel, new THREE.CylinderGeometry(0.88, 0.62, 1.6, 10), [x, -1.9, z]);
+        hull.part(white, new THREE.CylinderGeometry(0.78, 0.7, 0.49, 10), [x, -2.05, z]);
+        hull.ring(copper, 0.78, 0.14, [x, -1.62, z]);
+        hull.ring(this.yellow, 0.64, 0.1, [x, -2.52, z]);
+        hull.part(plasma, new THREE.CylinderGeometry(0.56, 0.22, 0.94, 10), [x, -3.13, z]);
+      }
+      for (const z of [-5.52, 5.52]) {
+        hull.box(steel, [2.2, 0.8, 0.15], [x * 0.83, 0, z]);
+        for (const d of [-0.66, 0, 0.66]) hull.box(this.mats.nightWindowWarm, [0.55, 0.45, 0.18], [x * 0.83 + d, 0, z]);
+      }
+    }
+
+    // Suspended service deck and cable derrick.
+    hull.box(wood, [1.56, 0.18, 7.7], [6.15, -0.5, -0.8]);
+    for (let i = 0; i <= 5; i++) {
+      const z = -4.5 + i * 1.48;
+      hull.box(steel, [0.1, 1.13, 0.1], [6.84, 0.13, z]);
+      hull.beam(steel, 0.15, [4.5, -1.64, z], [6.83, -0.57, z]);
+    }
+    hull.box(this.yellow, [0.1, 0.1, 7.54], [6.84, 0.68, -0.8]);
+    hull.box(steel, [0.56, 5.8, 0.61], [5.54, 2.29, -2.3]);
+    hull.box(this.yellow, [5.5, 0.42, 0.4], [7.22, 4.67, -2.3]);
+    hull.beam(steel, 0.18, [5.54, 1, -2.3], [8.52, 4.58, -2.3]);
+    hull.box(steel, [0.079, 3.85, 0.079], [9.55, 2.77, -2.3]);
+    hull.ring(copper, 0.32, 0.084, [9.55, 0.54, -2.3], 0);
+    hull.box(plasma, [0.31, 0.43, 0.31], [5.54, 5.34, -2.3]);
+
+    // Offset monitoring pod, with its sill cantilevered over the overflow pipe.
+    hull.part(steel, new THREE.CylinderGeometry(1.34, 1.04, 3.5, 10), [-5.88, 0.84, 2.4]);
+    hull.part(white, new THREE.CylinderGeometry(1.4, 1.22, 1.28, 10), [-5.88, 0.86, 2.4]);
+    hull.part(copper, new THREE.CylinderGeometry(0.52, 1.55, 0.72, 10), [-5.88, 2.76, 2.4]);
+    for (let i = 0; i < 10; i++) {
+      const a = (i + 0.5) * Math.PI / 5;
+      hull.box(this.mats.nightWindowWarm, [0.57, 0.49, 0.09],
+        [-5.88 + 1.25 * Math.sin(a), 1.94, 2.4 + 1.25 * Math.cos(a)], a);
+    }
+    hull.box(steel, [1.22, 0.68, 1.07], [-5.81, -0.77, 2.4]);
+    hull.ring(copper, 0.42, 0.1, [-6, -1.16, 2.4]);
+
+    const wheel = new Assembly();
+    wheel.ring(copper, 3.78, 0.14, [0, 0, 0]);
+    wheel.ring(plasma, 3.95, 0.061, [0, 0, 0]);
+    for (let i = 0; i < 6; i++) {
+      const a = i * Math.PI / 3;
+      const at = (r: number, y: number): XYZ => [r * Math.sin(a), y, r * Math.cos(a)];
+      wheel.box(steel, [0.64, 0.52, 0.87], at(3.78, 0), a);
+      wheel.box(plasma, [0.43, 0.32, 0.49], at(4, -0.14), a);
+      wheel.beam(steel, 0.12, at(1.94, 0), at(3.74, 0));
+    }
+    this.stabilizer.add(wheel.build());
+    this.stabilizer.position.y = -3.53;
+    return hull.build().add(this.stabilizer, this.makeCascade());
+  }
+
+  /** A single stream of billboard droplets stretches with gravity, then fans into drifting mist. */
+  private makeCascade(): THREE.Mesh {
+    const geo = new THREE.InstancedBufferGeometry();
+    const plane = new THREE.PlaneGeometry(1, 1);
+    geo.setIndex(plane.index);
+    geo.setAttribute('position', plane.attributes.position);
+    geo.setAttribute('uv', plane.attributes.uv);
+    geo.instanceCount = 150;
+    const seeds = new Float32Array(geo.instanceCount * 3);
+    for (let i = 0; i < geo.instanceCount; i++) {
+      const angle = i * 2.39996;
+      seeds.set([i / geo.instanceCount, Math.sin(angle), Math.cos(angle)], 3 * i);
+    }
+    geo.setAttribute('seed', new THREE.InstancedBufferAttribute(seeds, 3));
+    geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, -4.5, 0), 7);
+    const mat = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, uniforms: { time: this.fallTime },
+      vertexShader: `
+        attribute vec3 seed;
+        uniform float time;
+        varying vec2 coord;
+        varying float opacity;
+        void main() {
+          float t = fract(seed.x + time * 0.61);
+          float mist = smoothstep(0.46, 0.99, t);
+          float r = (0.19 + mist * 1.13) * (0.77 + 0.23 * sin(seed.x * 19.0));
+          vec3 center = vec3(seed.y * r - 0.84 * t + mist * 1.3, -1.8 * t - 7.8 * t * t, seed.z * r);
+          vec4 p = modelViewMatrix * vec4(center, 1.0);
+          p.xy += position.xy * mix(vec2(0.17, 0.64 + t), vec2(1.63), mist);
+          gl_Position = projectionMatrix * p;
+          coord = uv * 2.0 - 1.0;
+          opacity = mix(0.53, 0.16, mist) * (1.0 - smoothstep(0.66, 1.0, t));
+        }
+      `,
+      fragmentShader: `
+        varying vec2 coord;
+        varying float opacity;
+        void main() {
+          float soft = 1.0 - smoothstep(0.06, 1.0, dot(coord, coord));
+          gl_FragColor = vec4(0.41, 0.86, 1.0, soft * opacity);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }
+      `,
+    });
+    const cascade = new THREE.Mesh(geo, mat);
+    cascade.position.set(-6, -1.12, 2.4);
+    return cascade;
+  }
+
+  private buildTurret(): THREE.Group {
+    const body = new Assembly();
+    // Physics applies status tints recursively, so this combat unit must own its paint.
+    const steel = this.mats.rivetedIron.clone();
+    const white = this.mats.concretePanel.clone();
+    const caution = this.mats.hazardYellow.clone();
+    for (const mat of [steel, white, caution, this.lens]) this.casingPalette.set(mat, mat.color.clone());
+    const number = stencil('05', 'ECHO', '#fa6477');
+    body.box(steel, [2.2, 2.2, 2.2], [0, 0, 0]);
+    body.box(caution, [2.32, 0.29, 2.32], [0, -0.71, 0]);
+    for (const sign of [-1, 1]) {
+      body.box(white, [2.03, 1.31, 0.12], [0, 0.27, sign * 1.14]);
+      body.part(number, new THREE.PlaneGeometry(1.84, 0.46), [0, 0.44, sign * 1.21], 0, sign < 0 ? Math.PI : 0);
+      for (let i = 0; i < 5; i++) body.box(steel, [0.12, 0.22, 0.1], [i * 0.27 - 0.54, -0.13, sign * 1.2]);
+    }
+    // Face the playfield (+X) with the lens outside the casing.
+    body.part(white, new THREE.CylinderGeometry(0.79, 0.85, 0.2, 12), [1.13, 0.24, 0], 0, 0, -halfPi);
+    body.part(steel, new THREE.CylinderGeometry(0.66, 0.66, 0.14, 12), [1.22, 0.24, 0], 0, 0, -halfPi);
+    body.part(this.lens, new THREE.SphereGeometry(0.41, 16, 10).scale(0.52, 1, 1), [1.28, 0.24, 0]);
+    const dial = new Assembly();
+    for (let i = 0; i < 4; i++) {
+      dial.part(this.lens, new THREE.TorusGeometry(0.555, 0.043, 5, 8, 1.13), [0, 0, 0], 0, 0, halfPi * i);
+    }
+    this.reticle.add(dial.build());
+    this.reticle.position.set(1.32, 0.24, 0);
+    this.reticle.rotation.y = halfPi;
+    return body.build().add(this.reticle);
+  }
+
+  reset(hp: number): void {
+    this.lastHp = hp;
+    this.impact = 0;
+    for (const [mat, color] of this.casingPalette) mat.color.copy(color);
+    this.lens.emissive.setHex(0xff1e42);
+    this.lens.emissiveIntensity = 1.2;
+    this.reticle.visible = true;
+    this.mill.rotation.z = 0;
+  }
+
+  animate(dt: number, title: boolean): void {
+    this.glass.emissiveIntensity = this.mats.nightWindowWarm.emissiveIntensity * 1.24;
+    this.rotor.rotation.y += dt * 2.2;
+    this.stabilizer.rotation.y += dt * 0.74;
+    this.fallTime.value += dt;
+    // Rapier drives the mill once play begins.
+    if (title) this.mill.rotation.z += dt * 0.45;
+  }
+
+  updateTurret(dt: number, hp: number, active: boolean, charge: number): void {
+    this.impact = !active ? 0 : hp < this.lastHp ? 1 : Math.max(0, this.impact - dt * 6.5);
+    this.lastHp = hp;
+    this.reticle.visible = active;
+    if (active) {
+      // PhysicsWorld sets a common base tint on all child meshes after status effects.
+      for (const [mat, color] of this.casingPalette) mat.color.copy(color);
+      this.reticle.rotation.z += dt * (0.74 + charge * charge * 6);
+    }
+    this.lens.emissive.setRGB(1, 0.014 + this.impact * 0.85, 0.064 + this.impact * 0.52);
+    this.lens.emissiveIntensity = active ? 0.64 + charge * charge * 2.24 + this.impact : 0.04;
+  }
+}

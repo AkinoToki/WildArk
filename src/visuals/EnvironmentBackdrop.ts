@@ -1,0 +1,267 @@
+import * as THREE from 'three';
+import { addSkyRail } from './SkyRail';
+
+export interface SkyPalette {
+  zenith: THREE.Color;
+  horizon: THREE.Color;
+  groundBounce: THREE.Color;
+  sunPos: THREE.Vector3;
+  sunColor: THREE.Color;
+  cloudTint: THREE.Color;
+  dusk: number;
+  night: number;
+}
+
+// Tileable value noise, baked once. The sky and two belts of mountain mist
+// can drift at different rates without evaluating noise octaves per pixel.
+function cloudNoise(): THREE.DataTexture {
+  const side = 256;
+  const density = new Float32Array(side * side);
+  let seed = 472;
+  for (let cells = 4; cells <= 128; cells *= 2) {
+    const lattice = new Float32Array(cells * cells);
+    for (let i = 0; i < lattice.length; i++) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      lattice[i] = seed / 4294967296 - 0.5;
+    }
+    const sample = (x: number, y: number) => lattice[(y % cells) * cells + x % cells];
+    const fade = (n: number) => THREE.MathUtils.smoothstep(n % 1, 0, 1);
+    const weight = 0.84 * Math.pow(4 / cells, 0.8);
+    for (let i = 0; i < density.length; i++) {
+      const u = i % side * cells / side;
+      const v = Math.floor(i / side) * cells / side;
+      const x = Math.floor(u), y = Math.floor(v);
+      const a = THREE.MathUtils.lerp(sample(x, y), sample(x + 1, y), fade(u));
+      const b = THREE.MathUtils.lerp(sample(x, y + 1), sample(x + 1, y + 1), fade(u));
+      density[i] += THREE.MathUtils.lerp(a, b, fade(v)) * weight;
+    }
+  }
+  const data = Uint8Array.from(density, n => THREE.MathUtils.clamp(127 + n * 255, 0, 255));
+  const tex = new THREE.DataTexture(data, side, side, THREE.RedFormat);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+// Two continuous irregular ridgelines, seen from the inside. The first row
+// intersects the underside of the rolling terrain beyond the playable area.
+function buildRidges(): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const indices: number[] = [];
+  const segments = 288;
+  const rows = 6;
+  for (const far of [false, true]) {
+    const start = positions.length / 3;
+    for (let j = 0; j <= rows; j++) {
+      const t = j / rows;
+      for (let i = 0; i < segments; i++) {
+        const a = i * Math.PI * 2 / segments;
+        const b = a + (far ? 0.74 : 0) + Math.sin(a * 9) * (1 - t) * 0.08;
+        const foothill = Math.sin(b * 4 + 2) * 5 + Math.sin(b * 11) * 2;
+        const crest = 1 - Math.abs(Math.sin(7 * b + 0.8 * Math.sin(b * 5 + 0.1)));
+        const edge = Math.sin(b * 31 + t) * 3 + Math.sin(b * 65 + 2) * 1.5 + Math.sin(b * 117);
+        const y = (far ? 32 + crest * 24 : 12 + crest * 14) + foothill + edge;
+        const r = (far ? 137 + t * 51 : 95 + t * 32) + (foothill + edge) * t;
+        positions.push(r * Math.sin(a), THREE.MathUtils.lerp(-19, y, t), -r * Math.cos(a));
+        if (j > 0) {
+          const u = start + (j - 1) * segments + i;
+          const v = start + (j - 1) * segments + (i + 1) % segments;
+          indices.push(u, v, u + segments, v, v + segments, u + segments);
+        }
+      }
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(indices);
+  return geometry;
+}
+
+const skyUniforms = `
+  uniform sampler2D uNoise;
+  uniform float uTime, uDusk, uNight;
+  uniform vec3 uHorizon, uZenith, uGround, uSunDir, uSunColor, uCloud;
+`;
+
+const skyFragment = skyUniforms + `
+  varying vec3 vRay;
+  void main() {
+    vec3 d = normalize(vRay);
+    float elevation = max(d.y, 0.0);
+    vec3 col = mix(uHorizon, uZenith, 1.0 - exp(-6.6 * elevation));
+    col = mix(col, uGround, smoothstep(0.0, 0.42, -d.y));
+    float alignment = clamp(dot(d, uSunDir), 0.0, 1.0);
+    float halo = pow(alignment, 18.0);
+    float core = smoothstep(0.99954, 0.99968, alignment);
+    col += uSunColor * (0.28 * halo + 1.05 * pow(alignment, 220.0)) * (1.0 - uNight * 0.94);
+    col += mix(vec3(1.0, 0.14, 0.03), vec3(1.8, 0.7, 0.045), halo)
+        * uDusk * exp(-abs(elevation - 0.21) * 6.0);
+    col += mix(vec3(4.0, 3.4, 2.3), vec3(0.72, 1.0, 1.65), uNight) * core;
+
+    // Project onto a curved cloud layer. Offset density samples shade billow
+    // bottoms and pick out the sunward edges against the low evening light.
+    vec2 uv = d.xz * vec2(0.40, 0.49) / (elevation + 0.24);
+    uv.x -= uTime * 0.003;
+    float detail = texture2D(uNoise, uv * 3.1 + uTime * 0.001).r;
+    float n = texture2D(uNoise, uv).r + (detail - 0.5) * 0.26;
+    float occlusion = texture2D(uNoise, uv - d.xz * 0.037).r;
+    float cover = smoothstep(0.54, 0.70, n) * smoothstep(0.025, 0.21, elevation);
+    float rim = 1.0 - smoothstep(0.57, 0.71, n);
+    vec3 shadow = mix(uZenith * 0.52 + uHorizon * 0.38, vec3(0.28,0.048,0.094), uDusk);
+    float illumination = clamp(1.34 - occlusion * 1.65 + rim * 0.39 + halo * 0.34, 0.0, 1.0);
+    vec3 cloud = mix(shadow, uCloud, illumination);
+    cloud += uDusk * vec3(1.26, 0.19, 0.015) * (rim + halo * 0.66);
+    col = mix(col, cloud, cover * (0.94 - core * 0.55 - uNight * 0.55));
+    gl_FragColor = vec4(col, 1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }
+`;
+
+const ridgesFragment = skyUniforms + `
+  varying vec3 vWorld;
+  void main() {
+    vec3 normal = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
+    float sun = clamp(0.50 + dot(normal, normalize(vec3(uSunDir.x, 0.55, uSunDir.z * 0.4))), 0.0, 1.0);
+    float farRidge = smoothstep(134.0, 158.0, length(vWorld.xz));
+    float noise = texture2D(uNoise, vWorld.xz * 0.036).r;
+    float line = vWorld.y + normal.y * 12.0 + noise * 13.0;
+    float snow = smoothstep(44.0, 46.0, line) * farRidge;
+    vec3 face = mix(vec3(0.065,0.17,0.23), vec3(0.19,0.34,0.50), farRidge);
+    face *= mix(vec3(1.0), vec3(0.75,0.35,0.54), uDusk);
+    face *= 1.0 - uNight * 0.91;
+    vec3 cap = uCloud * (0.37 + 0.85 * sun) + uZenith * 0.15;
+    vec3 rock = mix(face * (0.65 + 0.6 * sun) + uSunColor * sun * 0.054, cap, snow);
+    vec3 air = mix(uHorizon, uZenith, 0.36 + uDusk * 0.32);
+    float haze = smoothstep(65.0, 265.0, distance(cameraPosition, vWorld));
+    float valley = 1.0 - smoothstep(-7.0, 24.0, vWorld.y);
+    vec3 col = mix(rock, air, clamp(0.07 + haze * 0.58 + valley * 0.34, 0.0, 0.85));
+    gl_FragColor = vec4(col, 1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }
+`;
+
+const mistFragment = skyUniforms + `
+  varying vec3 vWorld;
+  varying vec2 vUv;
+  void main() {
+    float outer = step(120.0, length(vWorld.xz));
+    vec2 uv = vUv * vec2(4.0 + outer, 0.58) + outer * vec2(0.22, 0.7);
+    uv.x -= uTime * (0.005 - 0.002 * outer);
+    float density = texture2D(uNoise, uv).r + 0.25 * texture2D(uNoise, uv * 3.0).r;
+    float layer = 11.0 + outer * 3.0 + 2.0 * sin(uv.x * 12.566);
+    float border = 1.0 - smoothstep(0.0, 1.0, abs(vWorld.y - layer) / 8.0);
+    float alpha = smoothstep(0.21, 0.74, density * border);
+    vec3 col = mix(uHorizon, uCloud, 0.67) * (0.65 + density * 0.5);
+    gl_FragColor = vec4(col, alpha * 0.69);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }
+`;
+
+// Thin banks of low drifting haze separate the cliff foot from the
+// meadow. Fade by travel length, so flying through a shell has no hard cut.
+const valleyFragment = skyUniforms + `
+  varying vec3 vWorld;
+  void main() {
+    vec3 v = vWorld - cameraPosition;
+    vec3 dir = normalize(v);
+    vec2 uv = (vWorld.xz + vWorld.y * vec2(1.6, 1.1)) * .009;
+    uv.x -= uTime * .003;
+    float density = texture2D(uNoise, uv).r + .17 * texture2D(uNoise, uv * 3.8).r;
+    float h = vWorld.y / (7. + 11. * density);
+    float fog = (1. - smoothstep(.08, 1., h)) * smoothstep(0., .85, density);
+    float phase = pow(max(0., dot(dir, uSunDir)), 8.);
+    vec3 mist = mix(uHorizon, uCloud, .34) + uSunColor * (.06 + .5 * phase) * (1. - uNight);
+    gl_FragColor = vec4(mist, fog * (.34 + .2 * phase) * smoothstep(8., 50., length(v)));
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }
+`;
+
+export class EnvironmentBackdrop {
+  readonly reflectionScene = new THREE.Scene();
+  private readonly uniforms = {
+    uNoise: { value: cloudNoise() },
+    uTime: { value: 0 },
+    uDusk: { value: 0 },
+    uNight: { value: 0 },
+    uZenith: { value: new THREE.Color() },
+    uHorizon: { value: new THREE.Color() },
+    uGround: { value: new THREE.Color() },
+    uSunDir: { value: new THREE.Vector3() },
+    uSunColor: { value: new THREE.Color() },
+    uCloud: { value: new THREE.Color() },
+  };
+
+  constructor(scene: THREE.Scene) {
+    addSkyRail(scene, this.uniforms);
+    const sky = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 12), new THREE.ShaderMaterial({
+      uniforms: this.uniforms,
+      side: THREE.BackSide,
+      depthWrite: false,
+      vertexShader: `
+        varying vec3 vRay;
+        void main() {
+          vRay = position;
+          vec4 clip = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0);
+          gl_Position = clip.xyww;
+        }
+      `,
+      fragmentShader: skyFragment,
+    }));
+    // Pin the sky at infinity. Rendering after opaque objects skips hidden sky pixels.
+    sky.frustumCulled = false;
+    sky.renderOrder = 999;
+    scene.add(sky);
+    this.reflectionScene.add(sky.clone());
+
+    const vertexShader = `
+      varying vec3 vWorld;
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        vWorld = (modelMatrix * vec4(position, 1.0)).xyz;
+        gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
+      }
+    `;
+    const ridges = new THREE.Mesh(buildRidges(), new THREE.ShaderMaterial({
+      uniforms: this.uniforms, vertexShader, fragmentShader: ridgesFragment, side: THREE.DoubleSide,
+    }));
+    scene.add(ridges);
+    const mist = new THREE.ShaderMaterial({
+      uniforms: this.uniforms, vertexShader, fragmentShader: mistFragment,
+      side: THREE.BackSide, transparent: true, depthWrite: false,
+    });
+    const valley = new THREE.ShaderMaterial({
+      uniforms: this.uniforms, vertexShader, fragmentShader: valleyFragment,
+      side: THREE.BackSide, transparent: true, depthWrite: false,
+    });
+    for (const radius of [151, 98, 64, 45]) {
+      const bank = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, 24, 64, 1, true), radius > 90 ? mist : valley);
+      bank.position.y = 12;
+      bank.renderOrder = -radius;
+      scene.add(bank);
+    }
+  }
+
+  setLight(p: SkyPalette): void {
+    const u = this.uniforms;
+    u.uZenith.value.copy(p.zenith);
+    u.uHorizon.value.copy(p.horizon);
+    u.uGround.value.copy(p.groundBounce);
+    u.uSunDir.value.copy(p.sunPos).normalize();
+    u.uSunColor.value.copy(p.sunColor);
+    u.uCloud.value.copy(p.cloudTint);
+    u.uDusk.value = p.dusk;
+    u.uNight.value = p.night;
+  }
+
+  update(seconds: number): void {
+    this.uniforms.uTime.value = seconds;
+  }
+}

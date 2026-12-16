@@ -50,30 +50,24 @@ export class PrtsHud {
     const hudWrap = document.createElement('div');
     hudWrap.innerHTML = `
       <div class="wa-title" id="wa-title">
-        <div class="wa-card wa-title-panel">
-          <div class="wa-badge-row">
-            <span class="wa-tag">RHODES ISLAND // PRTS</span>
-            <span class="wa-tag cyan">FREE FAN PROTOTYPE</span>
-            <span class="wa-tag yellow">GI + WATER + SANDBOX</span>
-          </div>
-          <div class="wa-logo">WILDARK</div>
-          <p class="wa-subtitle">
-            明日方舟同人 3D 物理沙盒预演 Demo —— 融合 PMREM 全局光照、GLSL 可交互涟漪湖泊、阵风高原草坡与三时段（晴昼/黄昏/星夜）平滑演算，自由实验四相源石技艺。
-          </p>
-          <div class="wa-phase-strip">
-            ${PHASE_ORDER.map((id) => {
-              const p = PHASE_CONFIGS[id];
-              return `<div class="wa-phase-pill" style="border-top: 5px solid ${p.colorHex}">
-                <strong>${p.slot}. ${p.name}</strong>
-                <span>${p.enName}</span>
-              </div>`;
-            }).join('')}
-          </div>
-          <button class="wa-deploy-btn" id="wa-deploy-btn">▶ CLICK TO DEPLOY · 点击进入沙盒演练</button>
-          <div class="wa-disclaimer">
-            * 非盈利免费同人学习原型（Three.js + Rapier3D WASM · Unity 同构四层架构）
-          </div>
+        <div class="wa-station">
+          <svg width="38" height="32" viewBox="0 0 38 32" aria-hidden="true">
+            <path fill="currentColor" d="M0 30 14 4l4 7L8 30zm11 0L26 2l12 28h-8l-5-13-7 13z"/>
+            <path fill="#facc15" d="M21 30l4-7 3 7z"/>
+          </svg>
+          <span>PRTS <b>/</b> FIELD LAB</span>
         </div>
+        <div class="wa-title-panel">
+          <div class="wa-kicker">泰拉高原　/　物理实验场</div>
+          <h1 class="wa-logo">WILD<span>ARK</span></h1>
+          <button class="wa-deploy-btn" id="wa-deploy-btn">进入沙盒演练 <span>DEPLOY</span>
+            <svg width="25" height="16" viewBox="0 0 25 16" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
+              <path d="M0 8h22m-7-7 7 7-7 7"/>
+            </svg>
+          </button>
+          <div class="wa-disclaimer">明日方舟非官方同人作品　·　免费非营利</div>
+        </div>
+        <div class="wa-shortcuts"><kbd>T</kbd> 切换时段　 <kbd>H</kbd> 演练中查看操作</div>
       </div>
 
       <div class="wa-reflex" id="wa-reflex">
@@ -90,8 +84,8 @@ export class PrtsHud {
           <button class="wa-env-btn active" data-time="day">晴昼</button>
           <button class="wa-env-btn" data-time="dusk">黄昏</button>
           <button class="wa-env-btn" data-time="night">星夜</button>
-          <button class="wa-env-btn" id="wa-gi-btn" title="切换 PMREM 高画质环境反射（独立显卡推荐）">GI+</button>
-          <button class="wa-env-btn" id="wa-mute-btn" title="音效开关 [M]">🔊</button>
+          <button class="wa-env-btn" id="wa-gi-btn" aria-pressed="false" title="环境反射与柔光（独立显卡推荐）">GI+</button>
+          <button class="wa-env-btn" id="wa-mute-btn" title="音效开关 [M]"></button>
         </div>
 
         <div class="wa-card wa-status">
@@ -117,7 +111,7 @@ export class PrtsHud {
 
         <div class="wa-feed" id="wa-feed"></div>
 
-        <div class="wa-card wa-hints" id="wa-hints">
+        <div class="wa-card wa-hints hidden" id="wa-hints">
           <div class="wa-hints-title">
             <span>PRTS 操控速查</span>
             <span>[H] 隐藏</span>
@@ -175,8 +169,11 @@ export class PrtsHud {
       e.stopPropagation();
       const enabled = this.onToggleGiIbl?.() ?? false;
       this.giBtn.classList.toggle('active', enabled);
+      this.giBtn.setAttribute('aria-pressed', String(enabled));
     });
 
+    this.setMuteVisual(false);
+    this.setTimeModeVisual('day');
     this.muteBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       const enabled = this.onToggleMute?.() ?? true;
@@ -248,12 +245,17 @@ export class PrtsHud {
   public setTimeModeVisual(mode: TimeOfDayMode): void {
     for (const [m, btn] of this.timeBtns) {
       btn.classList.toggle('active', m === mode);
+      btn.setAttribute('aria-pressed', String(m === mode));
     }
   }
 
   public setMuteVisual(muted: boolean): void {
     this.muteBtn.classList.toggle('muted', muted);
-    this.muteBtn.textContent = muted ? '🔇' : '🔊';
+    this.muteBtn.setAttribute('aria-label', muted ? '打开音效' : '关闭音效');
+    this.muteBtn.innerHTML = `<svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+      <path fill="currentColor" d="M2 8h3l5-4v12l-5-4H2z"/>
+      <path d="${muted ? 'm13 8 5 5m0-5-5 5' : 'M13 7q3 3 0 6m2-9q6 6 0 12'}"/>
+    </svg>`;
   }
 
   public setWheelOpen(open: boolean, activePhase: PhaseId): void {
@@ -326,17 +328,19 @@ export class PrtsHud {
       riding: 'SKIMMER · 御杖飞行',
       dodging: 'DODGE',
     };
-    this.locoEl.textContent = locoMap[state.locomotion];
+    const loco = locoMap[state.locomotion];
+    if (this.locoEl.textContent !== loco) this.locoEl.textContent = loco;
 
     // SP Jars
     for (const id of PHASE_ORDER) {
       const entry = this.paletteEls.get(id)!;
       const val = Math.round(state.sp[id]);
       entry.fill.style.height = `${val}%`;
-      entry.pct.textContent = `${val}%`;
+      if (entry.pct.textContent !== `${val}%`) entry.pct.textContent = `${val}%`;
       entry.card.classList.toggle('active', id === state.phase);
     }
 
+    this.chargeCircleEl.parentElement!.parentElement!.classList.toggle('aiming', state.aiming || state.chargeRatio > 0);
     // Charge Ring SVG
     const circ = 138.2;
     this.chargeCircleEl.style.strokeDashoffset = `${circ * (1 - state.chargeRatio)}`;
@@ -387,46 +391,48 @@ export class PrtsHud {
     }
   }
 
+  private readonly marks = new Map<string, HTMLDivElement>();
+
   private renderCompass(playerPos: THREE.Vector3, yawDeg: number, landmarks: CompassLandmark[]): void {
-    const stripW = 500;
-    const fovDeg = 140;
-    let html = '';
-
-    // Cardinal bearings along bottom row so they never overlap zone markers
-    const cardinals: [string, number][] = [
-      ['N', 0],
-      ['NE', 45],
-      ['E', 90],
-      ['SE', 135],
-      ['S', 180],
-      ['SW', 225],
-      ['W', 270],
-      ['NW', 315],
-    ];
-    for (const [label, deg] of cardinals) {
-      let diff = ((deg - yawDeg + 540) % 360) - 180;
-      if (Math.abs(diff) <= fovDeg / 2) {
-        const x = stripW / 2 + (diff / fovDeg) * stripW;
-        html += `<div class="wa-compass-mark" style="left:${x.toFixed(1)}px;color:#64748b;top:auto;bottom:2px;font-size:9px;opacity:0.75">${label}</div>`;
+    const width = Math.max(this.compassStripEl.clientWidth, 1);
+    const project = (bearing: number) => {
+      const diff = THREE.MathUtils.euclideanModulo(bearing - yawDeg + 180, 360) - 180;
+      return Math.abs(diff) > 70 ? -1 : 50 + diff * (100 - 6700 / width) / 140;
+    };
+    const mark = (key: string, x: number, label: string, top: number, color?: string) => {
+      let el = this.marks.get(key);
+      if (!el) {
+        el = document.createElement('div');
+        el.className = 'wa-compass-mark' + (color ? '' : ' cardinal');
+        if (color) {
+          const dot = document.createElement('i');
+          dot.className = 'wa-compass-dot';
+          dot.style.background = color;
+          el.appendChild(dot);
+        }
+        el.appendChild(document.createElement('span'));
+        this.compassStripEl.appendChild(el);
+        this.marks.set(key, el);
       }
-    }
+      el.hidden = x < 0 || x > 100;
+      if (el.hidden) return;
+      el.style.left = x + '%';
+      el.style.top = top + 'px';
+      if (el.lastElementChild!.textContent !== label) el.lastElementChild!.textContent = label;
+    };
+    ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'].forEach((label, i) => {
+      mark(label, project(i * 45), label, 33);
+    });
 
-    // Zone Landmarks
+    // Two label lanes for shared bearings (notably SKY and Z-01 at spawn).
+    const occupied: number[][] = [[], []];
+    const spacing = 100 * 63 / width;
     for (const lm of landmarks) {
-      const dx = lm.position.x - playerPos.x;
-      const dz = lm.position.z - playerPos.z;
-      const dist = Math.round(Math.hypot(dx, dz));
-      const bearing = ((Math.atan2(dx, -dz) * 180) / Math.PI + 360) % 360;
-      const diff = ((bearing - yawDeg + 540) % 360) - 180;
-      if (Math.abs(diff) <= fovDeg / 2) {
-        const x = stripW / 2 + (diff / fovDeg) * stripW;
-        html += `<div class="wa-compass-mark" style="left:${x.toFixed(1)}px">
-          <div class="wa-compass-dot" style="background:${lm.color}"></div>
-          <span>${lm.shortCode} ${dist}m</span>
-        </div>`;
-      }
+      const dx = lm.position.x - playerPos.x, dz = lm.position.z - playerPos.z;
+      const x = project(Math.atan2(dx, -dz) * 180 / Math.PI);
+      const lane = occupied.findIndex(row => row.every(other => Math.abs(other - x) >= spacing));
+      if (lane >= 0 && x >= 0 && x <= 100) occupied[lane].push(x);
+      mark(lm.id, lane < 0 ? -1 : x, `${lm.shortCode} ${Math.round(Math.hypot(dx, dz))}m`, 4 + lane * 14, lm.color);
     }
-
-    this.compassStripEl.innerHTML = html;
   }
 }

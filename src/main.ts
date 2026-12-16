@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { ContactShade } from './visuals/ContactShade';
+import { createRuinBelt } from './visuals/RuinBelt';
 import './ui/styles.css';
 import { EnergyCircuit } from './arts/EnergyCircuit';
 import { InputManager } from './core/InputManager';
@@ -11,6 +13,9 @@ import { AtmosphereController, type TimeOfDayMode } from './visuals/AtmosphereCo
 import { FoliageField } from './visuals/FoliageField';
 import { InteractiveWater } from './visuals/InteractiveWater';
 import { createProceduralMaterials } from './visuals/ProceduralMaterials';
+import { HighlightBloom } from './visuals/HighlightBloom';
+import { OperatorRig } from './visuals/OperatorRig';
+import { ArtsVfx } from './visuals/ArtsVfx';
 
 const TIME_LABELS: Record<TimeOfDayMode, string> = {
   day: '晴昼（泰拉高原日光）',
@@ -21,16 +26,38 @@ const TIME_LABELS: Record<TimeOfDayMode, string> = {
 async function bootstrap(): Promise<void> {
   const app = document.getElementById('app')!;
 
-  // 1. Instant-boot Three.js Renderer (auto-upgrades to full PMREM IBL after 10-frame GPU benchmark)
+  // Start with direct rendering. No offscreen targets or PMREM before GI+.
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   renderer.setSize(window.innerWidth, window.innerHeight);
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+  // Cap the initial fill cost on high-DPI screens. Only adapt after sustained load.
+  const pixelBudget = () => Math.min(window.devicePixelRatio, 1.5,
+    Math.sqrt(2_400_000 / (window.innerWidth * window.innerHeight)));
+  renderer.setPixelRatio(pixelBudget());
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   app.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 320);
+
+  let bloom: HighlightBloom | undefined;
+  let samples = 0, frameTime = 0;
+  function draw(dt: number): void {
+    if (bloom) bloom.render(renderer, scene, camera);
+    else renderer.render(scene, camera);
+
+    if (dt > 0.15 || dt <= 0) return; // Ignore tab switches and compilation.
+    frameTime += dt;
+    if (++samples >= 90) {
+      const avg = frameTime / samples;
+      const scale = renderer.getPixelRatio();
+      const max = pixelBudget();
+      const next = avg > 0.021 ? Math.max(Math.min(max, .75), scale * .85)
+        : avg < .0175 ? Math.min(max, scale + .05) : scale;
+      if (Math.abs(next - scale) > .01) renderer.setPixelRatio(next);
+      frameTime = samples = 0;
+    }
+  }
 
   // 2. Procedural PBR Materials + GI Atmosphere Controller
   const mats = createProceduralMaterials(2);
@@ -62,17 +89,27 @@ async function bootstrap(): Promise<void> {
   water = new InteractiveWater(physics.waterBounds);
   scene.add(water.group);
 
-  const foliage = new FoliageField(physics.waterBounds);
-  scene.add(foliage.group);
+  const foliage = new FoliageField(physics.waterBounds, mats);
+  scene.add(foliage.group, createRuinBelt());
 
   const arena = new SandboxArena(scene, physics, mats);
   arena.rebuild();
 
   const player = new PlayerController(scene, camera, physics, energy, sound);
+  const rig = new OperatorRig(player);
+  const artsVfx = new ArtsVfx(physics);
+  const contact = new ContactShade(physics);
+  physics.world.updateSceneQueries();
+  contact.update();
+  player.group.visible = false;
   player.onCastEffect = (msg, phase, comboId) => hud.pushLog(msg, phase, comboId);
 
   // Wire UI interactions
   hud.onStartClick = () => {
+    player.group.visible = true;
+    camera.fov = 60;
+    camera.updateProjectionMatrix();
+    camera.position.set(.35, 5.6, 29.6);
     input.requestLock();
     sound.playUiSwitch();
     hud.pushLog('欢迎来到 WildArk 泰拉物理沙盒！按 1-4 切相，按 T 切换晴昼/黄昏/星夜');
@@ -91,9 +128,15 @@ async function bootstrap(): Promise<void> {
 
   hud.onToggleGiIbl = () => {
     const next = !atmosphere.usePmremIbl;
+    if (next && !renderer.extensions.has('EXT_color_buffer_float')) {
+      hud.pushLog('此设备不支持 HDR 渲染，已保留轻量光照');
+      return false;
+    }
     atmosphere.setPmremIblEnabled(next);
+    bloom?.dispose();
+    bloom = next ? new HighlightBloom() : undefined;
     sound.playUiSwitch();
-    hud.pushLog(next ? '已开启 PMREM 高画质全局环境反射（GI+）' : '已切换为轻量 4 光源解析式 GI');
+    hud.pushLog(next ? 'GI+ 环境反射与柔光已开启' : '已切换为轻量 4 光源解析式 GI');
     return next;
   };
 
@@ -109,17 +152,19 @@ async function bootstrap(): Promise<void> {
   window.addEventListener('resize', () => {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
+    renderer.setPixelRatio(pixelBudget());
     renderer.setSize(window.innerWidth, window.innerHeight);
   });
 
   // 5. Main Simulation & Rendering Loop
   let lastTime = performance.now();
-  let titleOrbitAngle = 0.28;
+  let titleTime = 0;
   let lastSpRefillToast = -10;
   let playerWaterRippleTimer = 0;
 
   function frame(now: number): void {
-    const rawDt = Math.min((now - lastTime) / 1000, 0.05);
+    const elapsed = Math.max(0, (now - lastTime) / 1000);
+    const rawDt = Math.min(elapsed, 0.05);
     lastTime = now;
 
     const snap = input.sample(rawDt);
@@ -136,7 +181,9 @@ async function bootstrap(): Promise<void> {
       hud.setMuteVisual(!sound.enabled);
     }
 
-    atmosphere.update(rawDt);
+    // Keep the 4.6 s sky blend independent of the simulation timestep clamp.
+    atmosphere.update(elapsed);
+    arena.updateDecor(rawDt, hud.isTitleVisible());
     water.update(
       rawDt,
       atmosphere.liveHorizonColor,
@@ -144,17 +191,17 @@ async function bootstrap(): Promise<void> {
       atmosphere.liveSunColor,
       atmosphere.liveSunDir
     );
-    foliage.update(rawDt, player.position, atmosphere.liveSunColor, atmosphere.hemiLight.color);
+    foliage.update(rawDt, player.position, atmosphere.liveSunColor, atmosphere.hemiLight.color, atmosphere.liveSunDir);
 
     if (hud.isTitleVisible()) {
-      titleOrbitAngle += rawDt * 0.11;
-      camera.position.set(
-        Math.sin(titleOrbitAngle) * 38,
-        14.5,
-        Math.cos(titleOrbitAngle) * 38 + 4
-      );
-      camera.lookAt(4, 5.5, -14);
-      renderer.render(scene, camera);
+      // A slow arc on the south ridge keeps the outpost, lake and road in frame.
+      titleTime += Math.min(elapsed, .1);
+      const arc = Math.sin(titleTime * .052 + .52) * .46;
+      camera.position.set(Math.sin(arc) * 32, 6.1 + 2.4 * Math.sin(titleTime * .097), Math.cos(arc) * 32);
+      camera.lookAt(1.4, 6.7, -8);
+      camera.fov = camera.aspect < 1.2 ? 62 : 52;
+      camera.updateProjectionMatrix();
+      draw(elapsed);
       requestAnimationFrame(frame);
       return;
     }
@@ -165,6 +212,7 @@ async function bootstrap(): Promise<void> {
 
     if (snap.resetPressed) {
       arena.rebuild();
+      water.reset();
       player.resetPosition();
       hud.pushLog('PRTS 实验场已重置！所有物件、炮台与 SP 恢复初始状态');
       sound.playUiSwitch();
@@ -177,6 +225,7 @@ async function bootstrap(): Promise<void> {
     const scaledDt = rawDt * worldScale;
 
     player.update(rawDt, snap, wheelOpen);
+    rig.update(rawDt);
 
     if (physics.isInWater(player.position)) {
       playerWaterRippleTimer += rawDt;
@@ -188,6 +237,9 @@ async function bootstrap(): Promise<void> {
     }
 
     physics.step(scaledDt);
+    water.syncContacts(physics.bodies);
+    contact.update(player.position);
+    artsVfx.update(scaledDt);
     arena.update(
       scaledDt,
       player.position,
@@ -207,8 +259,10 @@ async function bootstrap(): Promise<void> {
       }
     );
 
-    hud.update(rawDt, player.getHudState(), arena.landmarks, camera);
-    renderer.render(scene, camera);
+    const hudState = player.getHudState();
+    hudState.aiming = snap.aimHeld;
+    hud.update(rawDt, hudState, arena.landmarks, camera);
+    draw(elapsed);
     requestAnimationFrame(frame);
   }
 

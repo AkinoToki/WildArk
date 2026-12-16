@@ -1,4 +1,6 @@
+import { buildMeadow } from '../visuals/HighlandTerrain';
 import * as THREE from 'three';
+import { IndustrialLandmarks } from '../visuals/IndustrialLandmarks';
 import { canCombatUnitAct } from '../arts/ChemistryEngine';
 import type { PhysicsWorld, SandboxBody } from '../physics/PhysicsWorld';
 import type { ProceduralMaterialSet } from '../visuals/ProceduralMaterials';
@@ -28,7 +30,7 @@ export class SandboxArena {
 
   private turretPos = new THREE.Vector3(-26, 2.2, 26);
   private turretBody?: SandboxBody;
-  private turretEyeMat?: THREE.MeshStandardMaterial;
+  private readonly industry: IndustrialLandmarks;
   private turretTimer = 0;
 
   private resonanceCorePos = new THREE.Vector3(0, 15.2, -6);
@@ -39,6 +41,7 @@ export class SandboxArena {
     this.scene = scene;
     this.physics = physics;
     this.mats = mats;
+    this.industry = new IndustrialLandmarks(mats);
     this.scene.add(this.decorGroup);
   }
 
@@ -49,7 +52,6 @@ export class SandboxArena {
     }
     this.spNodes = [];
     this.turretBody = undefined;
-    this.turretEyeMat = undefined;
     this.turretTimer = 0;
 
     this.buildBaseMeadowAndWindingRoad();
@@ -84,29 +86,9 @@ export class SandboxArena {
   }
 
   private buildBaseMeadowAndWindingRoad(): void {
-    // Lush sunlit Terra highland meadow ground (100m x 100m)
-    const groundMesh = new THREE.Mesh(new THREE.BoxGeometry(100, 1, 100), this.mats.meadowGround);
-    groundMesh.receiveShadow = true;
-    this.physics.addStaticBox(
-      new THREE.Vector3(0, -0.5, 0),
-      new THREE.Vector3(50, 0.5, 50),
-      groundMesh,
-      '泰拉高原草坡',
-      []
-    );
+    buildMeadow(this.physics, this.mats);
 
-    // Winding pale Rhodes Island stone/concrete road from foreground spawn up to Zone 1
-    for (let z = 25; z >= -20; z -= 1.8) {
-      const x = Math.sin(z * 0.09) * 3.8;
-      const dx = Math.cos(z * 0.09) * 3.8 * 0.09;
-      const slab = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.06, 2.2), this.mats.stonePath);
-      slab.position.set(x, 0.02, z);
-      slab.rotation.y = Math.atan2(dx, 1);
-      slab.receiveShadow = true;
-      this.decorGroup.add(slab);
-    }
-
-    // Perimeter low concrete embankment walls with hazard yellow accent caps
+    // The two outer shelves begin flush with these perimeter walls.
     const wallSpecs: [number, number, number, number, number][] = [
       [0, 1.4, -49, 50, 1],
       [0, 1.4, 49, 50, 1],
@@ -114,23 +96,41 @@ export class SandboxArena {
       [49, 1.4, 0, 1, 50],
     ];
     for (const [x, y, z, hx, hz] of wallSpecs) {
-      const m = this.addCraftedBox(hx * 2, 2.8, hz * 2, this.mats.concreteDark, 0x0f172a, 0.4);
+      const geo = new THREE.BoxGeometry(hx * 2, 2.8, hz * 2);
+      const uv = geo.attributes.uv;
+      for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * 10);
+      const stone = this.mats.concretePanel.clone();
+      stone.color.setHex(0x95a296);
+      const m = new THREE.Mesh(geo, stone);
+      m.receiveShadow = true;
       this.physics.addStaticBox(new THREE.Vector3(x, y, z), new THREE.Vector3(hx, 1.4, hz), m, '外围隔离堤', ['ClimbableWall']);
     }
 
     // Spawn Rhodes Island Helipad Deck (concrete slab + cyan ring + warm night corner beacons)
-    const padSlab = new THREE.Mesh(new THREE.CylinderGeometry(4.6, 5.0, 0.14, 24), this.mats.concretePanel);
-    padSlab.position.set(0, 0.05, 22);
+    const padSlab = new THREE.Mesh(new THREE.CylinderGeometry(4.8, 5.0, 0.08, 40), this.mats.concretePanel);
+    padSlab.position.set(0, -0.028, 22);
     padSlab.receiveShadow = true;
     this.decorGroup.add(padSlab);
 
     const padRing = new THREE.Mesh(
-      new THREE.RingGeometry(3.2, 3.8, 32),
-      new THREE.MeshBasicMaterial({ color: 0x0ea5e9, side: THREE.DoubleSide })
+      new THREE.RingGeometry(3.52, 3.76, 64),
+      new THREE.MeshLambertMaterial({ color: 0x0ea5e9, emissive: 0x06354c })
     );
     padRing.rotation.x = -Math.PI / 2;
-    padRing.position.set(0, 0.13, 22);
+    padRing.position.set(0, 0.022, 22);
+    padRing.receiveShadow = true;
     this.decorGroup.add(padRing);
+    const ticks = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), this.mats.rivetedIron, 48);
+    const tick = new THREE.Object3D();
+    for (let i = 0; i < ticks.count; i++) {
+      const a = i * Math.PI / 24;
+      tick.rotation.y = a;
+      tick.position.set(4.08 * Math.sin(a), .017, 22 + 4.08 * Math.cos(a));
+      tick.scale.set(i % 6 ? .045 : .24, .01, i % 6 ? .15 : .42);
+      tick.updateMatrix();
+      ticks.setMatrixAt(i, tick.matrix);
+    }
+    this.decorGroup.add(ticks);
 
     for (let i = 0; i < 4; i++) {
       const a = (i * Math.PI) / 2 + Math.PI / 4;
@@ -152,8 +152,8 @@ export class SandboxArena {
       [w.maxX + 0.4, cz, 0.8, ld],
     ];
     for (const [rx, rz, rw, rd] of rimSpecs) {
-      const curb = new THREE.Mesh(new THREE.BoxGeometry(rw, 0.36, rd), this.mats.concretePanel);
-      curb.position.set(rx, 0.14, rz);
+      const curb = new THREE.Mesh(new THREE.BoxGeometry(rw, 0.2, rd), this.mats.concreteDark);
+      curb.position.set(rx, 0.10, rz);
       curb.receiveShadow = true;
       this.decorGroup.add(curb);
     }
@@ -168,7 +168,7 @@ export class SandboxArena {
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       this.physics.addDynamicSphere(
-        new THREE.Vector3(bx, 1.2, -10),
+        new THREE.Vector3(bx, 1.05, -10),
         1.05,
         mesh,
         '沙盒巨石',
@@ -208,15 +208,15 @@ export class SandboxArena {
       this.spawnDryGrass(new THREE.Vector3(gx, 0.45, gz));
     }
 
-    this.spawnDummy(new THREE.Vector3(-2, 1.1, -31), '活性源石虫靶机', false);
-    this.spawnDummy(new THREE.Vector3(2, 1.1, -31), '活性源石虫靶机', false);
+    this.spawnDummy(new THREE.Vector3(-2, 0, -31), '活性源石虫靶机', false);
+    this.spawnDummy(new THREE.Vector3(2, 0, -31), '活性源石虫靶机', false);
   }
 
   private buildZone2FrostLakeIsland(): void {
     // Central island with warm timber dock + concrete base + glowing night lantern
     const islandGroup = this.addCraftedBox(7, 1.6, 7, this.mats.concretePanel, 0x0f172a, 0.4);
     const woodDeck = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.16, 6.4), this.mats.warmWood);
-    woodDeck.position.y = 0.86;
+    woodDeck.position.y = 0.724;
     woodDeck.receiveShadow = true;
     islandGroup.add(woodDeck);
 
@@ -235,7 +235,7 @@ export class SandboxArena {
       []
     );
 
-    this.spawnDummy(new THREE.Vector3(-26, 2.8, -2), '重装盾卫靶机', true);
+    this.spawnDummy(new THREE.Vector3(-26, 1.6, -2), '重装盾卫靶机', true);
 
     // Buoyant warm-wood plank crates floating in the interactive lake
     for (const [cx, cz] of [
@@ -245,7 +245,7 @@ export class SandboxArena {
     ]) {
       const box = this.addCraftedBox(1.5, 1.5, 1.5, this.mats.warmWood, 0x451a03, 0.5);
       this.physics.addDynamicBox(
-        new THREE.Vector3(cx, 1.0, cz),
+        new THREE.Vector3(cx, 0.75, cz),
         new THREE.Vector3(0.75, 0.75, 0.75),
         box,
         '浮力木箱',
@@ -259,27 +259,35 @@ export class SandboxArena {
   private buildZone3IceBowlingSlope(): void {
     this.addZonePlate(24, -4, 16, 26, 0xfef9c3, 0xfacc15);
 
-    // Architectural concrete ramp with industrial hazard trim
-    const rampAngle = -0.24;
+    // Rotate the top face downhill along +Z. Locate the shared mesh/collider
+    // center from the platform lip so both ends meet their support exactly.
+    const deckHeight = 4.4;
+    const lipZ = -20.5;
+    const run = 18;
+    const thickness = 0.8;
+    const rampAngle = Math.asin(deckHeight / run);
     const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), rampAngle);
-    const rampMesh = this.addCraftedBox(10, 0.8, 18, this.mats.concretePanel, 0x1e293b, 0.45);
-    const hazardLip = new THREE.Mesh(new THREE.BoxGeometry(10.05, 0.25, 0.9), this.mats.hazardYellow);
-    hazardLip.position.set(0, 0.32, 8.5);
-    rampMesh.add(hazardLip);
+    const center = new THREE.Vector3(0, -thickness / 2, run / 2).applyQuaternion(q)
+      .add(new THREE.Vector3(24, deckHeight, lipZ));
+    const rampMesh = this.addCraftedBox(10, thickness, run, this.mats.concretePanel, 0x1e293b, 0.45);
+    const hazardLip = new THREE.Mesh(new THREE.BoxGeometry(10, 0.014, 0.62), this.mats.hazardYellow);
+    hazardLip.position.set(0, thickness / 2, -run / 2 + 0.33);
+    rampMesh.add(hazardLip, this.industry.ramp);
 
     this.physics.addStaticBox(
-      new THREE.Vector3(24, 2.2, -12),
-      new THREE.Vector3(5, 0.4, 9),
+      center,
+      new THREE.Vector3(5, thickness / 2, run / 2),
       rampMesh,
       '冰道斜坡',
       [],
       q
     );
 
-    const topMesh = this.addCraftedBox(10, 4.4, 6, this.mats.rivetedIron, 0x0f172a, 0.45);
+    const topMesh = this.addCraftedBox(10, deckHeight, 6, this.mats.rivetedIron, 0x0f172a, 0.45);
+    topMesh.add(this.industry.platform);
     this.physics.addStaticBox(
-      new THREE.Vector3(24, 2.2, -23.5),
-      new THREE.Vector3(5, 2.2, 3),
+      new THREE.Vector3(24, deckHeight / 2, lipZ - 3),
+      new THREE.Vector3(5, deckHeight / 2, 3),
       topMesh,
       '斜坡高台',
       ['ClimbableWall']
@@ -289,7 +297,7 @@ export class SandboxArena {
     for (const ox of [21.5, 24, 26.5]) {
       const cube = this.addCraftedBox(1.6, 1.6, 1.6, this.mats.rivetedIron, 0x0f172a, 0.55);
       this.physics.addDynamicBox(
-        new THREE.Vector3(ox, 5.4, -21.5),
+        new THREE.Vector3(ox, deckHeight + 0.8, -21.5),
         new THREE.Vector3(0.8, 0.8, 0.8),
         cube,
         '重型源石箱',
@@ -298,11 +306,14 @@ export class SandboxArena {
         3
       );
     }
-    this.spawnVolatileCrystal(new THREE.Vector3(24, 5.2, -19.2));
+    const crystalZ = -19.2;
+    const surfaceY = deckHeight - (crystalZ - lipZ) * Math.tan(rampAngle);
+    // The crystal's 0.85 m sphere needs vertical clearance measured along the incline normal.
+    this.spawnVolatileCrystal(new THREE.Vector3(24, surfaceY + 0.85 / Math.cos(rampAngle), crystalZ));
 
-    this.spawnDummy(new THREE.Vector3(22, 1.1, 3), '活性源石虫靶机', false);
-    this.spawnDummy(new THREE.Vector3(24, 1.1, 5), '重装盾卫靶机', true);
-    this.spawnDummy(new THREE.Vector3(26, 1.1, 3), '活性源石虫靶机', false);
+    this.spawnDummy(new THREE.Vector3(22, 0, 3), '活性源石虫靶机', false);
+    this.spawnDummy(new THREE.Vector3(24, 0, 5), '重装盾卫靶机', true);
+    this.spawnDummy(new THREE.Vector3(26, 0, 3), '活性源石虫靶机', false);
     this.spawnVolatileCrystal(new THREE.Vector3(24, 0.9, 1.2));
   }
 
@@ -314,66 +325,10 @@ export class SandboxArena {
   private buildZone4OutpostTowerAndWindmill(): void {
     this.addZonePlate(28, -32, 20, 16, 0xdcfce7, 0x34d399);
 
-    const towerGroup = this.addCraftedBox(7, 10, 7, this.mats.concretePanel, 0x18181b, 0.42);
-
-    // Lower riveted iron armor plating
-    const ironSkirt = new THREE.Mesh(new THREE.BoxGeometry(7.3, 3.4, 7.3), this.mats.rivetedIron);
-    ironSkirt.position.y = -3.3;
-    ironSkirt.castShadow = true;
-    towerGroup.add(ironSkirt);
-
-    // Cantilevered warm-timber observation cabin on upper right side (Howl-inspired asymmetry!)
-    const cabin = this.addCraftedBox(3.4, 2.8, 3.8, this.mats.warmWood, 0x3d210e, 0.45);
-    cabin.position.set(-4.3, 2.4, 0.6);
-    towerGroup.add(cabin);
-
-    // Oxidized copper steam/originium conduits running up the facade
-    for (const px of [-2.4, -1.7, 2.6]) {
-      const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 9.2, 8), this.mats.oxidizedCopper);
-      pipe.position.set(px, 0.2, 3.62);
-      pipe.castShadow = true;
-      towerGroup.add(pipe);
-    }
-
-    // Glowing Night Porthole & Cabin Windows (automatically warm-lit at Dusk/Night!)
-    const winPositions: [number, number, number][] = [
-      [0, 1.4, 3.55],
-      [1.6, 1.4, 3.55],
-      [0, 3.4, 3.55],
-      [-4.3, 2.5, 2.55],
-      [-6.05, 2.5, 0.6],
-    ];
-    for (const [wx, wy, wz] of winPositions) {
-      const frame = new THREE.Mesh(new THREE.BoxGeometry(1.05, 1.05, 0.16), this.mats.rivetedIron);
-      frame.position.set(wx, wy, wz);
-      towerGroup.add(frame);
-      const glass = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.76, 0.2), this.mats.nightWindowWarm);
-      glass.position.set(wx, wy, wz);
-      towerGroup.add(glass);
-    }
-
-    // Rooftop riveted vent chimney (aligned with FoliageField smoke emitter at (33.2, 12.6, -32.2))
-    const chimney = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.58, 2.6, 10), this.mats.rivetedIron);
-    chimney.position.set(2.2, 6.2, 1.8);
-    chimney.castShadow = true;
-    towerGroup.add(chimney);
-    const chimneyRim = new THREE.Mesh(new THREE.TorusGeometry(0.48, 0.09, 6, 12), this.mats.oxidizedCopper);
-    chimneyRim.rotation.x = Math.PI / 2;
-    chimneyRim.position.set(2.2, 7.5, 1.8);
-    towerGroup.add(chimneyRim);
-
-    // Rooftop Rhodes Beacon Antenna
-    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.14, 3.8, 6), this.mats.rivetedIron);
-    mast.position.set(-1.5, 6.8, -1.2);
-    towerGroup.add(mast);
-    const beaconTip = new THREE.Mesh(new THREE.OctahedronGeometry(0.35, 0), this.mats.rhodesBeaconCyan);
-    beaconTip.position.set(-1.5, 8.8, -1.2);
-    towerGroup.add(beaconTip);
-
     this.physics.addStaticBox(
       new THREE.Vector3(31, 5, -34),
       new THREE.Vector3(3.5, 5, 3.5),
-      towerGroup,
+      this.industry.tower,
       '罗德岛观测哨塔',
       ['ClimbableWall']
     );
@@ -389,21 +344,10 @@ export class SandboxArena {
     );
 
     // Detailed Mechanical Windmill (copper hub + timber/hazard blades)
-    const millGroup = new THREE.Group();
-    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.72, 0.9, 12), this.mats.oxidizedCopper);
-    hub.rotation.x = Math.PI / 2;
-    millGroup.add(hub);
-    for (let i = 0; i < 4; i++) {
-      const a = (i * Math.PI) / 2;
-      const blade = this.addCraftedBox(0.72, 3.7, 0.18, this.mats.warmWood, 0x18181b, 0.4);
-      blade.rotation.z = a;
-      blade.position.set(Math.cos(a + Math.PI / 2) * 1.95, Math.sin(a + Math.PI / 2) * 1.95, 0);
-      millGroup.add(blade);
-    }
     const millSb = this.physics.addStaticBox(
       new THREE.Vector3(22.5, 5.2, -29.8),
       new THREE.Vector3(3.2, 3.2, 0.5),
-      millGroup,
+      this.industry.mill,
       '古代运转风车',
       ['Mechanical']
     );
@@ -434,70 +378,26 @@ export class SandboxArena {
     this.addZonePlate(-18, 24, 20, 16, 0xffe4e6, 0xf43f5e);
 
     // Detailed Riveted Autonomous Turret — save SandboxBody ref so dead/frozen turret NEVER fires!
-    const turretGroup = this.addCraftedBox(2.2, 2.2, 2.2, this.mats.rivetedIron, 0xf43f5e, 0.65);
-    const hazardRing = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.35, 2.35), this.mats.hazardYellow);
-    hazardRing.position.y = -0.7;
-    turretGroup.add(hazardRing);
-
-    this.turretEyeMat = new THREE.MeshStandardMaterial({
-      color: 0xff2a55,
-      emissive: 0xff1e42,
-      emissiveIntensity: 1.2,
-    });
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.48, 12, 10), this.turretEyeMat);
-    eye.position.set(0.6, 0.55, -0.6);
-    turretGroup.add(eye);
-
     this.turretBody = this.physics.addStaticBox(
       new THREE.Vector3(this.turretPos.x, 1.1, this.turretPos.z),
       new THREE.Vector3(1.1, 1.1, 1.1),
-      turretGroup,
+      this.industry.turret,
       '失控法术炮台',
       ['CombatUnit', 'Conductive']
     );
 
-    this.spawnDummy(new THREE.Vector3(-14, 1.1, 21), '活性源石虫靶机', false);
-    this.spawnDummy(new THREE.Vector3(-12, 1.1, 26), '重装盾卫靶机', true);
+    this.industry.reset(this.turretBody.state.hp);
+    this.spawnDummy(new THREE.Vector3(-14, 0, 21), '活性源石虫靶机', false);
+    this.spawnDummy(new THREE.Vector3(-12, 0, 26), '重装盾卫靶机', true);
     this.spawnDryGrass(new THREE.Vector3(-16, 0.45, 29));
   }
 
   private buildSkyAerieAndSpNodes(): void {
     // High-detail Asymmetric Floating Rhodes/Rhine Research Hull (Sky Aerie at y=14m)
-    const skyGroup = new THREE.Group();
-    const topDeck = this.addCraftedBox(11, 1.2, 11, this.mats.concretePanel, 0x38bdf8, 0.45);
-    skyGroup.add(topDeck);
-
-    const timberWalk = new THREE.Mesh(new THREE.BoxGeometry(8.5, 0.18, 4.2), this.mats.warmWood);
-    timberWalk.position.set(0, 0.68, 2.5);
-    skyGroup.add(timberWalk);
-
-    // Layered riveted under-hull + copper rings + glowing thrusters
-    const underHull = new THREE.Mesh(new THREE.ConeGeometry(6.0, 4.6, 6), this.mats.rivetedIron);
-    underHull.rotation.x = Math.PI;
-    underHull.position.y = -2.85;
-    underHull.castShadow = true;
-    skyGroup.add(underHull);
-
-    const copperRing = new THREE.Mesh(new THREE.TorusGeometry(4.4, 0.24, 8, 20), this.mats.oxidizedCopper);
-    copperRing.rotation.x = Math.PI / 2;
-    copperRing.position.y = -1.2;
-    skyGroup.add(copperRing);
-
-    for (let i = 0; i < 4; i++) {
-      const a = (i * Math.PI) / 2 + Math.PI / 4;
-      const thruster = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.35, 1.2, 8), this.mats.rhodesBeaconCyan);
-      thruster.position.set(Math.cos(a) * 4.2, -1.5, Math.sin(a) * 4.2);
-      skyGroup.add(thruster);
-      const win = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.45, 0.2), this.mats.nightWindowWarm);
-      win.position.set(Math.cos(a) * 5.2, 0.0, Math.sin(a) * 5.2);
-      win.rotation.y = -a + Math.PI / 2;
-      skyGroup.add(win);
-    }
-
     this.physics.addStaticBox(
       new THREE.Vector3(0, 13.4, -6),
       new THREE.Vector3(5.5, 0.6, 5.5),
-      skyGroup,
+      this.industry.sky,
       '反重力浮空残骸',
       []
     );
@@ -507,7 +407,7 @@ export class SandboxArena {
       new THREE.MeshStandardMaterial({
         color: 0xa78bfa,
         emissive: 0x7c3aed,
-        emissiveIntensity: 1.1,
+        emissiveIntensity: 2.45,
         metalness: 0.35,
         roughness: 0.15,
       })
@@ -533,15 +433,16 @@ export class SandboxArena {
   private addZonePlate(x: number, z: number, w: number, d: number, fillHex: number, borderHex: number): void {
     const plate = new THREE.Mesh(
       new THREE.PlaneGeometry(w, d),
-      new THREE.MeshBasicMaterial({ color: fillHex, transparent: true, opacity: 0.32 })
+      new THREE.MeshLambertMaterial({ color: fillHex, transparent: true, depthWrite: false, opacity: 0.13 })
     );
     plate.rotation.x = -Math.PI / 2;
-    plate.position.set(x, 0.03, z);
+    plate.position.set(x, 0.008, z);
+    plate.receiveShadow = true;
     this.decorGroup.add(plate);
 
     const edges = new THREE.LineSegments(
       new THREE.EdgesGeometry(new THREE.PlaneGeometry(w, d)),
-      new THREE.LineBasicMaterial({ color: borderHex })
+      new THREE.LineBasicMaterial({ color: borderHex, transparent: true, opacity: .42, depthWrite: false })
     );
     edges.rotation.x = -Math.PI / 2;
     edges.position.set(x, 0.05, z);
@@ -554,7 +455,7 @@ export class SandboxArena {
       new THREE.MeshStandardMaterial({
         color: 0xff5b3a,
         emissive: 0xdc2626,
-        emissiveIntensity: 0.72,
+        emissiveIntensity: 1.95,
         roughness: 0.22,
         metalness: 0.25,
       })
@@ -593,15 +494,17 @@ export class SandboxArena {
     const g = new THREE.Group();
     const h = armored ? 2.1 : 1.35;
     const w = armored ? 1.25 : 0.95;
+    // The title doesn't advance Rapier. Start each dummy at its support plane.
+    pos.y += h / 2;
 
     const mat = armored
-      ? this.mats.rivetedIron
+      ? this.mats.rivetedIron.clone()
       : new THREE.MeshStandardMaterial({ color: 0xf43f5e, roughness: 0.48, metalness: 0.15 });
     const torso = this.addCraftedBox(w, h, w, mat, 0x0f172a, 0.5);
     g.add(torso);
 
     if (armored) {
-      const shield = this.addCraftedBox(1.4, 1.6, 0.24, this.mats.hazardYellow, 0x18181b, 0.55);
+      const shield = this.addCraftedBox(1.4, 1.6, 0.24, this.mats.hazardYellow.clone(), 0x18181b, 0.55);
       shield.position.set(0, 0, 0.72);
       g.add(shield);
     }
@@ -609,7 +512,7 @@ export class SandboxArena {
     const traits = armored
       ? (['CombatUnit', 'MovableBody', 'Armored'] as const)
       : (['CombatUnit', 'MovableBody'] as const);
-    return this.physics.addDynamicBox(
+    const dummy = this.physics.addDynamicBox(
       pos,
       new THREE.Vector3(w / 2, h / 2, w / 2),
       g,
@@ -618,6 +521,13 @@ export class SandboxArena {
       armored ? 6.5 : 1.8,
       armored ? 4 : 1
     );
+    // Physics tints all children during status effects. Keep this local to one dummy.
+    dummy.baseColor.copy(mat.color);
+    return dummy;
+  }
+
+  public updateDecor(dt: number, titleVisible = false): void {
+    this.industry.animate(dt, titleVisible);
   }
 
   public update(
@@ -645,9 +555,7 @@ export class SandboxArena {
     // FIX: Strictly gate turret firing on canCombatUnitAct(turretBody.state) so
     // destroyed, zero-HP, frozen, stasis, bound, or jammed turrets NEVER keep attacking!
     const turretActive = canCombatUnitAct(this.turretBody?.state);
-    if (this.turretEyeMat) {
-      this.turretEyeMat.emissiveIntensity = turretActive ? 1.2 : 0.08;
-    }
+    this.industry.updateTurret(dt, this.turretBody?.state.hp ?? 0, turretActive, this.turretTimer / 2.7);
     if (!turretActive) {
       this.turretTimer = 0;
       return;
