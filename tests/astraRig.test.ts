@@ -1,7 +1,13 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
+import { EnergyCircuit } from '../src/arts/EnergyCircuit';
+import { SoundSynth } from '../src/core/SoundSynth';
+import { PhysicsWorld } from '../src/physics/PhysicsWorld';
+import { PlayerController } from '../src/player/PlayerController';
 import { AstraRig } from '../src/visuals/AstraRig';
+import { RabbitRig } from '../src/visuals/RabbitRig';
+import { loadRabbit } from './helpers/loadRabbit';
 
 let asset: GLTF;
 let rig: AstraRig;
@@ -34,13 +40,47 @@ describe('Web Astra rig', () => {
     expect((skin.material as THREE.MeshBasicMaterial).side).toBe(THREE.DoubleSide);
     expect(skin.geometry.index!.count / 3).toBe(31499);
     expect(skin.skeleton.bones).toHaveLength(93);
-    expect(rig.root.scale.toArray()).toEqual([1.6, 1.6, 1.6]);
+    expect(rig.root.scale.toArray()).toEqual([1.76, 1.76, 1.76]);
     rig.root.updateMatrixWorld(true);
     const bounds = new THREE.Box3().setFromObject(skin, true);
     expect(bounds.min.y).toBeCloseTo(0, 3);
-    expect(bounds.max.y).toBeGreaterThan(1.55);
-    expect(bounds.max.y).toBeLessThan(1.61);
+    expect(bounds.max.y).toBeGreaterThan(1.72);
+    expect(bounds.max.y).toBeLessThan(1.77);
     expect(point('mixamorigLeftToeBase').z).toBeGreaterThan(point('mixamorigLeftFoot').z);
+  });
+
+  it('matches the standing player at the crown, shoulders and hips without counting ears or tuft', async () => {
+    const scene = new THREE.Scene();
+    const noop = () => {};
+    const world = new PhysicsWorld(scene, {
+      onFloatingNumber: noop, onReactionLog: noop, onSound: noop, onSpRefill: noop,
+    });
+    await world.init();
+    try {
+      world.addStaticBox(new THREE.Vector3(0,-.5,0), new THREE.Vector3(5,.5,5), new THREE.Group(), 'ground');
+      world.world.updateSceneQueries();
+      const player = new PlayerController(scene, new THREE.PerspectiveCamera(), world, new EnergyCircuit(), new SoundSynth());
+      player.position.set(0,0,0);
+      const rabbit = new RabbitRig(player, await loadRabbit());
+      const other = player.group.getObjectByName('WA_Rabbit') as THREE.SkinnedMesh;
+      function heights(mesh: THREE.SkinnedMesh) {
+        const y = (name: string) => mesh.skeleton.getBoneByName('mixamorig'+name)!.getWorldPosition(new THREE.Vector3()).y;
+        return [y('HeadTop_End'), (y('LeftShoulder') + y('RightShoulder')) / 2, y('Hips')];
+      }
+      for (let frame = 0; frame <= 120; frame++) {
+        if (frame % 30 === 0) {
+          const [crown, shoulder, hip] = heights(other);
+          const [top, arms, pelvis] = heights(skin);
+          expect(Math.abs(top - crown)).toBeLessThan(.01);
+          expect(Math.abs(arms - shoulder)).toBeLessThan(.02);
+          expect(Math.abs(pelvis - hip)).toBeLessThan(.02);
+        }
+        rabbit.update(1 / 60);
+        rig.update(1 / 60, 'Idle', 0);
+      }
+    } finally {
+      world.world.free();
+    }
   });
 
   it.each(['Idle', 'Walk', 'Run', 'Strafe_L', 'Strafe_R'] as const)(

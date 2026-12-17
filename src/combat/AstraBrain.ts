@@ -5,7 +5,9 @@ import asset from '../assets/characters/wildark-astra/asset.json';
 export type AstraClip = 'Idle' | 'Walk' | 'Run' | 'Strafe_L' | 'Strafe_R' | 'Boss_Flare';
 
 const clips = Object.fromEntries(asset.clips.map(clip => [clip.name, clip]));
-export const astraHeight = 1.6;
+// Both rigs stand ~1.64 m sole to crown. Their 1 m bind bounds include
+// a short tuft on Astra and much taller ears on the 1.98 m rabbit.
+export const astraHeight = 1.76;
 export const astraScale = astraHeight / asset.height_m;
 export const flareDuration = clips.Boss_Flare.duration_s;
 export const flareRelease = 1.65;

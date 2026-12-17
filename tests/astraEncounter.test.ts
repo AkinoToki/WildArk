@@ -93,7 +93,13 @@ describe('Astra in the Rapier sandbox', () => {
     tick();
     const unit = astra.unit!;
     expect(world.raycast(new V(-20, 1, 30), new V(0, 0, -1), 8)?.body).toBe(unit);
-    tick(179);
+    expect(unit.collider.halfExtents().y).toBeCloseTo(.88, 4);
+    const flare = unit.mesh.getObjectByName('Astra · Flare')!;
+    expect(flare.scale.x).toBeCloseTo(1.1);
+    tick(144);
+    const muzzle = flare.localToWorld(new V(0, 1.12, .78));
+    expect(world.enemyProjectiles[0].position.distanceTo(muzzle)).toBeLessThan(.01);
+    tick(35);
     expect(player.hp).toBe(4);
     expect(player.damage.immunity).toBeGreaterThan(0);
     tick(132);

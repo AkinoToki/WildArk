@@ -9,6 +9,8 @@ import { AstraBrain, astraHeight, flareRelease } from './AstraBrain';
 const center = new THREE.Vector3(-20, 0, 24);
 export const astraLanding = new THREE.Vector3(center.x, 0, center.z + 6);
 const halfHeight = astraHeight / 2;
+// The casting silhouette, focus and original hit shape were authored at 1.60 m.
+const poseScale = astraHeight / 1.6;
 const health = 900;
 
 type Actor = Pick<PlayerController, 'position' | 'hp' | 'locomotion' | 'lockedTarget' | 'sound'>;
@@ -52,6 +54,7 @@ export class AstraEncounter {
     if (this.rig || this.loading) return this.loading;
     return this.loading = this.load().then(rig => {
       this.flare = new AstraFlare();
+      this.flare.root.scale.setScalar(poseScale);
       this.feet.add(rig.root, this.flare.root);
       this.rig = rig;
     }).catch(error => {
@@ -79,7 +82,7 @@ export class AstraEncounter {
     if (!this.requested || !this.rig || this.unit?.state.destroyed) return;
     if (!this.unit) {
       this.next.copy(center).y = halfHeight + this.altitude;
-      this.unit = this.physics.addKinematicUnit(this.next, new THREE.Vector3(.48, halfHeight, .4),
+      this.unit = this.physics.addKinematicUnit(this.next, new THREE.Vector3(.48 * poseScale, halfHeight, .4 * poseScale),
         this.root, 'Astra', health);
       if (player.position.distanceToSquared(center) <= 24 ** 2) player.lockedTarget = this.unit;
     }
@@ -125,7 +128,7 @@ export class AstraEncounter {
     this.flare.update(this.brain.flareTime, highEffects);
     this.rig.update(dt, this.brain.clip, this.flash, sun);
     if (this.brain.fired && !stopped && player.hp > 0) {
-      this.origin.set(0, 1.12 - halfHeight, .78).applyQuaternion(this.feet.quaternion).add(this.root.position);
+      this.origin.set(0, 1.12 * poseScale - halfHeight, .78 * poseScale).applyQuaternion(this.feet.quaternion).add(this.root.position);
       this.shot.copy(player.position).y += .96;
       this.shot.sub(this.origin).normalize().multiplyScalar(10);
       this.physics.spawnEnemyProjectile(this.origin, this.shot, {owner: this.unit, style: 'astra'});

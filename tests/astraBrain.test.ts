@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SandboxEntityState } from '../src/arts/types';
-import { AstraBrain } from '../src/combat/AstraBrain';
+import { AstraBrain, astraScale } from '../src/combat/AstraBrain';
 
 const player = { x: -20, y: 0, z: 30 };
 const boss: SandboxEntityState = {
@@ -47,7 +47,7 @@ describe('Astra encounter', () => {
     expect(brain).toMatchObject({ x: -20, z: 24, clip: 'Idle' });
   });
 
-  it('matches local left, local right and asset stride speeds at 1.6 m', () => {
+  it('matches local left, local right and the calibrated rig stride speeds', () => {
     const brain = new AstraBrain(-20, 24);
     const firstSteps = new Set<string>();
     for (let i = 0; i < 720; i++) {
@@ -60,8 +60,8 @@ describe('Astra encounter', () => {
       const fx = Math.sin(brain.yaw), fz = Math.cos(brain.yaw);
       const forward = clip === 'Run' ? 1.256 : clip === 'Walk' ? .558 : 0;
       const left = clip === 'Strafe_L' ? 1.205 : clip === 'Strafe_R' ? -1.205 : 0;
-      expect(dx * fx + dz * fz).toBeCloseTo(forward * 1.6);
-      expect(dx * fz - dz * fx).toBeCloseTo(left * 1.6);
+      expect(dx * fx + dz * fz).toBeCloseTo(forward * astraScale);
+      expect(dx * fz - dz * fx).toBeCloseTo(left * astraScale);
     }
     expect(firstSteps.size).toBe(4);
   });
