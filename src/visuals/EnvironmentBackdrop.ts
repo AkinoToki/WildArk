@@ -1,3 +1,4 @@
+import { planet } from './Planet';
 import { canopyLight } from './CanopyLight';
 import { treeline } from './Treeline';
 import { cloudLight, cloudUniforms, moveClouds, setCloudLight } from './CloudLight';
@@ -57,41 +58,22 @@ function cloudNoise(): THREE.DataTexture {
   return tex;
 }
 
-// Two continuous irregular ridgelines, seen from the inside. The first row
-// intersects the underside of the rolling terrain beyond the playable area.
+// Low ground skirt behind the city. It seals the open edges seen in
+// flight but leaves the entire upper silhouette to the ruined towers.
 export function buildRidges(): THREE.BufferGeometry {
   const positions: number[] = [];
   const indices: number[] = [];
-  const segments = 640;
-  const rows = 8;
-  for (const far of [false, true]) {
-    const start = positions.length / 3;
-    for (let j = 0; j <= rows; j++) {
-      const t = j / rows;
-      for (let i = 0; i < segments; i++) {
-        const a = i * Math.PI * 2 / segments;
-        const b = a + (far ? 0.74 : 0) + Math.sin(a * 9) * (1 - t) * 0.08;
-        const foothill = Math.sin(b * 4 + 2) * 5 + Math.sin(b * 11) * 2;
-        const crest = 1 - Math.abs(Math.sin(7 * b + 0.8 * Math.sin(b * 5 + 0.1)));
-        const edge = Math.sin(b * 31 + t) * 3 + Math.sin(b * 65 + 2) * 1.5 + Math.sin(b * 117) + .79 * Math.sin(b * 211 + 2*t);
-        // High spurs frame the northern pass. Keep the gap below the
-        // descending sun open, with overlapping shoulders on either side.
-        const spur = .5 + .5 * Math.cos(5*a - .55 + Math.sin(3*a)*.6);
-        const ridge = (far ? 31 + 13*spur + crest*(16 + 9*spur) : 14 + crest*13 + 4*spur) + foothill + edge;
-        const saddle = THREE.MathUtils.smoothstep(Math.cos(a + (far ? .61 : .48)),.946,.998);
-        const y = ridge * (1 - .38*saddle);
-        const r = (far ? 137 + t * 51 : 95 + t * 32) + (foothill + edge) * t;
-        positions.push(r * Math.sin(a), THREE.MathUtils.lerp(-19, y, t), -r * Math.cos(a));
-        if (j > 0) {
-          const u = start + (j - 1) * segments + i;
-          const v = start + (j - 1) * segments + (i + 1) % segments;
-          indices.push(u, v, u + segments, v, v + segments, u + segments);
-        }
-      }
-    }
+  const segments = 160;
+  for (let i=0; i<segments; i++) {
+    const a = 2*Math.PI*i/segments;
+    const x = Math.sin(a), z = -Math.cos(a);
+    const h = 6 + 1.8*Math.sin(4*a) + 1.2*Math.cos(7*a+.5) + .48*Math.sin(17*a);
+    positions.push(78*x,-22,78*z, 173*x,h,173*z);
+    const u = i*2, w = (u+2) % (segments*2);
+    indices.push(u,w,u+1,w,w+1,u+1);
   }
   const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
   geometry.setIndex(indices);
   return geometry;
 }
@@ -110,25 +92,9 @@ const skyFragment = weatherUniforms + skyRadiance + cloudscape;
 const ridgesFragment = skyUniforms + cloudLight + valleyAir + `
   varying vec3 vWorld;
   void main() {
-    vec3 normal = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
-    float sun = clamp(0.50 + dot(normal, normalize(vec3(uSunDir.x, 0.55, uSunDir.z * 0.4))), 0.0, 1.0);
-    sun *= .56 + .44*cloudVisibility(uPigment,vWorld);
-    float farRidge = smoothstep(134.0, 158.0, length(vWorld.xz));
-    float noise = texture2D(uNoise, vWorld.xz * 0.036).r;
-    float ledge = texture2D(uNoise, vWorld.xz * .085 + .021*vWorld.y).r;
-    float line = vWorld.y + normal.y * 8.0 + noise * 10.0 + ledge * 9.;
-    float snow = smoothstep(55., 59., line) * farRidge;
-    vec3 face = mix(vec3(.043,.064,.105), vec3(.107,.15,.219), farRidge);
-    face *= mix(vec3(1.0), vec3(0.75,0.35,0.54), uDusk);
-    face *= 1.0 - uNight * 0.91;
-    // North faces retain blue rock between the warm exposed snowfields.
-    vec3 cap = uCloud * (.18 + .59 * sun) + uZenith * .26;
-    vec3 rock = mix(face * (0.65 + 0.6 * sun) + uSunColor * sun * 0.054, cap, snow);
-    vec2 panel = vec2(dot(vWorld.xz,vec2(.61,.77)),vWorld.y-vWorld.z*.18);
-    vec4 gouache = texture2D(uPigment, panel / vec2(55.,80.));
-    rock *= .78 + .32*gouache.g + .14*gouache.b;
-    rock += .19*uCloud * gouache.a * smoothstep(.48,.73,gouache.r);
-    vec3 col = throughValley(rock, vWorld, 1.09 + 1.68 * farRidge);
+    vec3 base = mix(uGround,uZenith,.67)*.36;
+    vec3 col = throughValley(base,vWorld,3.6);
+    col = mix(col,uHorizon,.42*smoothstep(-4.,10.,vWorld.y));
     gl_FragColor = vec4(col, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -319,6 +285,7 @@ export class EnvironmentBackdrop {
   private readonly uniforms = {
     ...cloudUniforms,
     uFine: { value: true },
+    uPlanet: planet,
     uSkyOptics: { value: this.optics },
     uNoise: { value: cloudNoise() },
     uPigment: { value: getBrushField() },

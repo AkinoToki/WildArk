@@ -1,3 +1,4 @@
+import { planet } from './Planet';
 import { cloudLight, cloudUniforms } from './CloudLight';
 import { getBrushField } from './BrushField';
 import * as THREE from 'three';
@@ -277,12 +278,14 @@ export class AtmosphereController {
         uSunDir: { value: this.liveSunDir },
         ...cloudUniforms,
         waSky: { value: getBrushField() },
+        uPlanet: planet,
       },
       vertexShader: `
         attribute float aPhase;
         attribute vec3 aStar;
         ${cloudLight}
         uniform sampler2D waSky;
+        uniform vec4 uPlanet;
         uniform float uTime;
         uniform vec3 uSunDir;
         varying vec4 vStar;
@@ -298,6 +301,7 @@ export class AtmosphereController {
           }
           // Feather outside the 1.6-degree disc. Stars fade into its aureole.
           float visible = 1. - smoothstep(.9975, .99955, dot(position,uSunDir));
+          visible *= 1.-smoothstep(uPlanet.w-.001,uPlanet.w,dot(position,uPlanet.xyz));
           visible *= cloudSkyGap(waSky,cameraPosition,position);
           float flutter = .62*sin(uTime*(1.8+.33*aPhase)+aPhase*4.)
                         + .38*sin(uTime*(8.+4.*aStar.y)+aPhase);

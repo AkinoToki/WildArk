@@ -1,3 +1,4 @@
+import { planet } from './Planet';
 import skyRadiance from './SkyRadiance.glsl?raw';
 import { shoreDistanceGrid } from './LakeBank';
 import { cloudLight, cloudUniforms } from './CloudLight';
@@ -244,6 +245,7 @@ export class InteractiveWater {
         uSunColor: { value: new THREE.Color('#fff9eb') },
         uSunDir: { value: new THREE.Vector3(0.5, 0.7, -0.4).normalize() },
         uSkyOptics: { value: optics },
+        uPlanet: planet,
         uSwell: { value: new THREE.Vector2() },
         uIslandCenter: { value: new THREE.Vector2(cx, cz) },
         uRipples: { value: this.ripples },
@@ -464,6 +466,7 @@ export class InteractiveWater {
             // or an interrupted time change. A full mirror already has it.
             sky = skyRadiance(reflectedY,clamp(dot(ray,uSunDir),-1.,1.),
                               uSkyHorizon,uSkyZenith,uSunColor);
+            sky = giant(sky,ray,uSunDir,uCloudField,3.);
             sky *= mix(vec3(1.),vec3(.52,.79,.93),day);
             vec3 bank = mix(uSkyHorizon,uSunColor,.35)*(.32+.64*light);
             sky = mix(sky,bank,.72*vCloudCover);

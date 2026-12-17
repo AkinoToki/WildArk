@@ -33,7 +33,7 @@ const pairs = [
     far:{position:[-32.22,1.36,-4.68], target:[-42.5,4.99,-23], fov:65} },
   { name:'远山云海',
     near:{position:[-17,.82,-31], target:[-29.6,6,-46], fov:58, traveller:[-23.3,-34,.45]},
-    far:{position:[20,22,-10], target:[-17,35,-31], fov:54} },
+    far:{position:[20,22,-10], target:[-17,38,-27], fov:55} },
 ] as const satisfies readonly {name:string; near:Frame; far:Frame}[];
 
 export const vistas = pairs.map(({name,near,far}) => ({

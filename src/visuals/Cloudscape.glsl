@@ -156,6 +156,7 @@ void main() {
     float dust = texture2D(uNoise,ray.xy*.81+ray.z*.25).r;
     sky += uNight * vec3(.025,.051,.10)*exp(-49.*arc*arc)*smoothstep(.08,.49,elevation)*dust;
   }
+  sky = giant(sky,ray,uSunDir,uPigment,uFine ? .75 : 2.);
   sky += luminary(ray,mu);
   sky = cloudscape(ray,sky,halo);
   gl_FragColor = vec4(afterShower(sky,mu,ray),1.);
