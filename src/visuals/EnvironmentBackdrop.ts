@@ -150,12 +150,16 @@ const mistFragment = weatherUniforms + `
     // Project the moving cloud field along the sun vector onto both banks.
     // The streaks stay aligned when the player flies above the treeline.
     float beam = cloudVisibility(uPigment,vWorld);
-    col *= .77+.23*beam;
+    col *= .69+.31*beam;
     float reach = smoothstep(0.,12.,vWorld.y)*(1.-smoothstep(38.,71.,vWorld.y));
-    float shafts = (day + .57*uDusk) * beam * reach * (.118+.28*sun);
+    // At this distance the shaded valley floor carries the broad wash.
+    // A second, higher-frequency opening picks out slanting shafts of light.
+    vec2 cut = cloudColumn(vWorld) - cloudDrift();
+    float slit = smoothstep(.39,.71,textureLod(uNoise, cut/57.,2.).r);
+    float shafts = (day + .68*uDusk) * beam * reach * (.027+.13*sun+.21*slit*sun);
     shafts *= (1.-.77*uWeather.x) * (1.+.45*uWeather.y);
     alpha *= 1. + .40*uWeather.x + .32*uWeather.y;
-    col += uCloud * shafts * 1.32;
+    col += (uCloud+.42*uSunColor)*shafts;
     gl_FragColor = vec4(col, min(.86,alpha * (.58-.21*day) + shafts));
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -182,7 +186,22 @@ const valleyFragment = weatherUniforms + `
     float light = cloudVisibility(uPigment,vWorld);
     mist *= mix(vec3(.76,.85,.99),vec3(1.09,1.07,1.),light);
     float beam = light * smoothstep(1.,7.,vWorld.y) * (1.-smoothstep(15.,24.,vWorld.y));
-    float alpha = fog * (.16 + .21 * phase) + beam * (.068 + .19*phase) * (1.-uDusk-uNight);
+    vec2 cut = cloudColumn(vWorld) - cloudDrift();
+    // A projected sample makes the vapour follow the moving breaks
+    // above the ravine as the sun moves, independent of camera heading.
+    float slit = smoothstep(.30,.68,textureLod(uNoise,cut/54.,2.).r);
+    float shaft = beam * (.73+.27*light) * slit * (1.-uNight) * (1.-.85*uWeather.x);
+    mist += uSunColor * (.32+.96*phase) * shaft;
+    float alpha = fog * (.14 + .21 * phase) + shaft * (.093 + .28*phase);
+    vec2 band = vWorld.xz*.027 - uTime*vec2(.006,-.003);
+    float drift = texture2D(uNoise,band).r;
+    float bank = smoothstep(1.,4.,vWorld.y) * (1.-smoothstep(5.,15.,vWorld.y+6.*(drift-.5)));
+    float backlit = smoothstep(.23,.92,dot(dir,uSunDir));
+    float glade = (1.-uNight)*backlit*(1.-.75*uWeather.x);
+    float low = bank * (.21+.48*density);
+    float rim = shaft * .42*backlit;
+    mist += uSunColor * glade * (.41+.75*light);
+    alpha += glade * (low + rim) * smoothstep(40.,62.,length(vWorld.xz));
     // A broken blanket of cooler mist lies below the moving sun shafts.
     // Keep the cloud tops distinct so tall structures emerge in silhouette.
     float altitude = 2. + 7.*density + 2.*detail;
@@ -191,7 +210,17 @@ const valleyFragment = weatherUniforms + `
     float veil = uWeather.y * (.36*fog + .46*ribbon*cluster);
     mist += uCloud * beam * veil * (1.4-uNight);
     alpha += veil + uWeather.x * fog * .17;
-    gl_FragColor = vec4(mist, min(alpha,.81) * smoothstep(8., 50., length(v)));
+    // Keep overlapping bright banks below the bloom threshold. Compress
+    // only the peak, preserving the warm/cool balance at the edge of a shaft.
+    float peak = max(mist.r,max(mist.g,mist.b));
+    float excess = max(0.,peak-.84);
+    mist *= 1.-excess*excess/((excess+.29)*max(peak,.001));
+    // Offscreen GI+ composites in linear light before ACES. The same
+    // opacity in display space would obscure the far side of the viaduct.
+    #ifndef TONE_MAPPING
+      alpha *= .63;
+    #endif
+    gl_FragColor = vec4(mist, min(alpha,.71) * smoothstep(7.,34.,length(v)));
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }

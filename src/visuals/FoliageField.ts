@@ -194,17 +194,17 @@ export class FoliageField {
           vec3 illumination = mix(fill, sunlight, pigment.x);
           float tip = smoothstep(.06,.96,h);
           vec3 rootColor = meadowTurf(pigment) * .69;
-          vec3 shadyTips = mix(vec3(.046,.128,.113),vec3(.112,.236,.133),pigment.y);
-          vec3 sunnyTips = mix(vec3(.37,.64,.127),vec3(.83,1.13,.278),pigment.y);
+          vec3 shadyTips = mix(vec3(.009,.018,.028),vec3(.031,.061,.060),pigment.y);
+          vec3 sunnyTips = mix(vec3(.225,.33,.13),vec3(.70,.79,.33),pigment.y);
           vec3 leaves = mix(rootColor, mix(shadyTips, sunnyTips, pigment.x), tip);
           // Keep the brightest stroke on the shoulder of the wave. Flattened
           // leaves lose the highlight, preserving a legible track behind props.
           float sheen = smoothstep(.25,.59,beta) * (.42 + .58*sweep.x);
           float shadow = smoothstep(.67,.98,beta);
           tint = leaves * illumination * (.82 + .29*instanceColor.r + .10*sweep.y) * (1. - .50 * shadow);
-          float edge = tip * (.21 * rim + .17 * pigment.w + .51 * sheen) * (1. - .92 * shadow);
+          float edge = tip * (.17 * rim + .12 * pigment.w + .4 * sheen) * (1. - .92 * shadow);
           edge += gust * .57 * tip * sheen * (1. - shadow);
-          tint += mix(vec3(.055,.113,.066), vec3(.74,.67,.23), pigment.x) * uSun * edge;
+          tint += mix(vec3(.029,.061,.048), vec3(.69,.61,.26), pigment.x) * uSun * edge;
           float moon = waDeck.w;
           vec3 twilight = vec3(.010,.022,.033) + (tip + .51*edge) * vec3(.016,.041,.058);
           tint = mix(tint, twilight * (1. - .42 * shadow), moon * .97);

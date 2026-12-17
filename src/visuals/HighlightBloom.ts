@@ -65,10 +65,10 @@ export class HighlightBloom {
         float inside = 1. - smoothstep(.87, 1., max(max(edge.x, edge.y), edge.z));
         float visibility = mix(1., step(uvz.z - .0002, z), inside);
         float gap = mix(nearGap, farGap, clamp(2. * t - .5, 0., 1.));
-        sum += visibility * gap * (1. - smoothstep(3., 22., eye.y + ray.y * path * t));
+        sum += visibility * gap * gap * (1. - smoothstep(3., 22., eye.y + ray.y * path * t));
       }
       float facing = clamp(dot(ray, lightDir), 0., 1.);
-      return sum * (path / 520.) * (.065 + .935 * pow(facing, 6.));
+      return sum * (path / 520.) * (.029 + .971 * pow(facing, 5.));
     }
     vec3 highlight(vec2 uv) {
       vec3 c = texture2D(source, uv).rgb;
@@ -149,7 +149,7 @@ export class HighlightBloom {
     u.eye.value.setFromMatrixPosition(camera.matrixWorld);
     u.lightDir.value.copy(sun.position).normalize();
     this.combine.uniforms.airTint.value.copy(sun.color).multiplyScalar(
-      sun.shadow.map ? .077 * Math.min(1, sun.intensity / 4) : 0);
+      sun.shadow.map ? .176 * Math.min(1, sun.intensity / 4) * (1-cloudUniforms.waDeck.value.w*.86) * (1-cloudUniforms.waDeck.value.z*.81) : 0);
     this.quad.material = this.bright;
     this.quad.render(renderer);
 

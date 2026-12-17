@@ -186,10 +186,10 @@ export function createWindbreak(light: Record<string, THREE.IUniform>): THREE.Gr
         float sun = vUv.y + dot(vAxis,uSunDir)*(vUv.x-.5)*.43;
         float wash = smoothstep(.12,.62,stamp.r*.78 + sun*.15 + vSeed.x*.15 + vSeed.y*.14);
         vec3 slate = vec3(.011,.041,.046);
-        vec3 olive = vec3(.09,.178,.068)*mix(vec3(1.),uSunColor,.21);
+        vec3 olive = vec3(.085,.133,.062)*mix(vec3(1.),uSunColor,.21);
         vec3 leaf = mix(slate,olive,wash);
         float catchlight = smoothstep(.06,.67,stamp.g) * smoothstep(.46,.98,sun*.51 + vSeed.x*.46 + vSeed.y*.44);
-        leaf = mix(leaf,vec3(.47,.62,.15)*mix(vec3(1.),uSunColor,.42),catchlight*.81);
+        leaf = mix(leaf,vec3(.49,.57,.196)*mix(vec3(1.),uSunColor,.42),catchlight*.81);
         // Transmitted light breaks across the tips of each painted spray.
         float edge = smoothstep(.7,.98,sun) * (1.-smoothstep(.52,.97,stamp.a));
         leaf += vec3(.40,.48,.096)*uSunColor * edge;

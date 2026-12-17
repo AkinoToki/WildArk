@@ -44,7 +44,7 @@ vec3 cloudscape(vec3 ray, vec3 sky, float halo) {
   vec3 light = vec3(0.);
   float transmission = 1.;
   vec3 ceiling = mix(uHorizon,uZenith,.70);
-  vec3 ambient = mix(ceiling*vec3(.34,.40,.48) + uGround*.106, vec3(.158,.054,.125), uDusk);
+  vec3 ambient = mix(ceiling*vec3(.35,.39,.47) + uGround*.074, vec3(.161,.099,.139), uDusk);
   vec3 bright = uCloud * (1.39 + .39*day) + uSunColor*(.26 + .35*uDusk);
   float depth = (3.05 + 1.25*rain)*stride / (.45 + .55*elevation);
   for (int i=0; i<10; i++) {
@@ -54,7 +54,7 @@ vec3 cloudscape(vec3 ray, vec3 sky, float halo) {
     if (base<.34) continue;
     float tuft = uFine ? textureLod(uNoise,curl + h * (offset*.67+vec2(1.65,-.4))/47.,1.65+lod*.68).r : billow;
     float rho = base + detail + .197*(tuft-.5);
-    float density = smoothstep(.486,.635,rho);
+    float density = smoothstep(.47,.639,rho);
     if (density < .002) continue;
     // Light the view-facing surface from the density difference toward the sun.
     // Soft filtering keeps tiny edge breakup out of the large shadow shapes.
@@ -70,9 +70,11 @@ vec3 cloudscape(vec3 ray, vec3 sky, float halo) {
     light += transmission * absorb * source;
     transmission *= 1.-absorb;
   }
-  float air = smoothstep(.045,.30,ray.y) * (1.-.16*uWeather.y-.026*day*(1.-rain));
+  float air = smoothstep(.065,.33,ray.y) * (1.-.16*uWeather.y-.026*day*(1.-rain));
   vec3 vapor = light + sky*transmission;
-  return mix(sky,vapor,air);
+  // Sunlit vapour between the eye and the cloud softens distant gaps.
+  vec3 veil = uHorizon*(.27+.82*halo)*exp(-4.*elevation);
+  return mix(sky,vapor,air) + veil*(1.-uNight)*(1.-rain);
 }
 
 void main() {
@@ -81,9 +83,9 @@ void main() {
   float mu = clamp(dot(ray,uSunDir),0.,1.);
   float halo = pow(mu,17.);
   float core = smoothstep(.99949,.99970,mu);
-  vec3 sky = mix(uHorizon,uZenith,1.-exp(-4.8*elevation));
+  vec3 sky = mix(uHorizon,uZenith,1.-exp(-3.7*elevation));
   sky = mix(sky,uGround,smoothstep(.0,.42,-ray.y));
-  sky += mix(vec3(1.,.14,.03),vec3(1.8,.7,.045),halo) * uDusk * exp(-abs(elevation-.21)*6.);
+  sky += mix(vec3(.53,.18,.071),vec3(1.2,.59,.15),halo) * uDusk * exp(-abs(elevation-.21)*6.);
   sky += uSunColor*(.061*halo+1.19*pow(mu,155.))*(1.-.90*uNight)*(1.-.86*uWeather.x);
   if (uNight>0.) {
     float arc = dot(ray,vec3(.67,.53,.52))+.14;

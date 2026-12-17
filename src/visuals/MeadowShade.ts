@@ -43,11 +43,16 @@ export const meadowShade = `
     vec2 uv = world.xz / 32.;
     vec2 diagonal = mat2(.83, -.55, .55, .83) * uv;
     vec4 strokes = texture2D(uPigment, diagonal);
-    return vec4(cloudVisibility(uPigment, world), strokes.gba);
+    float light = cloudVisibility(uPigment, world);
+    // The high northern abutments shelter the grass directly beneath them.
+    float arch = 1.-smoothstep(1.,8.,abs(world.x + 20.));
+    float shoulder = smoothstep(34.,47.,-world.z + 2.3*sin(world.x*.41) + 11.*arch);
+    light *= 1.-.90*shoulder;
+    return vec4(light, strokes.gba);
   }
   vec3 meadowTurf(vec4 pigment) {
-    vec3 shade = mix(vec3(.026, .070, .060), vec3(.048, .109, .073), pigment.y);
-    vec3 light = mix(vec3(.19, .37, .072), vec3(.404, .63, .123), pigment.y);
+    vec3 shade = mix(vec3(.011,.022,.031),vec3(.026,.044,.044), pigment.y);
+    vec3 light = mix(vec3(.13,.23,.077),vec3(.36,.46,.151), pigment.y);
     return mix(shade, light, pigment.x);
   }
 `;

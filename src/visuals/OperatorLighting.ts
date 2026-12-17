@@ -75,6 +75,11 @@ export function lightOperator(
       outgoingLight *= key * mix(vec3(1.),vec3(.85,.92,1.),shade);
       outgoingLight += waTint * rim * (.17+.26*edge) + vec3(.014,.033,.06)*edge;
       outgoingLight += vec3(.025,.12,.17) * moon * rim;
+      // Backlit figures pick up the sky on their outline, while their
+      // painted clothing stays readable in the shadow facing the camera.
+      float back = smoothstep(.18,.80,-dot(L,V))*(1.-moon);
+      outgoingLight *= mix(vec3(1.), vec3(.29,.35,.46), back*(1.-.8*band));
+      outgoingLight += waTint*back*.24*edge*visibility;
       // A short, local accent on the side facing an arts impact.
       vec3 delta = waFlash - waWorld;
       float r2 = dot(delta,delta);
