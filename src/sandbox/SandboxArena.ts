@@ -2,6 +2,7 @@ import { LAKE } from './LakePlan';
 import { buildSpurWalls } from './SpurWalls';
 import { buildBrittleWall, buildRangeStone } from '../visuals/RangeStone';
 import { buildCrossing, buildLineLights } from './Crossing';
+import { buildFieldMarkings } from '../visuals/FieldMarkings';
 import { buildLandingPad } from '../visuals/LandingPad';
 import { getHeavyCargoCase } from '../visuals/CargoCase';
 import { buildClimbingRuins } from './ClimbingRuins';
@@ -49,6 +50,7 @@ export class SandboxArena {
   private readonly industry: IndustrialLandmarks;
   private readonly lakeBank: THREE.Group;
   private readonly landingPad: THREE.Group;
+  private readonly fieldMarkings = buildFieldMarkings();
   private readonly lineLights: THREE.InstancedMesh;
   private turretTimer = 0;
   public riftWall!: SandboxBody;
@@ -134,12 +136,10 @@ export class SandboxArena {
       this.physics.addStaticBox(new THREE.Vector3(x, y, z), new THREE.Vector3(hx, 1.4, hz), m, '外围隔离堤', ['ClimbableWall']);
     }
 
-    this.decorGroup.add(this.landingPad, this.lakeBank, this.lineLights);
+    this.decorGroup.add(this.landingPad, this.lakeBank, this.lineLights, this.fieldMarkings);
   }
 
   private buildZone1GolfAndBlast(): void {
-    this.addZonePlate(0, -18, 22, 18, 0xffedd5, 0xff5b3a);
-
     // Rolling textured Boulders for Stasis Golf
     for (const bx of [-5, 0, 5]) {
       const mesh = buildRangeStone(1.05);
@@ -223,8 +223,6 @@ export class SandboxArena {
   }
 
   private buildZone3IceBowlingSlope(): void {
-    this.addZonePlate(24, -4, 16, 26, 0xfef9c3, 0xfacc15);
-
     // Rotate the top face downhill along +Z. Locate the shared mesh/collider
     // center from the platform lip so both ends meet their support exactly.
     const deckHeight = 4.4;
@@ -289,8 +287,6 @@ export class SandboxArena {
    * glowing night porthole windows, smoking rooftop chimney, and geared windmill.
    */
   private buildZone4OutpostTowerAndWindmill(): void {
-    this.addZonePlate(28, -32, 20, 16, 0xdcfce7, 0x34d399);
-
     this.physics.addStaticBox(
       new THREE.Vector3(31, 5, -34),
       new THREE.Vector3(3.5, 5, 3.5),
@@ -341,8 +337,6 @@ export class SandboxArena {
   }
 
   private buildZone5CombatAndTurret(): void {
-    this.addZonePlate(-18, 24, 20, 16, 0xffe4e6, 0xf43f5e);
-
     // Detailed Riveted Autonomous Turret — save SandboxBody ref so dead/frozen turret NEVER fires!
     this.turretBody = this.physics.addStaticBox(
       new THREE.Vector3(this.turretPos.x, 1.1, this.turretPos.z),
@@ -385,25 +379,6 @@ export class SandboxArena {
       this.decorGroup.add(m);
       this.spNodes.push({ pos: new THREE.Vector3(rx, ry, rz), mesh: m });
     }
-  }
-
-  private addZonePlate(x: number, z: number, w: number, d: number, fillHex: number, borderHex: number): void {
-    const plate = new THREE.Mesh(
-      new THREE.PlaneGeometry(w, d),
-      new THREE.MeshLambertMaterial({ color: fillHex, transparent: true, depthWrite: false, opacity: 0.13 })
-    );
-    plate.rotation.x = -Math.PI / 2;
-    plate.position.set(x, 0.008, z);
-    plate.receiveShadow = true;
-    this.decorGroup.add(plate);
-
-    const edges = new THREE.LineSegments(
-      new THREE.EdgesGeometry(new THREE.PlaneGeometry(w, d)),
-      new THREE.LineBasicMaterial({ color: borderHex, transparent: true, opacity: .42, depthWrite: false })
-    );
-    edges.rotation.x = -Math.PI / 2;
-    edges.position.set(x, 0.05, z);
-    this.decorGroup.add(edges);
   }
 
   private spawnVolatileCrystal(pos: THREE.Vector3): SandboxBody {

@@ -62,7 +62,8 @@ export function lightOperator(
                          +sunlight(coord,vec2(-d.y,d.x))+sunlight(coord,vec2(d.y,-d.x)));
       vec2 cloudXZ = waWorld.xz - waWorld.y * L.xz * .42;
       float opening = cloudOpening(cloudWash(waCloudField,cloudXZ,waCloudTime));
-      float shade = (1.-opening) * (1.-moonWash(waTint));
+      float moon = moonWash(waTint);
+      float shade = (1.-opening) * (1.-moon);
       // A cool skylight fill keeps the painted face legible under the clouds.
       visibility *= 1. - .68 * shade;
       float lambert = dot(normalWS,L);
@@ -70,9 +71,12 @@ export function lightOperator(
       float facing = abs(dot(normalWS,V));
       float edge = 1.-smoothstep(.12,.54,facing);
       float rim = edge * smoothstep(-.28,.55,lambert) * (.20+.8*visibility);
-      vec3 key = mix(vec3(.76,.84,.98),vec3(1.31,1.25,1.12),band);
+      // Preserve the daylight atlas and give the night silhouette a cooler edge.
+      vec3 fill = mix(vec3(.76,.84,.98),vec3(.58,.68,.84),moon);
+      vec3 key = mix(fill,vec3(1.31,1.25,1.12),band);
       outgoingLight *= key * mix(vec3(1.),vec3(.85,.92,1.),shade);
       outgoingLight += waTint * rim * (.17+.26*edge) + vec3(.014,.033,.06)*edge;
+      outgoingLight += vec3(.025,.12,.17) * moon * rim;
       // A short, local accent on the side facing an arts impact.
       vec3 delta = waFlash - waWorld;
       float r2 = dot(delta,delta);
