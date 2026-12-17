@@ -1,0 +1,27 @@
+.wa-title :where(#wa-vista,nav button) {
+  border:0; background:none; color:inherit; font:inherit; cursor:pointer; padding:0;
+}
+.wa-title :where(#wa-vista,nav button):hover { color:var(--yellow); }
+.wa-title.viewing { background:none; }
+.wa-title.viewing > :not(nav), .wa-title:not(.viewing) nav { display:none; }
+.wa-title nav {
+  position:absolute; bottom:6vh; left:50%; transform:translateX(-50%);
+  display:flex; align-items:center; white-space:nowrap;
+  font:600 13px var(--font-ui); background:#09182cce; color:#fff; border-left:3px solid var(--yellow);
+  box-shadow:0 3px 18px #09182c40;
+}
+.wa-title nav b { padding-inline:6px; letter-spacing:.12em; }
+.wa-title nav button { padding:12px; text-shadow:0 1px 3px #09182c; }
+.wa-title nav button:nth-of-type(3) { border-left:1px solid #ffffff40; }
+.wa-title nav button:hover { background:#ffffff12; }
+.wa-title nav button:focus-visible { outline:2px solid var(--yellow); outline-offset:-3px; }
+.wa-title.clean nav, .wa-title.clean ~ .wa-hud .wa-env-bar { visibility:hidden; }
+.wa-title.clean { cursor:none; }
+@media (max-width:1110px), (max-height:460px) {
+  .wa-title .wa-shortcuts { display:block; padding:0; }
+  .wa-title .wa-shortcuts span { display:none; }
+  .wa-title #wa-vista { padding:10px 12px; }
+}
+@media (max-width:440px), (max-height:460px) {
+  .wa-title .wa-shortcuts { bottom:1vh; }
+}

@@ -1,3 +1,4 @@
+import { Vista } from './Vista';
 import { readLandmark } from './Compass';
 import * as THREE from 'three';
 import { PHASE_CONFIGS, PHASE_ORDER } from '../arts/EnergyCircuit';
@@ -41,6 +42,8 @@ export class PrtsHud {
   private floatingLabels: FloatingLabel[] = [];
   private toasts: { el: HTMLDivElement; life: number }[] = [];
 
+  readonly vista: Vista;
+  public onCloudDetail?: (fine: boolean) => void;
   public onPreviewDefeat?: () => void;
   private previewButton!: HTMLButtonElement;
   public onStartClick?: (destination: 'lake' | 'field' | 'astra') => void;
@@ -52,6 +55,7 @@ export class PrtsHud {
   constructor(container: HTMLElement) {
     this.root = container;
     this.mountDom();
+    this.vista = new Vista(container);
   }
 
   private mountDom(): void {
@@ -90,7 +94,11 @@ export class PrtsHud {
           </div>
           <div class="wa-disclaimer">明日方舟非官方同人作品　·　免费非营利</div>
         </div>
-        <div class="wa-shortcuts"><kbd>T</kbd> 时段　 <kbd>Y</kbd> 天气　 <kbd>H</kbd> 操作</div>
+        <div class="wa-shortcuts"><span><kbd>T</kbd> 时段　 <kbd>Y</kbd> 天气　 <kbd>H</kbd> 操作　 </span><button id="wa-vista"><kbd>P</kbd> 观景</button></div>
+        <nav aria-label="观景">
+          <button aria-label="上一景">←</button><b aria-live="polite"></b><button aria-label="下一景">→</button>
+          <button title="轻点画面恢复">净屏</button><button>Esc 返回</button>
+        </nav>
       </div>
 
       <div class="wa-reflex" id="wa-reflex">
@@ -108,9 +116,10 @@ export class PrtsHud {
           <button class="wa-env-btn" data-time="dusk">黄昏</button>
           <button class="wa-env-btn" data-time="night">星夜</button>
           <button class="wa-env-btn" id="wa-gi-btn" aria-pressed="false" title="湖面实时倒影、环境反射、体积光与柔光（独立显卡推荐）">GI+</button>
-          <button class="wa-env-btn" id="wa-fx" aria-expanded="false" aria-controls="wa-fx-panel" title="战斗特效与镜头动效" aria-label="战斗特效与镜头动效">FX</button>
+          <button class="wa-env-btn" id="wa-fx" aria-expanded="false" aria-controls="wa-fx-panel" title="云层、战斗特效与镜头动效" aria-label="云层、战斗特效与镜头动效">FX</button>
           <div class="wa-fx-panel" id="wa-fx-panel" hidden>
             <label>特效密度<select id="wa-density"><option value="1">精细</option><option value="0">轻量</option></select></label>
+            <label>云层细节<select id="wa-cloud-detail"><option value="1">精细</option><option value="0">轻量</option></select></label>
             <label>镜头动效<select id="wa-motion"><option value="1">标准</option><option value="0.4">轻微</option><option value="0">关闭</option></select></label>
             <button type="button" id="wa-preview-defeat" hidden>预览倒地动作</button>
           </div>
@@ -306,7 +315,11 @@ export class PrtsHud {
     };
     const refresh = () => apply(density.value === '1', Number(motion.value));
     button.addEventListener('click', () => toggle(panel.hidden));
-    panel.addEventListener('change', refresh);
+    const clouds = panel.querySelector<HTMLSelectElement>('#wa-cloud-detail')!;
+    panel.addEventListener('change', e => {
+      if (e.target === clouds) this.onCloudDetail?.(clouds.value === '1');
+      else refresh();
+    });
     document.addEventListener('pointerdown', e => {
       if (!panel.hidden && e.target !== button && !panel.contains(e.target as Node)) toggle(false);
     });

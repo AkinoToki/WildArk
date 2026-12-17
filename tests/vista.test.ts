@@ -1,0 +1,104 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Vista } from '../src/ui/Vista';
+
+const key = (code: string, options = {}) => {
+  const event = Object.assign(new Event('keydown', { cancelable: true }), { code }, options);
+  document.dispatchEvent(event);
+  return event.defaultPrevented;
+};
+
+function title() {
+  const classes = new Set<string>();
+  const button = () => ({ focus: vi.fn(), onclick: () => {} });
+  const launch = button(), previous = button(), next = button(), clean = button(), back = button();
+  const label = {textContent:''};
+  const nav = { querySelectorAll: () => [previous,next,clean,back], querySelector: () => label };
+  const title = Object.assign(new EventTarget(), {
+    classList: {
+      contains: (name: string) => classes.has(name),
+      toggle: (name: string) => classes.has(name) ? !classes.delete(name) : !!classes.add(name),
+      add: (name: string) => classes.add(name),
+      remove: (name: string) => classes.delete(name),
+    },
+    querySelector: (selector: string) => selector === 'nav' ? nav : launch,
+  });
+  const root = {
+    menuOpen: false,
+    querySelector(selector: string) { return selector === '#wa-title' ? title : this.menuOpen; },
+  };
+  const vista = new Vista(root as unknown as HTMLElement);
+  return { vista, root, title, classes, launch, next, previous, label, back, clean };
+}
+
+beforeEach(() => { vi.stubGlobal('document', new EventTarget()); });
+afterEach(() => { vi.unstubAllGlobals(); });
+
+describe('title viewing controls', () => {
+  it('cycles the three presets in both directions and restores title shortcuts on exit', () => {
+    const {vista, launch, next, previous, label, back} = title();
+    expect(key('ArrowRight')).toBe(false);
+    expect(key('KeyP')).toBe(true);
+    expect(vista.active).toBe(true);
+    expect(label.textContent).toBe('风过高原');
+    expect(key('ArrowLeft')).toBe(true);
+    expect(label.textContent).toBe('远山云海');
+    previous.onclick();
+    expect(label.textContent).toBe('寒湖映天');
+    next.onclick();
+    key('ArrowRight');
+    expect(vista.index).toBe(0);
+    back.onclick();
+    expect(launch.focus).toHaveBeenCalledTimes(1);
+    expect(vista.active).toBe(false);
+    launch.onclick();
+    expect(key('Escape')).toBe(true);
+    expect(vista.active).toBe(false);
+  });
+
+  it('pairs labels with three distinct, stable camera poses', () => {
+    const {vista, label} = title();
+    key('KeyP');
+    const first = vista.shot;
+    const views = new Set<string>();
+    for (let i=0; i<3; i++) {
+      const {name,position,target,fov} = vista.shot;
+      expect(name).toBe(label.textContent);
+      expect(target[1]).toBeGreaterThan(position[1]);
+      expect(fov).toBeLessThan(70);
+      views.add(position.join(','));
+      key('ArrowRight');
+    }
+    expect(views.size).toBe(3);
+    expect(vista.shot).toBe(first);
+  });
+
+  it('restores a clean frame on tap or exit without leaving scenic mode on tap', () => {
+    const {vista, title:overlay, clean, classes} = title();
+    key('KeyP');
+    clean.onclick();
+    expect(classes.has('clean')).toBe(true);
+    overlay.dispatchEvent(new Event('click'));
+    expect(classes.has('clean')).toBe(false);
+    expect(vista.active).toBe(true);
+    clean.onclick();
+    key('KeyP');
+    expect(classes.size).toBe(0);
+  });
+
+  it('yields to open menus, time, weather, browser shortcuts and gameplay', () => {
+    const {vista, root, classes} = title();
+    expect(key('KeyP',{ctrlKey:true})).toBe(false);
+    expect(key('KeyP',{repeat:true})).toBe(false);
+    key('KeyP');
+    for (const code of ['KeyT','KeyY','KeyM']) expect(key(code)).toBe(false);
+    root.menuOpen = true;
+    for (const code of ['ArrowRight','Escape','KeyP']) expect(key(code)).toBe(false);
+    expect(vista.active).toBe(true);
+    expect(vista.index).toBe(0);
+    root.menuOpen = false;
+    key('Escape');
+    classes.add('hidden');
+    expect(key('KeyP')).toBe(false);
+    expect(vista.active).toBe(false);
+  });
+});
