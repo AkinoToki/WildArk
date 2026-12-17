@@ -173,8 +173,8 @@ async function bootstrap(): Promise<void> {
   const arena = new SandboxArena(scene, physics, mats);
   const enemies = new FieldEnemies(physics);
   const operatorLighting = { sun: atmosphere.sunLight, flash: feedback.light, time: foliage.time };
-  const astra = new AstraEncounter(physics, async () => {
-    const asset = await characterLoader.loadAsync(await modelUrl(astraUrl));
+  const astra = new AstraEncounter(physics, async progress => {
+    const asset = await characterLoader.loadAsync(await modelUrl(astraUrl), progress);
     return new AstraRig(asset, operatorLighting);
   });
   const supplies = new AstraSupplies(physics);
@@ -295,7 +295,7 @@ async function bootstrap(): Promise<void> {
     input.requestLock();
     sound.playUiSwitch();
     if (start === 'field') hud.pushLog('C 蹲行　V 翻滚　向前贴墙攀爬　H 查看操作');
-    if (start === 'astra') hud.pushLog('水晶展开时按 Space 闪避，或用凝霜打断施法');
+    if (start === 'astra') hud.pushLog('星矢贴身时按 Space 闪避，或用凝霜打断蓄力');
     if (rig instanceof OperatorRig) hud.pushLog('兔耳干员载入失败，已启用备用模型');
     else if (start === 'field') hud.pushLog('在 Z-05 靠近蓝色晶体，按 F 挑战 Astra');
   };

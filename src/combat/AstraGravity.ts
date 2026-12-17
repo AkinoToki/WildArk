@@ -55,6 +55,8 @@ export class AstraGravity {
 
   private readonly counters: WellCounters;
   private poiseDamage = 0;
+  // Persist across interrupted wells, but never keep retired crystals alive.
+  private drawn = new WeakSet<SandboxBody>();
 
   constructor(private readonly physics: PhysicsWorld) {
     this.counters = new WellCounters(physics);
@@ -88,6 +90,13 @@ export class AstraGravity {
     }
   }
 
+  reset() {
+    this.clear();
+    this.drawn = new WeakSet<SandboxBody>();
+  }
+
+  wasDrawn(body: SandboxBody) { return this.drawn.has(body); }
+
   clear(keepCollapse = false) {
     for (const well of this.wells) if (well.active && !(keepCollapse && well.collapse)) well.stop();
     this.starts.clear();
@@ -112,7 +121,10 @@ export class AstraGravity {
       for (const w of this.wells) {
         if (!w.live) continue;
         pullDelta(w.center, point, w.major ? majorRange : 9, w.major ? 44 : 32, dt, this.impulse);
-        if (this.impulse.lengthSq() > 0) body.body.applyImpulse(this.impulse.multiplyScalar(body.body.mass()), true);
+        if (this.impulse.lengthSq() > 0) {
+          this.drawn.add(body);
+          body.body.applyImpulse(this.impulse.multiplyScalar(body.body.mass()), true);
+        }
       }
     }
 

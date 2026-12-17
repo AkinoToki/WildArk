@@ -137,3 +137,14 @@ describe('Web Astra rig', () => {
     expect(rig.root.getObjectsByProperty('isSkinnedMesh', true)).toEqual([skin]);
   });
 });
+
+it.each([.85,1.35])('samples the same crystal tips and hands on the release frame at %sx', speed => {
+  const joints = ['WA_Crystal_OuterL_02','WA_Crystal_InnerR_02','mixamorigLeftHand','mixamorigRightHand'];
+  rig.update(1.65, 'Boss_Flare', 0);
+  const reference = joints.map(point);
+  rig.reset();
+  for (let i = 1; i <= 60; i++) {
+    rig.update(1.65 / (speed * 60), 'Boss_Flare', 0, undefined, 1.65 * i / 60);
+  }
+  joints.forEach((name, i) => expect(point(name).distanceTo(reference[i])).toBeLessThan(1e-5));
+});

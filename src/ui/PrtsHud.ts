@@ -156,7 +156,7 @@ export class PrtsHud {
           <div class="wa-hint-row"><span>锁定 / 御杖 / 交互</span><span class="wa-kbd">Q / R / F</span></div>
           <div class="wa-hint-row"><span>昼夜 / 天气 / 音效</span><span class="wa-kbd">T / Y / M</span></div>
           <div class="wa-hint-row"><span>实验手册</span><span class="wa-kbd">J</span></div>
-          <div class="wa-hint-row"><span>重置实验场</span><span class="wa-kbd">Backspace</span></div>
+          <div class="wa-hint-row"><span>再战 / 重置全图</span><span class="wa-kbd">N / Backspace</span></div>
           <div class="wa-field-tip">瞄准时点按左键施放 T1，蓄满后松开施放 T2。<br>1 熔燃　2 凝霜　3 重力　4 生息</div>
         </div>
 

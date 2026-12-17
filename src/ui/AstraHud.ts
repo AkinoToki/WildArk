@@ -119,7 +119,12 @@ export class AstraHud {
         this.poiseFill.style.transform = 'scaleX(' + (stunned ? remaining / breakDuration : level / 100) + ')';
       }
     }
-    const prompt = encounter.pending && alive ? '正在载入 Astra…' :
+    const pct = encounter.loadProgress;
+    const progress = pct === 100 ? '正在准备 Astra…' :
+      pct === undefined ? '正在载入 Astra…' : '正在载入 Astra　' + pct + '%';
+    this.tip.classList.toggle('loading', encounter.pending && pct !== undefined);
+    if (encounter.pending && pct !== undefined) this.tip.style.setProperty('--progress', pct + '%');
+    const prompt = encounter.pending && alive ? progress :
       available && near ? (encounter.failed ? '载入失败　F 重新载入' : 'F　挑战 Astra') :
       retry ? (near ? 'F / N　再战 Astra · 保留探索进度' : 'N　再战 Astra · 保留探索进度') : '';
     this.tip.hidden = !prompt;

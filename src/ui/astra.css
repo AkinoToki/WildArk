@@ -53,6 +53,10 @@
   background:#06163de8; border-left:3px solid #80dcff; padding:6px 12px;
   font: 700 13px var(--font-ui); color:#eef9ff;
 }
+.wa-astra-tip.loading::after {
+  content: ''; position:absolute; height:2px; bottom:0; left:0;
+  width:var(--progress); background:#80dcff;
+}
 @media (min-width: 1111px) and (max-width: 1180px) {
   .wa-astra-bar:not([hidden]) { left: calc(50% - 36px); width: 340px; }
 }

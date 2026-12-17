@@ -418,3 +418,28 @@ describe('Astra · physical counters', () => {
     expect(world.planGroundBrace).toBeUndefined();
   });
 });
+
+it('shows measured transfer only during an active request and reuses the cached rig', async () => {
+  let report!: (event: ProgressEvent) => void;
+  let finish!: (rig: ReturnType<typeof pose>) => void;
+  astra = new AstraEncounter(world, progress => {
+    report = progress;
+    return new Promise(resolve => { finish = resolve; });
+  });
+  const loading = astra.summon();
+  report({loaded: 4,total: 0} as ProgressEvent);
+  expect(astra.loadProgress).toBeUndefined();
+  report({loaded: 5,total: 8} as ProgressEvent);
+  expect(astra.loadProgress).toBe(62);
+  astra.reset();
+  report({loaded: 8,total: 8} as ProgressEvent);
+  expect(astra.loadProgress).toBeUndefined();
+  finish(pose());
+  await loading;
+  tick();
+  expect(astra.unit).toBeUndefined();
+  await astra.summon();
+  tick();
+  expect(astra.unit).toBeDefined();
+  expect(astra.loadProgress).toBeUndefined();
+});

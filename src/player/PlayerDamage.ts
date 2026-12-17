@@ -14,9 +14,11 @@ const coreRadius = .22;
 const upright = new RAPIER.Capsule(2.02/2 - bodyRadius, bodyRadius + coreRadius);
 const tucked = new RAPIER.Capsule(1.36/2 - bodyRadius, bodyRadius + coreRadius);
 
-function protectedPose(state: LocomotionState): boolean {
-  return evasive(state) || state === 'defeated';
-}
+// Only evasive pulse checks get an extra 18 cm of clearance. The hurtbox and
+// all melee, ground-wave and helix contacts keep their original radii.
+const graze = .18;
+const uprightGraze = new RAPIER.Capsule(upright.halfHeight, upright.radius + graze);
+const tuckedGraze = new RAPIER.Capsule(tucked.halfHeight, tucked.radius + graze);
 
 /** Capture the start of a controller tick, then resolve contacts in the
  * physics pass, after the pad has had its chance to turn the pulse around. */
@@ -25,8 +27,7 @@ export class PlayerDamage implements PulseTarget {
   private readonly center = new THREE.Vector3();
   private readonly relative = new THREE.Vector3();
   private readonly ray = new RAPIER.Ray(this.start, this.relative);
-  private protectedAtStart = true;
-  private evadingAtStart = false;
+  private initialPose: LocomotionState = 'defeated';
   private readonly point = new THREE.Vector3();
   public readonly direction = new THREE.Vector3();
   immunity = 0;
@@ -40,38 +41,71 @@ export class PlayerDamage implements PulseTarget {
   reset(): void {
     this.immunity = 0;
     this.direction.set(0,0,0);
-    this.protectedAtStart = true;
-    this.evadingAtStart = false;
+    this.initialPose = 'defeated';
   }
 
   beginFrame(dt: number): void {
     this.immunity = Math.max(0, this.immunity - dt);
-    // Protect both boundary frames of a dodge. Never consume the pulse here,
-    // since the controller checks those near misses for tactical reflex.
-    this.protectedAtStart = protectedPose(this.player.locomotion);
-    this.evadingAtStart = evasive(this.player.locomotion);
+    this.initialPose = this.player.locomotion;
     this.start.copy(this.player.position);
+
+    // A stationary pulse already touching the dodger has no flight to sweep.
+    // Resolve just that overlap before motion can separate the two bodies.
+    if (!evasive(this.initialPose) || this.player.tacticalReflexTimer > 0) return;
+    const physics = this.player.physics;
+    for (const shot of physics.enemyProjectiles) {
+      if (shot.velocity.lengthSq() || shot.reflected || shot.life <= 0 || shot.owner?.state.destroyed) continue;
+      if (!physics.pulsePadAt(shot.position)) this.contact(shot.position, shot.position);
+    }
+  }
+
+  // Rapier reports time zero for a ray starting inside the expanded capsule.
+  // A departing pulse must not earn reflex, even if the player chases it.
+  private approaching(from: THREE.Vector3, to: THREE.Vector3, halfHeight: number): boolean {
+    const offset = this.point.subVectors(from,this.center);
+    offset.y -= THREE.MathUtils.clamp(offset.y,-halfHeight,halfHeight);
+    return offset.dot(this.relative) < 0 && offset.dot(to) < offset.dot(from);
+  }
+
+  // Block side grazes through thin cover. Stop just short of the contact
+  // point, so touching the ground at the player's feet isn't occlusion.
+  private screened(from: THREE.Vector3, to: THREE.Vector3, time: number, halfHeight: number): boolean {
+    const { physics, position } = this.player;
+    this.point.lerpVectors(from,to,time);
+    this.center.lerpVectors(this.start,position,time);
+    this.center.y = THREE.MathUtils.clamp(this.point.y, this.center.y + bodyRadius,
+      this.center.y + bodyRadius + 2 * halfHeight);
+    this.relative.subVectors(this.point,this.center);
+    this.ray.origin = this.center;
+    return this.relative.lengthSq() > 1e-10 && !!physics.world.castRay(
+      this.ray,1 - 1e-4,true,undefined,undefined,undefined,undefined,physics.isCover);
   }
 
   contact(from: THREE.Vector3, to: THREE.Vector3, melee = false): boolean {
     const p = this.player;
-    if (!p.group.visible || p.hp <= 0 || p.locomotion === 'defeated') return false;
-    const evaded = melee && (this.evadingAtStart || evasive(p.locomotion));
-    if (!evaded && (this.protectedAtStart || protectedPose(p.locomotion))) return false;
+    if (!p.group.visible || p.hp <= 0 || p.locomotion === 'defeated' || this.initialPose === 'defeated') return false;
+    const evaded = evasive(this.initialPose) || evasive(p.locomotion);
+    const pulseDodge = !melee && evaded;
+    if (pulseDodge && p.tacticalReflexTimer > 0) return false;
 
     // Cast in the moving player's frame, including fast crossings between ticks.
-    const shape = p.locomotion === 'crouching' || p.locomotion === 'rolling' ? tucked : upright;
+    const low = p.locomotion === 'crouching' || p.locomotion === 'rolling' || this.initialPose === 'rolling';
+    const incoming = pulseDodge && !from.equals(to);
+    const shape = incoming ? (low ? tuckedGraze : uprightGraze) : (low ? tucked : upright);
     this.center.copy(this.start);
     this.center.y += shape.halfHeight + bodyRadius;
     this.relative.subVectors(to, from).sub(p.position).add(this.start);
+    if (incoming && !this.approaching(from,to,shape.halfHeight)) return false;
     this.ray.origin = from;
     const time = this.relative.lengthSq() < 1e-10
       ? (shape.containsPoint(this.center, rotation, from) ? 0 : -1)
       : shape.castRay(this.ray, this.center, rotation, 1, true);
     if (time < 0) return false;
     if (evaded) {
+      if (pulseDodge && this.screened(from,to,time,shape.halfHeight)) return false;
       p.triggerTacticalReflex();
-      return true;
+      // Melee marks the swing resolved. An evaded shot keeps travelling.
+      return melee;
     }
     if (this.immunity > 0) return true;
 

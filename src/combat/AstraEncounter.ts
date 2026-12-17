@@ -36,6 +36,7 @@ export class AstraEncounter {
   private rig?: Pose;
   private loading?: Promise<void>;
   private requested = false;
+  private transferred?: number;
   private lastHp = health;
   private flash = 0;
   private duel = new AstraDuel();
@@ -47,7 +48,7 @@ export class AstraEncounter {
   unit?: SandboxBody;
   failed = false;
 
-  constructor(private readonly physics: PhysicsWorld, private readonly load: () => Promise<Pose>) {
+  constructor(private readonly physics: PhysicsWorld, private readonly load: (progress: (event: ProgressEvent) => void) => Promise<Pose>) {
     this.gravity = new AstraGravity(physics);
     this.root.name = 'Astra encounter';
     this.feet.position.y = -halfHeight;
@@ -65,6 +66,7 @@ export class AstraEncounter {
     return position.distanceToSquared(center) < 18 ** 2 && position.z >= 16;
   }
 
+  get loadProgress() { return this.pending ? this.transferred : undefined; }
   get pending() { return this.requested && !this.unit; }
   get engaged() { return this.requested && !this.unit?.state.destroyed; }
   get casting() { return this.brain.telegraph; }
@@ -74,7 +76,11 @@ export class AstraEncounter {
     this.requested = true;
     this.failed = false;
     if (this.rig || this.loading) return this.loading;
-    return this.loading = this.load().then(rig => {
+    this.transferred = undefined;
+    return this.loading = this.load(({loaded,total}) => {
+      // Chunked and offline responses do not always specify Content-Length.
+      this.transferred = total > 0 ? Math.min(100,Math.floor(100 * loaded / total)) : undefined;
+    }).then(rig => {
       this.flare = new AstraFlare();
       this.flare.root.scale.setScalar(poseScale);
       this.feet.add(rig.root, this.flare.root);
@@ -90,6 +96,15 @@ export class AstraEncounter {
 
   clearForRetry() {
     if (this.unit) this.physics.retireBody(this.unit);
+    // A well can leave a range dummy hurtling across the spawn point even
+    // after victory. Settle the local debris before adding the new collider.
+    const rest = {x:0,y:0,z:0};
+    for (const item of this.physics.bodies) {
+      if (!this.gravity.wasDrawn(item) || item.state.destroyed || !item.body.isDynamic()) continue;
+      if (!this.inRange(this.physics.getBodyPos(item))) continue;
+      item.body.setLinvel(rest, true);
+      item.body.setAngvel(rest, true);
+    }
     this.reset();
   }
 
@@ -107,7 +122,7 @@ export class AstraEncounter {
     this.brain.reset();
     this.castingMove = null;
     this.duel = new AstraDuel();
-    this.gravity.clear();
+    this.gravity.reset();
     this.recovery = this.flash = this.age = 0;
     this.altitude = .42;
     this.lastHp = health;

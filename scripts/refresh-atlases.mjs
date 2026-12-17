@@ -9,7 +9,7 @@ for (const actor of ['Rabbit','Astra']) {
     '/Web/' + name + '.glb',import.meta.url));
   const { png } = readCharacter(glb);
   const atlas = execFileSync('magick', ['png:-', '-define', 'webp:method=5',
-    '-define', 'webp:use-sharp-yuv=true', '-quality', '91', 'webp:-'],
+    '-define', 'webp:use-sharp-yuv=true', '-quality', actor === 'Rabbit' ? '88' : '91', 'webp:-'],
     { input:png, maxBuffer:16e6 });
   const path = atlasPath(glb,name);
   writeFileSync(path,atlas);

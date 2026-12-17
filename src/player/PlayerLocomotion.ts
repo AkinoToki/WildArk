@@ -8,8 +8,7 @@ import type { Traversal } from './Traversal';
 const FLIGHT_CEILING = 34;
 type MovingPlayer = Pick<PlayerController,
   'position' | 'velocity' | 'yaw' | 'locomotion' | 'rollProgress' | 'group' | 'flight' |
-  'physics' | 'lockedTarget' | 'activePhase' | 'sound' | 'onCastEffect' |
-  'tacticalReflexTimer' | 'triggerTacticalReflex'>;
+  'physics' | 'lockedTarget' | 'activePhase' | 'sound' | 'onCastEffect'>;
 
 /** Resolve player motion and surface interactions against the shared traversal capsule. */
 export class PlayerLocomotion {
@@ -70,17 +69,11 @@ export class PlayerLocomotion {
       .addScaledVector(right, input.moveX);
     if (moveDir.lengthSq() > 0.01) moveDir.normalize();
 
-    // Check near-miss projectile for Tactical Reflex during dodge!
     if (player.locomotion === 'dodging') {
       player.velocity.copy(this.dodgeDir).multiplyScalar(15.5);
       const supported = this.traversal.move(player.position, player.velocity, Math.min(dt, this.dodgeTimer), false);
       this.clampArenaBounds();
       this.dodgeTimer -= dt;
-      for (const ep of player.physics.enemyProjectiles) {
-        if (!ep.reflected && ep.position.distanceTo(player.position) < 3.6 && player.tacticalReflexTimer <= 0) {
-          player.triggerTacticalReflex();
-        }
-      }
       if (this.dodgeTimer <= 0) {
         player.locomotion = supported ? 'grounded' : 'airborne';
         player.velocity.set(0, 0, 0);

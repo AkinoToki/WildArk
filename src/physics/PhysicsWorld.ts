@@ -122,7 +122,7 @@ export class PhysicsWorld {
   public enemyProjectiles: EnemyProjectile[] = [];
   private readonly pulseFrom = new THREE.Vector3();
   private readonly pulseRay = new RAPIER.Ray(this.pulseFrom, new THREE.Vector3());
-  private readonly isCover = (collider: RAPIER.Collider) => {
+  public readonly isCover = (collider: RAPIER.Collider) => {
     const traits = this.bodyByHandle.get(collider.handle)?.state.traits;
     return !traits?.has('Regrowable') && !traits?.has('CombatUnit');
   };
@@ -391,6 +391,12 @@ export class PhysicsWorld {
       this.callbacks.onReactionLog('冲击掀起火星，加速草火蔓延', phase);
     }
     return changed;
+  }
+
+  public pulsePadAt(position: THREE.Vector3): SurfacePatch | undefined {
+    for (const patch of this.patches) {
+      if (patch.kind === 'repulsion_pad' && position.distanceTo(patch.position) < patch.radius + .6) return patch;
+    }
   }
 
   public spawnSurfacePatch(
@@ -1280,18 +1286,16 @@ export class PhysicsWorld {
 
       // Check reflection off any repulsion pad!
       if (!ep.reflected) {
-        for (const patch of this.patches) {
-          if (patch.kind === 'repulsion_pad' && ep.position.distanceTo(patch.position) < patch.radius + 0.6) {
-            ep.reflected = true;
-            ep.velocity.reflect(patch.normal).multiplyScalar(RULES.sandbox.projectileReflectMultiplier);
-            if (this.callbacks.onImpact) {
-              this.callbacks.onImpact({ kind: 'reflect', phase: 'kinetic', position: ep.position,
-                direction: ep.velocity, strength: .85, radius: 1.8 });
-            } else this.callbacks.onSound('bounce');
-            this.spawnBurst(ep.position, 0xfacc15, 12);
-            this.callbacks.onReactionLog('斥力弹板弹反敌方炮弹！', 'kinetic', 'repulsion_reflect_bullet');
-            break;
-          }
+        const patch = this.pulsePadAt(ep.position);
+        if (patch) {
+          ep.reflected = true;
+          ep.velocity.reflect(patch.normal).multiplyScalar(RULES.sandbox.projectileReflectMultiplier);
+          if (this.callbacks.onImpact) {
+            this.callbacks.onImpact({ kind: 'reflect', phase: 'kinetic', position: ep.position,
+              direction: ep.velocity, strength: .85, radius: 1.8 });
+          } else this.callbacks.onSound('bounce');
+          this.spawnBurst(ep.position, 0xfacc15, 12);
+          this.callbacks.onReactionLog('斥力弹板弹反敌方炮弹！', 'kinetic', 'repulsion_reflect_bullet');
         }
         if (!ep.reflected && ep.life > 0) {
           // Solid terrain and props provide cover. Grass is an arts target only.

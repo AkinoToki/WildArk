@@ -212,3 +212,30 @@ describe('local Astra rematch', () => {
     expect(progress.claimSkyReward()).toBeNull();
   });
 });
+
+it.each([keyF, keyN])('removes leftover well momentum before a rematch (%o) and preserves unrelated movers', async key => {
+  const dummy = physics.addDynamicBox(new V(-14,.675,21),new V(.475,.675,.475),
+    new Group(),'target',['CombatUnit','MovableBody'],1.8,1);
+  await astra.summon();
+  tick();
+  astra.unit!.state.hp = 585;
+  tick(144);
+  expect(astra.wellKind).toBe('major');
+  tick(10);
+  expect(dummy.body.linvel().x).toBeLessThan(0);
+  // Freeze the reproducible contact from a fast (50ms) browser frame.
+  dummy.body.setTranslation({x:-19.61,y:.67,z:23.81},true);
+  dummy.body.setLinvel({x:-12.6,y:0,z:6.3},true);
+  physics.destroyBody(astra.unit!);
+  astra.afterStep(dt,player,sun,false);
+  expect(astra.wellKind).toBeNull();
+  const separate = physics.addDynamicSphere(new V(-17,2,27),.4,new Group(),'other',['MovableBody'],2,1);
+  separate.body.setLinvel({x:4,y:0,z:0},true);
+  expect(retryAstra(astra, supplies, player, false, key)).toBe(true);
+  expect(separate.body.linvel().x).toBeCloseTo(4);
+  expect(dummy.body.linvel().x).toBeCloseTo(0);
+  expect(dummy.state.destroyed).toBe(false);
+  tick(12);
+  expect(astra.unit!.state.hp).toBe(900);
+  expect(astra.poise).toBe(100);
+});
