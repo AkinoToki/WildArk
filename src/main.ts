@@ -536,6 +536,7 @@ async function bootstrap(): Promise<void> {
       }
     }
     const change = operators.commit(player);
+    player.asAstra = operators.asAstra;
     if (change === 'failed') hud.pushLog('Astra 载入失败　按 B 重试');
     else if (change) {
       hud.setOperator(operators.asAstra);

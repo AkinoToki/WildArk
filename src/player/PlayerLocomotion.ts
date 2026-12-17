@@ -6,9 +6,10 @@ import type { PlayerController } from './PlayerController';
 import type { Traversal } from './Traversal';
 
 const FLIGHT_CEILING = 34;
+const HOVER_SECONDS = 2.4;
 type MovingPlayer = Pick<PlayerController,
   'position' | 'velocity' | 'yaw' | 'locomotion' | 'rollProgress' | 'group' | 'flight' |
-  'physics' | 'lockedTarget' | 'activePhase' | 'sound' | 'onCastEffect'>;
+  'asAstra' | 'physics' | 'lockedTarget' | 'activePhase' | 'sound' | 'onCastEffect'>;
 
 /** Resolve player motion and surface interactions against the shared traversal capsule. */
 export class PlayerLocomotion {
@@ -18,6 +19,9 @@ export class PlayerLocomotion {
   private nextGrabAt = 0;
   private coyoteTimer = 0;
   private lastPadBounce = -10;
+  private hoverTime = HOVER_SECONDS;
+  hovering = false;
+  get hoverRemaining() { return this.hoverTime / HOVER_SECONDS; }
 
   constructor(private readonly player: MovingPlayer, private readonly traversal: Traversal) {}
 
@@ -25,6 +29,8 @@ export class PlayerLocomotion {
     this.traversal.reset();
     this.player.rollProgress = this.nextGrabAt = this.rollReadyAt = 0;
     this.coyoteTimer = this.dodgeTimer = 0;
+    this.hoverTime = HOVER_SECONDS;
+    this.hovering = false;
   }
 
   fall(dt: number): void {
@@ -54,7 +60,10 @@ export class PlayerLocomotion {
       }
     }
 
+    this.hovering = false;
     this.move(dt, input, elapsed);
+    // Only real support restores Astra's suspension, never a sail, skimmer or operator swap.
+    if (player.locomotion === 'grounded' || player.locomotion === 'crouching') this.hoverTime = HOVER_SECONDS;
     if (player.locomotion === 'grounded' || player.locomotion === 'crouching' || player.locomotion === 'gliding') {
       player.flight.refill();
     }
@@ -197,13 +206,19 @@ export class PlayerLocomotion {
       return;
     }
 
+    // Catch the fall at the apex. Leave takeoff, pad launches and Space's
+    // glide toggle intact. Air braking never adds altitude or snaps position.
+    this.hovering = player.asAstra && player.locomotion === 'airborne' && !!input.sprint &&
+      !input.jumpPressed && player.velocity.y <= 0 && this.hoverTime > 0;
+    if (this.hovering) onIce = false;
+
     // Horizontal movement (smooth friction vs slippery ice slide!)
     // Tailwind helps an actively steered glide. Never drift when the player
     // releases the keys or change the trajectory of a puzzle object in flight.
     const tailwind = player.locomotion === 'gliding'
       ? Math.max(0,.8*moveDir.x-.6*moveDir.z)*player.physics.climate.state.wind : 0;
-    const maxSpeed = (crouching ? 3.1 : input.sprint ? 12.2 : 8.2) + 4*tailwind;
-    const accel = onIce ? 2.8 : grounded ? 18.0 : 7.5;
+    const maxSpeed = this.hovering ? 6.4 : (crouching ? 3.1 : input.sprint ? 12.2 : 8.2) + 4*tailwind;
+    const accel = this.hovering ? 9 : onIce ? 2.8 : grounded ? 18.0 : 7.5;
     const targetVx = moveDir.x * (onIce ? maxSpeed * 1.45 : maxSpeed);
     const targetVz = moveDir.z * (onIce ? maxSpeed * 1.45 : maxSpeed);
 
@@ -211,7 +226,7 @@ export class PlayerLocomotion {
       player.velocity.x = THREE.MathUtils.lerp(player.velocity.x, targetVx, Math.min(1, accel * dt));
       player.velocity.z = THREE.MathUtils.lerp(player.velocity.z, targetVz, Math.min(1, accel * dt));
     } else if (!onIce) {
-      const damp = grounded ? 14.0 : 1.5;
+      const damp = this.hovering ? 11 : grounded ? 14.0 : 1.5;
       player.velocity.x = THREE.MathUtils.lerp(player.velocity.x, 0, Math.min(1, damp * dt));
       player.velocity.z = THREE.MathUtils.lerp(player.velocity.z, 0, Math.min(1, damp * dt));
     } else {
@@ -241,7 +256,15 @@ export class PlayerLocomotion {
     }
 
     // Gravity & Updraft lift
-    if (player.locomotion === 'gliding') {
+    if (this.hovering) {
+      const used = Math.min(this.hoverTime, dt);
+      this.hoverTime -= used;
+      if (this.hoverTime < 1e-8) {
+        this.hoverTime = 0;
+        this.hovering = false;
+      }
+      player.velocity.y = THREE.MathUtils.damp(player.velocity.y, 0, 16, used) - 24 * (dt - used);
+    } else if (player.locomotion === 'gliding') {
       if (inUpdraft) {
         player.velocity.y = Math.min(11.5, player.velocity.y + rules.sandbox.updraftLiftAccel * dt);
       } else {

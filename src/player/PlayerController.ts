@@ -54,6 +54,11 @@ export class PlayerController {
   public activePhase: PhaseId = 'thermal';
   public locomotion: LocomotionState = 'grounded';
   public rollProgress = 0;
+  public asAstra = false;
+  public get hovering(): boolean {
+    return this.asAstra && this.locomotion === 'airborne' && this.movement.hovering;
+  }
+  public get hoverRemaining(): number { return this.movement.hoverRemaining; }
   public get mantleProgress(): number { return this.traversal.mantleProgress; }
   public hp = 5;
   public readonly maxHp = 5;

@@ -143,6 +143,27 @@ describe('playable Astra', () => {
     expect(player.locomotion).toBe('crouching');
   });
 
+  it('opens the suspension sigil under the airborne rig and keeps the staff in hand while casting', () => {
+    player.asAstra = true;
+    astra.activate();
+    const sigil = player.group.getObjectByName('Astra · Suspension')!;
+    expect(sigil.visible).toBe(false);
+    advance({jumpPressed:true});
+    advance({sprint:true},58);
+    expect(player.hovering).toBe(true);
+    expect(sigil.visible).toBe(true);
+    const center = sigil.getWorldPosition(new THREE.Vector3());
+    expect(center.y).toBeLessThan(point('LeftFoot').y);
+    expect(center.y).toBeLessThan(point('RightFoot').y);
+    const turn = sigil.rotation.y;
+    advance({sprint:true,aimHeld:true,lmbHeld:true},34);
+    expect(sigil.rotation.y).toBeGreaterThan(turn);
+    expect(player.group.getObjectByName('Astra · Flare')!.visible).toBe(true);
+    expect(player.staffGroup.getWorldPosition(new THREE.Vector3()).distanceTo(point('RightHand'))).toBeLessThan(.26);
+    advance({sprint:true,jumpPressed:true});
+    expect(sigil.visible).toBe(false);
+  });
+
   it('keeps the skimmer below the boots and alternates handholds when climbing', () => {
     astra.activate();
     player.locomotion = 'riding';

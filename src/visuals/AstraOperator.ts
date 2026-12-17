@@ -6,6 +6,7 @@ import { AstraRig } from './AstraRig';
 import { AstraFlare } from './AstraFlare';
 import { fieldCloth, makeSail } from './FieldOperator';
 import { FlightWake } from './FlightWake';
+import { hoverSigil } from './HoverSigil';
 import type { OperatorLights } from './OperatorLighting';
 import { supports } from './RabbitRig';
 import { SlopeStance } from './SlopeStance';
@@ -57,6 +58,7 @@ export class AstraOperator {
   private readonly root = new THREE.Group();
   private readonly facing = new THREE.Group();
   private readonly pivot = new THREE.Group();
+  private readonly sigil = hoverSigil();
   private readonly rig: AstraRig;
   private readonly flare = new AstraFlare();
   private readonly skin: THREE.SkinnedMesh;
@@ -75,6 +77,7 @@ export class AstraOperator {
   private stride = 0;
   private fold = 0;
   private glide = 0;
+  private drift = 0;
   private fall = 0;
 
   constructor(private readonly player: PlayerController, asset: Pick<GLTF,'scene'|'animations'>,
@@ -88,7 +91,7 @@ export class AstraOperator {
     this.stance = new SlopeStance(this.skin.skeleton,player.physics);
     this.rig = new AstraRig(asset,lights);
     this.root.name = 'Astra operator';
-    this.root.add(this.facing);
+    this.root.add(this.facing,this.sigil);
     this.facing.add(this.pivot,this.flare.root);
     // At player scale the forward glint crosses the chest, below the eyes.
     this.flare.root.scale.setScalar(.84);
@@ -111,7 +114,7 @@ export class AstraOperator {
     p.group.add(this.root);
     this.stance.reset();
     this.fold = +(p.locomotion === 'crouching' || p.locomotion === 'rolling');
-    this.glide = this.stride = this.fall = 0;
+    this.glide = this.drift = this.stride = this.fall = 0;
     this.rig.reset();
     for (const joint of this.bones.all) joint.save();
     this.update(0);
@@ -140,6 +143,13 @@ export class AstraOperator {
     const curl = smoothstep(roll,0,.2)*(1-smoothstep(roll,.78,1));
     this.fold = damp(this.fold, +(low || rolling), 25, dt);
     this.glide = damp(this.glide,+glide,14,dt);
+    const hover = this.drift = jump ? damp(this.drift,+p.hovering,15,dt) : 0;
+    this.sigil.visible = hover > .025;
+    if (this.sigil.visible) {
+      this.sigil.rotation.y += dt * (1.15 + .85*(1-p.hoverRemaining));
+      this.sigil.scale.setScalar(.44 + hover*.56);
+      this.sigil.material.opacity = hover;
+    }
     this.fall = down ? damp(this.fall,1,5,dt) : 0;
     const fold = Math.max(this.fold,curl,this.fall);
     this.stride += dt * (climb ? 3*Math.hypot(v.y,speed)*Math.sign(v.y || 1) : Math.min(13,speed*3.5));
@@ -171,11 +181,12 @@ export class AstraOperator {
     const turn = cut.spin && cut.strike ? 2*PI*cut.sweep : ride ? p.yaw-heading : 0;
     this.facing.rotation.y = PI+turn;
     this.pivot.rotation.x = 2*PI*smoothstep(roll,.12,.89);
-    this.pivot.position.y = ride ? .93 : .64;
+    const pulse = sin(3*this.sigil.rotation.y);
+    this.pivot.position.y = ride ? .93 : .64 + hover*(.07+.033*pulse);
     const weight = ground ? fold : 1;
     const posture = ride ? .37 : glide ? .43 : jump ? .32 : dodge ? .49 :
       climb ? .18+.53*sin(PI*p.mantleProgress) : .68*fold;
-    const lean = lerp(posture,1.2,curl) + .41*this.fall;
+    const lean = lerp(posture,1.2,curl) + .41*this.fall - .23*hover;
     const twist = lerp(-.48,.74,cut.sweep);
     this.bones.spine(Math.max(weight,cut.strike),lean,twist*cut.strike);
     this.bones.head(weight,-.52*lean+.94*curl+.72*this.fall);
@@ -186,18 +197,23 @@ export class AstraOperator {
         glide ? -.29 : dodge ? .28+.5*s : 1.12+.21*step+.32*curl;
       const bend = down ? 2.16 : climb ? 1.14+.32*step : jump ? .32+.74*high : ride ? 1.36-.2*s :
         glide ? .39 : dodge ? .63 : 1.97+.17*curl;
-      side.thigh(weight,-reach,0,s*.1);
-      side.shin(weight,bend);
-      side.ankle(weight,reach-bend+(ground ? 0 : .29));
+      const leg = lerp(reach,.12+.18*s+.035*pulse,hover);
+      const knee = lerp(bend,.34+.21*s,hover);
+      side.thigh(weight,-leg,0,s*.1);
+      side.shin(weight,knee);
+      side.ankle(weight,leg-knee+(ground ? 0 : .29)+.22*hover);
       // Fan the crystal chains clear of the heels as Astra lowers her hips.
-      side.inner(Math.max(fold,+ride),.12,0,s*.81);
-      side.outer(Math.max(fold,+ride),.11,0,s*.94);
-      side.skirt(weight,-.7*Math.max(0,reach));
-      side.coat(weight,-.52*Math.max(0,reach),0,.13*s);
+      const fan = Math.max(fold,+ride,hover*(.67+.065*pulse));
+      side.inner(fan,.12,0,s*.81);
+      side.outer(fan,.11,0,s*.94);
+      side.skirt(weight,-.7*Math.max(0,leg));
+      side.coat(weight,-.52*Math.max(0,leg),0,.13*s);
       const swing = s<0 ? cut.strike : 0;
       const lift = down ? .17 : climb ? 1.89+.76*step : ride ? .44 : glide ? .35 : curl*1.12+.32*fold;
-      side.arm(Math.max(weight,swing),-lift-.88*swing,twist*swing,s*(glide ? .96 : .12));
-      side.elbow(Math.max(weight,swing),-.54-.41*swing);
+      // Let the authored release reach through the aerial balancing pose.
+      const arms = casting ? weight*(1-.87*hover) : weight;
+      side.arm(Math.max(arms,swing),-lift-.88*swing,twist*swing,s*(glide ? .96 : .12+.57*hover));
+      side.elbow(Math.max(arms,swing),-.54-.41*swing);
     }
 
     if (!ground) this.stance.reset();
