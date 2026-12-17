@@ -34,6 +34,21 @@ describe('production shader packing', () => {
     expect(packShaders(raw(shader), '/app/src/visuals/Cloud.glsl?raw', '/app')).toBe(raw(packed));
   });
 
+  it('packs statement separators without joining operators or changing macros and inline comments', () => {
+    const common = [
+      '#define GLOW ( a, b );',
+      'float c = a; // keep, this',
+    ];
+    const raw = (line: string) => 'export default ' + JSON.stringify([...common,line].join('\r\n')) + ';';
+    expect(packShaders(raw('vec3 color = vec3( a, b, c );  float t = a + +b - -c;'),
+      '/app/src/visuals/Sky.glsl?raw','/app')).toBe(raw('vec3 color=vec3(a,b,c);float t=a + +b - -c;'));
+  });
+
+  it('retains the expression boundary and whitespace between interpolated tokens', () => {
+    const input = 'const code = `\nfloat a = 1.; float x = call( a, ${scale} ); ${type} name = x;`;';
+    expect(packShaders(input,path,'/app')).toBe('const code = `\nfloat a=1.;float x=call(a,${scale});${type} name=x;`;');
+  });
+
   it('skips dependencies, tags, UI, escaped lines and sources with license notices', () => {
     expect(shaderSources().apply).toBe('build');
     for (const id of ['/app/node_modules/three/src/visuals/Foo.ts','/app/src/ui/Hint.ts']) {

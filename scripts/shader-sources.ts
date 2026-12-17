@@ -2,11 +2,19 @@ import ts from 'typescript';
 import type { Plugin } from 'vite';
 
 // Keep every newline (preprocessor, Three includes and compiler diagnostics).
-// Strip only indentation and complete // comment lines within a static span.
+// Strip indentation and complete // comment lines within a static span.
 // Leave block comments, line continuations and escaped strings untouched.
 const keep = /\\|\/\*|\*\/|copyright|license|SPDX/i;
 function compact(source: string): string {
-  return source.replace(/\n[ \t]*(?:\/\/(?![!@#])[^\r\n]*(?=\r?\n))?/g, '\n');
+  const lines = source.replace(/\n[ \t]*(?:\/\/(?![!@#])[^\r\n]*(?=\r?\n))?/g, '\n');
+  // Limit token packing to GLSL statements. Never merge operators, cross a
+  // newline, or collapse the whitespace that distinguishes macro forms.
+  return lines.replace(/[^\r\n]+/g, line => {
+    if (line.includes('#') || line.includes('//') || !line.includes(';')) return line;
+    return line.replace(/([,;(])[ \t]+/g, '$1')
+      .replace(/[ \t]+([,;)])/g, '$1')
+      .replace(/([\w\]])[ \t]+=[ \t]+/g, '$1=');
+  });
 }
 
 const declaration = /^\s*(?:(?:uniform|varying|attribute)\s+\w+\s+\w+|(?:vec[234]|float|void)\s+\w+\s*[;(=,]|#include\s+<\w+>)/m;
