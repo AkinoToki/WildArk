@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { canCombatUnitAct } from '../arts/ChemistryEngine';
 import type { PhysicsWorld, SandboxBody } from '../physics/PhysicsWorld';
 import type { PlayerController } from '../player/PlayerController';
-import { AstraDuel, astraHp as health } from './AstraDuel';
+import { AstraDuel, type AstraMove, astraHp as health } from './AstraDuel';
 import { AstraGravity } from './AstraGravity';
 import { AstraFlare } from '../visuals/AstraFlare';
 import type { AstraRig } from '../visuals/AstraRig';
@@ -36,6 +36,7 @@ export class AstraEncounter {
   private readonly gravity: AstraGravity;
   private altitude = .42;
   private age = 0;
+  private castingMove: AstraMove | null = null;
   private recovery = 0;
   unit?: SandboxBody;
   failed = false;
@@ -60,6 +61,7 @@ export class AstraEncounter {
   get pending() { return this.requested && !this.unit; }
   get engaged() { return this.requested && !this.unit?.state.destroyed; }
   get casting() { return this.brain.telegraph; }
+  get telegraphedMove() { return this.casting ? this.castingMove : null; }
 
   summon() {
     this.requested = true;
@@ -86,6 +88,7 @@ export class AstraEncounter {
     this.root.rotation.set(0, 0, 0);
     this.feet.rotation.set(0, 0, 0);
     this.brain.reset();
+    this.castingMove = null;
     this.duel = new AstraDuel();
     this.gravity.clear();
     this.recovery = this.flash = this.age = 0;
@@ -105,13 +108,23 @@ export class AstraEncounter {
     const transitioned = this.duel.sync(state, dt);
     const ready = this.canAct(player);
     if (transitioned || !ready) this.interrupt(player);
-    const raising = this.duel.next === 'horizon';
     const channeling = this.wellKind === 'major' || (this.phase === 3 && !!this.wellKind);
     this.recovery = Math.max(0, this.recovery - dt);
     const wasCasting = this.brain.clip === 'Boss_Flare';
-    // Let the 2.8 s authored motion finish before holding the channel pose.
-    this.brain.update(dt, state, player.position, ready && !this.recovery && (!channeling || wasCasting));
+    const dx = player.position.x - this.brain.x, dz = player.position.z - this.brain.z;
+    const angle = Math.atan2(dx, dz) - this.brain.yaw;
+    const context = {
+      distance: Math.hypot(dx,dz), targetAngle: Math.abs(Math.atan2(Math.sin(angle), Math.cos(angle))),
+      airborne: player.position.y > .65, active: ready,
+    };
+    const advancing = ready && !this.recovery && (!channeling || wasCasting);
+    // Choose on the first wind-up tick only. A release commits the move, but
+    // its height and animation still belong to this cast until the clip ends.
+    if (advancing && this.brain.willCast(dt)) this.castingMove = this.duel.plan(context);
+    const raising = this.castingMove === 'horizon';
+    this.brain.update(dt, state, player.position, advancing, 1, this.duel.stance(context, false));
     const cast = this.brain.clip === 'Boss_Flare';
+    if (!cast) this.castingMove = null;
     if (!wasCasting && cast) player.sound.playReady('cryo');
 
     if (ready) {
@@ -143,6 +156,7 @@ export class AstraEncounter {
 
   private interrupt(player: Actor) {
     this.brain.update(0, this.unit!.state, player.position, false);
+    this.castingMove = null;
     this.gravity.clear(true);
   }
 
@@ -151,7 +165,7 @@ export class AstraEncounter {
     if (move === 'pulse' || move === 'volley') {
       this.origin.set(0, 1.12 * poseScale - halfHeight, .78 * poseScale)
         .applyQuaternion(this.feet.quaternion).add(this.root.position);
-      const spread = move === 'pulse' ? 0 : this.phase === 2 ? 1 : 2;
+      const spread = move === 'pulse' ? 0 : this.phase === 3 ? 2 : 1;
       for (let i = -spread; i <= spread; i++) {
         this.shot.copy(this.brain.aim).y += .96;
         this.shot.sub(this.origin).normalize().applyAxisAngle(THREE.Object3D.DEFAULT_UP, .23 * i)
@@ -196,7 +210,7 @@ export class AstraEncounter {
     this.flash = state.hp < this.lastHp ? 1 : Math.max(0, this.flash - dt * 6);
     this.lastHp = state.hp;
     this.flare.update(this.brain.flareTime, highEffects);
-    this.rig.update(dt, this.brain.clip, this.flash, sun, this.brain.flareTime);
+    this.rig.update(dt, this.brain.clip, this.flash, sun, this.brain.flareTime, this.brain.backing);
     if (this.brain.fired && this.canAct(player)) this.fire(player);
   }
 }

@@ -53,7 +53,7 @@ export class AstraRig {
     this.mixer.update(0);
   }
 
-  update(dt: number, clip: AstraClip, hitFlash: number, sun?: THREE.Color, clipTime?: number): void {
+  update(dt: number, clip: AstraClip, hitFlash: number, sun?: THREE.Color, clipTime?: number, backing = false): void {
     this.hit = hitFlash;
     if (sun) this.atlas.color.setRGB(.24+.76*sun.r, .35+.72*sun.g, .40+.87*sun.b);
     if (dt <= 0) return;
@@ -67,6 +67,7 @@ export class AstraRig {
     // Blend from the current weights even if a turn interrupts another fade.
     // Absolute authored time keeps the crystals and the release on one clock,
     // including the partial first animation step at a fractional render rate.
+    this.actions.get('Walk')!.timeScale = backing ? -1 : 1;
     const flare = this.actions.get('Boss_Flare')!;
     flare.paused = clip === 'Boss_Flare' && clipTime !== undefined;
     if (flare.paused) flare.time = clipTime!;

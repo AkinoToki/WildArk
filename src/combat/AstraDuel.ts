@@ -1,35 +1,98 @@
+import { canCombatUnitAct } from '../arts/ChemistryEngine';
+import { CombatDecisionGraph, combatStance, type MoveRule } from './CombatDecisionGraph';
 import type { SandboxEntityState } from '../arts/types';
 
 export type AstraMove = 'pulse' | 'well' | 'horizon' | 'rain' | 'volley';
 export const astraHp = 900;
 export const breakDuration = 4.5;
-const sequences: Record<1 | 2 | 3, AstraMove[]> = {
-  1: ['pulse', 'well'],
-  2: ['horizon', 'volley'],
-  3: ['rain', 'volley'],
+export interface AstraContext {
+  distance: number;
+  targetAngle?: number;
+  airborne?: boolean;
+  active?: boolean;
+}
+type Skill = MoveRule<AstraMove>;
+const opener = { when: { firstDecision: true }, force: true };
+const followUp = {
+  when: { firstDecision: false, skillExecutionCount: [0, 0] }, force: true,
+} as const;
+const volley: Skill = {
+  id: 'volley', weight: 2, modifiers: [
+    { when: { tags: ['airborne'] }, multiply: 3 },
+    { when: { distance: [10, 50], targetAngle: [0, .8] }, add: 2 },
+  ],
+};
+const pulse = {
+  id: 'pulse', weight: 2, modifiers: [
+    { when: { distance: [0, 4] }, multiply: 2 },
+    { when: { selfHealth: [0, .3] }, multiply: .5 },
+  ],
+} satisfies Skill;
+const skills: Record<1 | 2 | 3, readonly Skill[]> = {
+  1: [
+    { ...pulse, modifiers: [opener, ...pulse.modifiers] },
+    { id: 'well', weight: 3, cooldown: 10, modifiers: [
+      followUp,
+      { when: { tags: ['airborne'], skillExecutionCount: [1, Infinity] }, zero: true },
+    ] },
+    volley,
+  ],
+  2: [{ id: 'horizon', weight: 5, cooldown: 12, modifiers: [opener] }, volley, pulse],
+  3: [
+    { id: 'rain', weight: 6, cooldown: 9, modifiers: [opener] },
+    volley, pulse,
+  ],
 };
 
-/** The cast clock is independent from the break clock. A cancelled cast does
- * not spend its turn. Only a successful release advances the sequence. */
+/** A telegraphed choice is held through interruption. Only a successful
+ * release commits its draw, execution count and cooldown. */
 export class AstraDuel {
   phase: 1 | 2 | 3 = 1;
   poise = 100;
   broken = 0;
-  private turn = 0;
+  private readonly graph: CombatDecisionGraph<AstraMove>;
+  private pending: Skill | null = null;
+  private state?: SandboxEntityState;
   private lastHp = astraHp;
   private controlTime: number | null = null;
   private immunity = 0;
 
-  get next() { return sequences[this.phase][this.turn]; }
+  constructor(seed?: number) {
+    this.graph = new CombatDecisionGraph(seed);
+  }
 
-  release(): AstraMove {
-    const move = this.next;
-    this.turn = (this.turn + 1) % sequences[this.phase].length;
+  stance(ctx: AstraContext, attackReady: boolean) {
+    if (this.broken > 0 || (this.state && !canCombatUnitAct(this.state))) return 'wait';
+    return combatStance(ctx, attackReady);
+  }
+
+  plan(ctx: AstraContext): AstraMove | null {
+    if (this.stance(ctx, true) !== 'attack') return null;
+    this.pending ??= this.graph.choose(skills[this.phase], {
+      ...ctx, tags: ctx.airborne ? ['airborne'] : [],
+      selfHealth: this.state ? this.state.hp / this.state.maxHp : 1,
+    });
+    return this.pending?.id ?? null;
+  }
+
+  // Older callers preview the neutral choice without locking it into a telegraph.
+  private preview(): Skill {
+    const move = this.pending ?? this.graph.choose(skills[this.phase], { distance: 6 });
+    if (!move) throw new Error('Each Astra phase needs two unrestricted fallback moves');
     return move;
   }
 
-  private drain(state: SandboxEntityState, value: number) {
-    if (this.broken > 0 || state.destroyed) return;
+  get next(): AstraMove { return this.preview().id; }
+
+  release(): AstraMove {
+    const move = this.preview();
+    this.graph.commit(move);
+    this.pending = null;
+    return move.id;
+  }
+
+  drain(state: SandboxEntityState, value: number) {
+    if (this.broken > 0 || state.destroyed || !Number.isFinite(value) || value <= 0) return;
     this.poise = Math.max(0, this.poise - value);
     if (this.poise <= 1e-6) {
       this.poise = 0;
@@ -52,7 +115,9 @@ export class AstraDuel {
   /** Observe both controller casts and later Rapier contacts. Only one of the
    * two calls per tick advances timers. Return true to reset the attack clock. */
   sync(state: SandboxEntityState, dt: number): boolean {
+    this.state = state;
     if (state.hp <= 0 || state.destroyed) return false;
+    this.graph.tick(dt);
     if (this.broken > 0) {
       this.broken -= dt;
       if (this.broken <= 1e-6) {
@@ -83,7 +148,8 @@ export class AstraDuel {
     const next = state.hp <= state.maxHp * .30 ? 3 : state.hp <= state.maxHp * .65 ? 2 : 1;
     if (next <= this.phase) return false;
     this.phase = next;
-    this.turn = 0;
+    this.pending = null;
+    this.graph.resetPhase();
     return true;
   }
 }

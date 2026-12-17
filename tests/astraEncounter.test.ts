@@ -326,3 +326,33 @@ describe('Astra in the Rapier sandbox', () => {
     expect(astra.broken).toBe(0);
   });
 });
+
+describe('Astra move intent', () => {
+  it('holds a real firing line during the last turn lock even when the target strafes', async () => {
+    await astra.summon();
+    tick(135);
+    expect(astra.telegraphedMove).toBe('pulse');
+    player.position.x += 3;
+    tick(9);
+    expect(world.enemyProjectiles).toHaveLength(1);
+    expect(world.enemyProjectiles[0].velocity.x).toBeCloseTo(0);
+    expect(astra.telegraphedMove).toBeNull();
+    tick(50);
+    expect(player.hp).toBe(5);
+  });
+
+  it('backs away when crowded, then closes from range and announces the well before release', async () => {
+    await astra.summon();
+    tick(145);
+    player.position.z = 26;
+    tick(109);
+    const near = astra.unit!.mesh.position.z;
+    expect(near).toBeLessThan(24);
+    player.position.z = 36;
+    tick(40);
+    expect(astra.unit!.mesh.position.z).toBeGreaterThan(near);
+    for (let i=0; i<240 && !astra.casting; i++) tick();
+    expect(astra.telegraphedMove).toBe('well');
+    expect(astra.wellKind).toBeNull();
+  });
+});

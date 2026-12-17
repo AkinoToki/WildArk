@@ -1,3 +1,4 @@
+import type { CombatStance } from './CombatDecisionGraph';
 import { ActionTimeline, track } from './ActionTimeline';
 import { canCombatUnitAct } from '../arts/ChemistryEngine';
 import type { SandboxEntityState } from '../arts/types';
@@ -37,6 +38,8 @@ export class AstraBrain {
   private readonly action = new ActionTimeline();
   get telegraph() { return this.action.has('telegraph'); }
   get locked() { return this.action.has('turnLock'); }
+  backing = false;
+  willCast(dt: number) { return !this.action.playing && this.clock + dt >= -1e-8; }
   private side = 1;
   private movement: 'watch' | 'approach' | 'circle' = 'watch';
   // Negative while repositioning, non-negative during the one-shot animation.
@@ -57,6 +60,7 @@ export class AstraBrain {
 
   private cancel(): void {
     this.action.clearWindows();
+    this.backing = false;
     this.aim.x = this.aim.y = this.aim.z = 0;
     this.clip = 'Idle';
     this.movement = 'watch';
@@ -65,7 +69,8 @@ export class AstraBrain {
     this.fired = false;
   }
 
-  update(dt: number, state: SandboxEntityState, player: { x: number; y: number; z: number }, active: boolean, speed = 1): void {
+  update(dt: number, state: SandboxEntityState, player: { x: number; y: number; z: number }, active: boolean,
+    speed = 1, stance?: CombatStance): void {
     if (!active || !canCombatUnitAct(state)) {
       this.cancel();
       return;
@@ -73,6 +78,7 @@ export class AstraBrain {
 
     this.fired = false;
     if (dt <= 0) return;
+    this.backing = false;
     const dx = player.x - this.x, dz = player.z - this.z;
     const distance = Math.hypot(dx, dz);
     if (!this.locked) {
@@ -85,7 +91,7 @@ export class AstraBrain {
     if (!this.action.playing) {
       this.clock += dt;
       if (this.clock < -1e-8) {
-        this.move(dt, distance);
+        this.move(dt, distance, stance);
         return;
       }
       this.action.play(flare);
@@ -106,8 +112,8 @@ export class AstraBrain {
     }
   }
 
-  private move(dt: number, distance: number): void {
-    if (this.movement === 'watch' || this.clock < -reposition || distance < 1) {
+  private move(dt: number, distance: number, stance?: CombatStance): void {
+    if (this.movement === 'watch' || this.clock < -reposition || stance === 'wait' || (distance < 1 && !stance)) {
       this.clip = 'Idle';
       return;
     }
@@ -117,7 +123,13 @@ export class AstraBrain {
     // Once close, finish circling for this cycle. Rechecking an exact distance
     // every frame would alternate walking and strafing along the boundary.
     if (distance < 3.5 || atEdge) this.movement = 'circle';
-    if (this.clock < -approach || this.movement === 'circle') {
+    const retreatBlocked = Math.hypot(x, z) > 3.6 && x * fx + z * fz < 0;
+    if (stance === 'retreat' && !retreatBlocked) {
+      this.clip = 'Walk';
+      this.backing = true;
+      fx *= -1;
+      fz *= -1;
+    } else if (stance ? stance !== 'approach' || atEdge : this.clock < -approach || this.movement === 'circle') {
       // A +Z-facing rig has local left along +X. Turn back before a sideways step
       // runs directly out of the arena and leaves the feet sliding in place.
       if ((x * fz - z * fx) * this.side > 3.5) this.side *= -1;
