@@ -37,6 +37,7 @@ import { reflectInLake } from './visuals/LakeReflection';
 import { createProceduralMaterials } from './visuals/ProceduralMaterials';
 import { HighlightBloom } from './visuals/HighlightBloom';
 import { OperatorRig } from './visuals/OperatorRig';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import rabbitUrl from './assets/characters/wildark-rabbit/Web/WildArk-Rabbit-Web.glb?url';
 import astraUrl from './assets/characters/wildark-astra/Web/WildArk-Astra-Web.glb?url';
@@ -111,7 +112,8 @@ async function bootstrap(): Promise<void> {
   const weatherBursts = new WeatherBursts(scene);
   let highEffects = true;
   const input = new InputManager(renderer.domElement);
-  const rabbit = modelUrl(rabbitUrl).then(url => new GLTFLoader().loadAsync(url)).catch(error => {
+  const characterLoader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  const rabbit = modelUrl(rabbitUrl).then(url => characterLoader.loadAsync(url)).catch(error => {
     console.warn('Unable to load the Web rabbit. Using the field operator.', error);
     return null;
   });
@@ -171,7 +173,7 @@ async function bootstrap(): Promise<void> {
   const enemies = new FieldEnemies(physics);
   const operatorLighting = { sun: atmosphere.sunLight, flash: feedback.light, time: foliage.time };
   const astra = new AstraEncounter(physics, async () => {
-    const asset = await new GLTFLoader().loadAsync(await modelUrl(astraUrl));
+    const asset = await characterLoader.loadAsync(await modelUrl(astraUrl));
     return new AstraRig(asset, operatorLighting);
   });
   const supplies = new AstraSupplies(physics);

@@ -7,7 +7,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "build:offline": "npm run build && node scripts/offline.mjs",
+    "build:offline": "npm run build -- --mode offline && node scripts/offline.mjs",
+    "textures": "node scripts/refresh-atlases.mjs",
     "preview": "vite preview",
     "test": "vitest run"
   },
@@ -17,6 +18,7 @@
   },
   "devDependencies": {
     "@types/three": "^0.174.0",
+    "meshoptimizer": "0.18.1",
     "typescript": "^5.7.3",
     "vite": "^6.2.0",
     "vitest": "^3.0.8"

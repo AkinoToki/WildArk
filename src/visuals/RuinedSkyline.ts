@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { landscapeLod } from './LandscapeLod';
-import ruinsUrl from '../assets/HighriseRuins.webp?inline';
+import ruinsUrl from '../assets/HighriseRuins.webp?url';
 import { reflectInLake } from './LakeReflection';
 import valleyAir from './ValleyAir.glsl?raw';
 

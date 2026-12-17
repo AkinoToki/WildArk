@@ -158,7 +158,9 @@
 - `RabbitRig.ts` 处理朝向、接地、杖柄与滑翔翼。预览和生命值归零时，`AnimationMixer` 单独驱动 `Defeated_WildArk` 的全部 300 条轨道，暂停程序动画。从 `FX` 面板播放约 6.73 秒的完整预览，结束时恢复控制。生命值归零时动作停在第 54 帧的低头姿态，按 `Backspace` 重置。
 - `SlopeStance.ts` 分别采样左右脚下的高度与法线，调整膝盖、脚踝和杖尖。冲刺急停会收步，转身时头肩跟进，翻越时抓住边缘再撑起。滑翔落地时先让脚掌触地，再收翼。
 - 跑停和落地时重心会先下沉再恢复。滑翔转向时两翼同步倾斜。`FlightWake.ts` 记录翼尖或杖环的世界坐标，绘制两道渐隐的尾迹。着地或重置时清空轨迹。
-- 常规构建单独输出两个带哈希的 Web GLB。离线版将两个模型与 Rapier WASM 分别无损压缩后嵌入 HTML。浏览器通过 `DecompressionStream` 在本地解压，Astra 延迟到首次挑战时解压。仓库内的 4K GLB、FBX 和 Blender 工程不进入网页包。
+- 原始 Web GLB 用于开发和骨架回归测试。生产构建使用 Meshopt 无损压缩几何、索引、蒙皮和动画，内嵌 2048 × 2048 的 Q91 有损 WebP。生成的主角与 Astra 模型分别约为 1.48 MB、1.99 MB。Astra 在首次挑战时加载。4K GLB、FBX 和 Blender 工程均不进入网页包。
+- 常规构建把 Three.js、HUD、Rapier 和 WASM 分开缓存。离线构建保留单模块，模型和 WASM 用 gzip 嵌入 HTML，由浏览器通过 `DecompressionStream` 本地解压。Astra 延迟至首次挑战时解压。
+- 更换两个 Web GLB 的内嵌 PNG 后，在有 ImageMagick 7 的机器运行 `npm run textures`，提交 `src/assets/runtime/` 下按源图哈希命名的新 WebP。构建会忽略旧图，缺少匹配纹理时使用原始 GLB 并提示。常规开发、构建和离线运行都不需要 ImageMagick。
 
 ## 本地运行与测试
 
@@ -174,7 +176,12 @@ npm run build:offline  # 另生成 dist/WildArk.html，可直接在支持 WebGL 
 
 ## Unity 迁移架构说明
 
-本项目数据层与逻辑层严格遵循四层正交抽象，方便直接迁入 Unity (URP)：
+`PlayerController` 负责输入顺序和共享角色状态。迁移时可按职责拆分为移动、施术和视角三个组件，单独适配物理查询与渲染。
+
+- `src/player/PlayerLocomotion.ts` 处理地面、攀爬、闪避、滑翔和御杖运动
+- `src/player/ArtsCaster.ts` 处理挥杖、点涂、蓄力与 SP 消耗
+- `src/player/PlayerCamera.ts` 处理视角输入、锁定和跟随镜头
+- `src/combat/EnemyAI.ts` 计算巡逻与攻击意图，`FieldEnemies.ts` 在物理步后判定命中
 - `data/*.json` → 直接映射为 Unity `ScriptableObject` 配置资产
 - `src/arts/EnergyCircuit.ts` → Layer 1 源石回路 SP 系统
 - `src/arts/ChemistryEngine.ts` → Layer 3 & 4 刺激载荷与世界受术特质反应矩阵
