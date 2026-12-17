@@ -1,3 +1,4 @@
+import { cloudLight } from './CloudLight';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { reflectInLake } from './LakeReflection';
@@ -144,6 +145,9 @@ export function createWindbreak(light: Record<string, THREE.IUniform>): THREE.Gr
   const mat = new THREE.ShaderMaterial({
     side: THREE.DoubleSide, uniforms: {...light, uBrush:{value:sprayMap()}, uFieldWeather:fieldWeather},
     vertexShader: `
+      ${cloudLight}
+      uniform sampler2D uPigment;
+      varying float vGap;
       attribute vec3 root;
       attribute vec4 spray;
       uniform float uTime;
@@ -164,6 +168,7 @@ export function createWindbreak(light: Record<string, THREE.IUniform>): THREE.Gr
         vUv = vec2(position.x * mix(-1.,1.,step(.38,spray.w)), position.y) * .5+.5;
         vSeed = vec3(spray.zw, distance(cameraPosition,root));
         vAxis = right;
+        vGap = cloudVisibility(uPigment,root);
         gl_Position = projectionMatrix*viewMatrix*vec4(p,1.);
       }`,
     fragmentShader: `
@@ -171,6 +176,7 @@ export function createWindbreak(light: Record<string, THREE.IUniform>): THREE.Gr
       varying vec3 vSeed;
       varying vec3 vAxis;
       uniform sampler2D uBrush;
+      varying float vGap;
       uniform vec4 uFieldWeather;
       uniform vec3 uHorizon,uSunDir,uSunColor;
       uniform float uNight;
@@ -187,6 +193,7 @@ export function createWindbreak(light: Record<string, THREE.IUniform>): THREE.Gr
         // Transmitted light breaks across the tips of each painted spray.
         float edge = smoothstep(.7,.98,sun) * (1.-smoothstep(.52,.97,stamp.a));
         leaf += vec3(.40,.48,.096)*uSunColor * edge;
+        leaf *= mix(vec3(.38,.49,.65),vec3(1.10,1.08,1.),vGap);
         leaf = mix(leaf,vec3(.009,.018,.029)+wash*vec3(.008,.013,.014)+catchlight*.025,uNight);
         leaf *= mix(vec3(1.),vec3(.75,.82,.92),uFieldWeather.y*(1.-catchlight));
         vec3 air = uHorizon*vec3(.42,.52,.59);

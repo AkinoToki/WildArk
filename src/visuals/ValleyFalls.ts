@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { WeatherState } from '../core/Weather';
+import { cloudLight, cloudUniforms } from './CloudLight';
 import { getBrushField } from './BrushField';
 import { reflectInLake } from './LakeReflection';
 import { SurfacePaint, weatherSurface } from './Weathering';
@@ -105,7 +106,7 @@ function cascade() {
   sheet(1.5,.88,8.3,true);
 
   // Half-overlapping puffs, soft in both axes, batched with the ribbons.
-  for (const [dx,y,z,r] of [[-1,11,-68,6],[3,11,-66,5],[1,11,-64,8]]) {
+  for (const [dx,y,z,r] of [[-1,12,-68,6],[3,12,-66,5],[1,11,-64,8],[-2,14,-66,4],[4,14,-65,4.5]]) {
     const i = positions.length/3;
     for (const u of [-1,1]) for (const v of [-1,1]) {
       positions.push(lip.x+dx,y,z);
@@ -131,6 +132,7 @@ const vertexShader = /* glsl */`
   attribute vec3 stream;
   uniform float flow, runoff, gust;
   varying vec4 vStream;
+  varying vec3 world;
   void main() {
     vec3 p = position;
     float t = max(0.,uv.y);
@@ -141,11 +143,15 @@ const vertexShader = /* glsl */`
       p.x += t*t*(.49 + 1.3*gust + .22*sin(flow*3.7 - t*7.3 + phase));
       p.z += t*(1.2*runoff + .2*sin(12.*t - flow*4. + phase));
     } else if (spray) {
-      p.x += gust*2.4 + sin(flow*.7+phase);
-      p.y += .65*sin(flow*1.2+phase);
+      // Lift spray off the plunge pool. High wisps travel farther downwind.
+      float lift = .5 + .5*sin(flow*1.2+phase);
+      p.xz += vec2(.8,-.6) * (gust*(1.+.75*(p.y-10.)) + .7*lift);
+      p.y += lift*(1.+runoff);
+      vec2 size = stream.z*vec2(1.25,.68+.24*runoff);
+      p += vec3(uv*size,0.) * mat3(viewMatrix);
     }
     vec4 mvPosition = modelViewMatrix * vec4(p,1.);
-    if (spray) mvPosition.xy += uv*stream.z*vec2(1.25,.7+.27*runoff);
+    world = p;
     vStream = vec4(uv,phase,stream.z);
     gl_Position = projectionMatrix * mvPosition;
     #include <fog_vertex>
@@ -154,17 +160,24 @@ const vertexShader = /* glsl */`
 
 const fragmentShader = /* glsl */`
   #include <fog_pars_fragment>
+  ${cloudLight}
   uniform sampler2D pigment;
+  uniform vec3 key;
   uniform float flow, runoff, gust, veil, detail;
   varying vec4 vStream;
+  varying vec3 world;
   void main() {
     vec2 p = vStream.xy;
     float phase = vStream.z;
-    vec3 light = vec3(1.);
-    #ifdef USE_FOG
-      light = mix(vec3(.02,.05,.11),fogColor*1.8+.32,
-        smoothstep(.12,.43,max(fogColor.r,fogColor.g)));
-    #endif
+    // Forward scatter at grazing angles. Use the actual light slope and
+    // cloud projection, including the height of each spray fragment.
+    vec3 sun = normalize(vec3(waDeck.x,1.,waDeck.y));
+    float mu = max(0.,dot(normalize(world-cameraPosition),sun));
+    float scatter = mu*mu*mu*mu;
+    float gap = cloudVisibility(pigment,world) * (1.-.7*waDeck.z);
+    vec3 fill = mix(vec3(.41,.58,.76),vec3(.042,.092,.168),waDeck.w);
+    vec3 beam = key * gap * (1.-.90*waDeck.w);
+    vec3 light = fill + beam*(.49+.58*scatter);
     vec3 color;
     float alpha;
     if (vStream.w < -1.5) {
@@ -172,20 +185,34 @@ const fragmentShader = /* glsl */`
       float r = dot(p,p)+.19*(wave.r-.5);
       color = light*mix(vec3(.05,.26,.32),vec3(.58,.78,.83),
                         1.-smoothstep(.0,.63,r+.23*(wave.g-.5)));
+      // Rings open from the impact point as the stream swells.
+      // At y=10.84 the main sheet has travelled ~.93 of its flight.
+      vec2 q = p - vec2(-.065+.125*gust,.143+.185*runoff);
+      float d = length(q) + .09*(wave.r-.5);
+      float ripple = smoothstep(.53,.94,sin(27.*d-6.*flow+wave.g));
+      color += light*(.32+.44*ripple)*(1.-smoothstep(.13,.77,d));
       alpha = .97*(1.-smoothstep(.85,.94,r));
     } else if (vStream.w>0.) {
-      vec4 wash = texture2D(pigment,p*.31+vec2(phase*.27-flow*(.044+.05*gust),-.08*flow));
-      float density = 1.-smoothstep(.02,1.,dot(p,p)+.48*(wash.r-.46));
-      alpha = detail * density * (.42+.13*runoff+.08*veil);
-      color = light*vec3(.78,.94,1.);
+      vec2 uv = p*.36 + vec2(phase*.27-.033*waCloudTime,-.083*flow);
+      float wash = texture2D(pigment,uv).r;
+      float curl = texture2D(pigment,uv.yx*2.2+.12*wash-.039*flow).r;
+      float front = dot(p,p)+1.08*(wash-.5)+.57*(curl-.5);
+      float density = (1.-smoothstep(-.12,.86,front))*(1.-smoothstep(.68,1.,dot(p,p)));
+      float airy = smoothstep(11.,18.,world.y);
+      float edge = smoothstep(.14,.76,front);
+      alpha = detail * density * (.42+.16*runoff+.13*veil) * (1.-.24*airy);
+      color = fill*vec3(.77,.92,1.) + beam*(.23+scatter*(.62+1.85*edge+1.12*airy));
     } else {
-      vec2 drift = vec2(p.y*.69-flow*.31,p.x*.14+phase*.15);
+      vec2 drift = vec2(p.y*.69-flow*.31,p.x*.19+phase*.15+.006*sin(3.*flow-7.*p.y+phase));
       vec4 brush = texture2D(pigment,drift);
       vec4 streak = texture2D(pigment,drift*vec2(.53,2.4)+vec2(-flow*.035,.62));
-      float edge = abs(p.x)+.35*(brush.r-.43)+.24*(streak.g-.5);
-      float foam = smoothstep(.41,.62,.59*brush.r+.41*streak.g);
+      float edge = abs(p.x)+.46*(brush.r-.43)+.35*(streak.g-.5);
+      float foam = smoothstep(.36,.58,.66*brush.r+.34*streak.g);
       float crest = 1.-smoothstep(.0,.21,abs(p.y));
-      color = light*mix(vec3(.19,.54,.68),vec3(1.),clamp(.1+.76*foam+.55*crest,0.,1.));
+      float hit = smoothstep(.68,.95,p.y+.19*(brush.r-.5));
+      float white = clamp(.66*foam+.62*crest+.58*hit+.12*edge,0.,1.);
+      color = light*mix(vec3(.095,.47,.66),vec3(1.),white);
+      color += beam*(.27*crest+.46*hit+.24*foam*scatter);
       alpha = (1.-smoothstep(.74,1.,edge))*(.7+.24*foam+.08*runoff);
       float upstream = smoothstep(.0,.015,-p.y);
       color = mix(color,light*vec3(.07,.28,.34)*(.78+.48*foam),upstream);
@@ -200,21 +227,24 @@ const fragmentShader = /* glsl */`
 `;
 
 export class ValleyFalls {
-  private readonly root = new THREE.Group();
+  readonly root = new THREE.Group();
+  readonly shelf = shelf();
   private readonly falls = cascade();
   private readonly uniforms = {
+    ...cloudUniforms, key:{value:new THREE.Color()},
     ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
     pigment:{value:getBrushField()}, flow:{value:0}, runoff:{value:0},
     gust:{value:0}, veil:{value:0}, detail:{value:1},
   };
 
-  constructor(scene:THREE.Scene) {
+  constructor(scene:THREE.Scene, liveSunColor?:THREE.Color) {
+    if (liveSunColor) this.uniforms.key.value = liveSunColor;
     const material = new THREE.ShaderMaterial({
       uniforms:this.uniforms, vertexShader, fragmentShader, fog:true,
       transparent:true, depthWrite:false, side:THREE.DoubleSide, forceSinglePass:true,
     });
     this.root.name = 'ValleyFalls';
-    this.root.add(shelf(),new THREE.Mesh(this.falls.geometry,material));
+    this.root.add(this.shelf,new THREE.Mesh(this.falls.geometry,material));
     reflectInLake(this.root);
     scene.add(this.root);
   }

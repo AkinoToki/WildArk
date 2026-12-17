@@ -118,6 +118,7 @@ export class AtmosphereController {
 
   private readonly backdrop: EnvironmentBackdrop;
   setCloudDetail(fine: boolean) { this.backdrop.setCloudDetail(fine); }
+  addTreeline(spring: THREE.BufferGeometry) { this.scene.add(this.backdrop.treeline(spring)); }
   get skyline() { return this.backdrop.skyline; }
   private starMat!: THREE.ShaderMaterial;
   private starPoints!: THREE.Points;

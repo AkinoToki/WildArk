@@ -154,7 +154,8 @@ async function bootstrap(): Promise<void> {
   },weather.state);
   await physics.init();
   const rainField = new RainField(scene,physics);
-  const falls = new ValleyFalls(scene);
+  const falls = new ValleyFalls(scene, atmosphere.liveSunColor);
+  atmosphere.addTreeline(falls.shelf.geometry);
 
   // 4. Interactive GLSL Water & Wind-Swept Meadow Foliage
   water = new InteractiveWater(physics.waterBounds, atmosphere.skyline);
@@ -166,6 +167,7 @@ async function bootstrap(): Promise<void> {
   const belt = createRuinBelt(mats.nightWindowWarm);
   reflectInLake(belt);
   foliage.shadeStructures(belt);
+  foliage.shadeStructures(falls.root);
   for (const light of [atmosphere.hemiLight, atmosphere.sunLight, atmosphere.rimLight, atmosphere.bounceLight]) {
     reflectInLake(light);
   }

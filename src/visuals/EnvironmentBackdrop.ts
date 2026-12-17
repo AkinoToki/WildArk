@@ -1,3 +1,4 @@
+import { treeline } from './Treeline';
 import { cloudLight, cloudUniforms, moveClouds, setCloudLight } from './CloudLight';
 import cloudscape from './Cloudscape.glsl?raw';
 import { DRY, type WeatherState } from '../core/Weather';
@@ -240,6 +241,10 @@ function cliffSwifts(uniforms: Record<string, THREE.IUniform>): THREE.Mesh {
 }
 
 export class EnvironmentBackdrop {
+  private readonly slopes = buildEscarpments();
+  treeline(spring: THREE.BufferGeometry) {
+    return treeline(this.slopes, spring, this.uniforms, skyUniforms + cloudLight + valleyAir);
+  }
   readonly skyline: SkylineReflection;
   readonly reflectionScene = new THREE.Scene();
   private readonly uniforms = {
@@ -291,15 +296,17 @@ export class EnvironmentBackdrop {
         gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
       }
     `;
-    const shelves = new THREE.Mesh(buildEscarpments(), new THREE.ShaderMaterial({
+    const shelves = new THREE.Mesh(this.slopes, new THREE.ShaderMaterial({
       uniforms: this.uniforms,
       side: THREE.DoubleSide,
       vertexShader: `
-        attribute float turf;
+        attribute float turf, shelter;
+        varying float vShelter;
         varying float vTurf;
         varying vec3 vWorld;
         void main() {
           vTurf = turf;
+          vShelter = shelter;
           vWorld = position;
           gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.);
         }`,
