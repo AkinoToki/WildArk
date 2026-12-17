@@ -180,6 +180,14 @@ export class SoundSynth {
     });
   }
 
+  public playStarBolt(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    this.layer(ctx, 'bandpass', 4700, 930, .13, .13);
+    this.layer(ctx, 'sine', 880, 1760, .105, .18);
+    this.layer(ctx, 'triangle', 2637, 2618, .21, .042, .042);
+  }
+
   public playSingularity(overload: boolean): void {
     const ctx = this.ensureContext();
     if (!ctx) return;

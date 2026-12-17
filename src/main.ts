@@ -1,3 +1,5 @@
+import type { AstraArts } from './player/AstraArts';
+import type { AstraArtsHud } from './ui/AstraArtsHud';
 import { addRouteVerge } from './visuals/RouteVerge';
 import { FieldRecords, formatBest } from './core/FieldRecords';
 import { defaultGraphics, loadGraphics, FramePacer, RenderScale } from './core/GraphicsSettings';
@@ -230,7 +232,10 @@ async function bootstrap(): Promise<void> {
     beacon.update(foliage.windTime, trial.levels, trial.restored);
   }
 
+  let astral: AstraArts | undefined;
+  let astralHud: AstraArtsHud | undefined;
   function resetArena(): void {
+    astral?.reset();
     energy.resetCore();
     hud.clearTransient();
     effects?.reset();
@@ -260,8 +265,13 @@ async function bootstrap(): Promise<void> {
 
   const player = new PlayerController(scene, camera, physics, energy, sound);
   const operators = new OperatorSwitch(async () => {
-    const [asset,{AstraOperator}] = await Promise.all([loadAstra(),import('./visuals/AstraOperator')]);
-    return new AstraOperator(player,asset,operatorLighting);
+    const [asset,{AstraOperator},{AstraArts},{AstraArtsHud}] = await Promise.all([
+      loadAstra(),import('./visuals/AstraOperator'),import('./player/AstraArts'),import('./ui/AstraArtsHud'),
+    ]);
+    const operator = new AstraOperator(player,asset,operatorLighting);
+    astral = new AstraArts(scene,player,(point,radius) => effects?.marks.star(point,radius));
+    astralHud = new AstraArtsHud(app);
+    return operator;
   });
   player.damage.onHit = (point, direction) => {
     impact({ kind: 'hurt', phase: 'thermal', position: point, direction, strength: .84, radius: 1.1 });
@@ -510,6 +520,7 @@ async function bootstrap(): Promise<void> {
       sound.playUiSwitch();
     } else if (retryAstra(astra, supplies, player, destination === 'astra', snap)) {
       operators.cancel();
+      astral?.reset();
       records.resetFight();
       input.clearHeldInputs();
       snap = input.sample(0);
@@ -541,7 +552,7 @@ async function bootstrap(): Promise<void> {
     else if (change) {
       hud.setOperator(operators.asAstra);
       sound.playUiSwitch();
-      hud.pushLog(operators.asAstra ? 'Astra 已接替　B 切回 PRISM' : 'PRISM 已接替　B 切回 Astra');
+      hud.pushLog(operators.asAstra ? 'Astra　空中按住 Shift 悬浮 · X 星矢 · Z 引力井' : 'PRISM 已接替　B 切回 Astra');
     }
     const candidate = canSwitch ? phaseCandidate(snap.tabMotion) : undefined;
     if (candidate && !wheelOpen) player.setPhase(candidate);
@@ -552,6 +563,7 @@ async function bootstrap(): Promise<void> {
     const poseDt = feedback.beginFrame(rawDt, worldScale < 1 || player.locomotion === 'defeated');
     effects?.flashes.update(scaledDt, rawDt);
     player.update(rawDt, snap, wheelOpen, poseDt);
+    astral?.prepare(scaledDt,snap);
     operators.update(poseDt, feedback.operatorLight(atmosphere.liveSunColor, player.position), rig);
 
     if (player.position.y <= physics.waterBounds.surfaceY && physics.isInWater(player.position)) {
@@ -567,9 +579,12 @@ async function bootstrap(): Promise<void> {
     astra.beforeStep(scaledDt, player);
     if (astra.unit && astra.engaged) supplies.update(scaledDt, player.position);
     enemies.beforeStep(scaledDt, player, !!astra.unit, astra.pending);
+    astral?.beforeStep(scaledDt);
     physics.step(scaledDt, player.damage);
     enemies.afterStep(scaledDt, player);
     astra.afterStep(scaledDt, player, atmosphere.liveSunColor, highEffects);
+    // Resolve enemy counterplay first if both fields catch the same object.
+    astral?.afterStep(scaledDt,highEffects);
     astra.updateWanderer(scaledDt, player, atmosphere.liveSunColor, operators.asAstra);
     const unit = astra.unit;
     const wasUnlocked = records.astraUnlocked;
@@ -612,7 +627,7 @@ async function bootstrap(): Promise<void> {
         hud.pushLog('泰拉晴空复苏　3 / 3　前往 SKY+ 拾取强化谐振核心', 'cryo', 'highland_restored');
       }
     }
-    effects?.preview.update(player, camera, snap.aimHeld && !wheelOpen, rawDt);
+    effects?.preview.update(player, camera, snap.aimHeld && !wheelOpen && !astral?.placing, rawDt);
     foliage.wind.update(scaledDt, player, physics);
     foliage.syncReactions();
     grassFire.update(scaledDt, foliage.windTime);
@@ -647,21 +662,27 @@ async function bootstrap(): Promise<void> {
     const well = astra.wellLight(player.position);
     const pull = well?.major && !well.collapse
       ? 1 - THREE.MathUtils.smoothstep(player.position.distanceTo(well.center), 2, well.pullRange) : 0;
-    feedback.lights.update(scaledDt,player.position,physics,well);
+    // Share the existing light. Only an enemy well may pull the camera.
+    const friendly = astral?.well.lightSource;
+    const glow = friendly && (!well || (!well.collapse && (friendly.collapse ||
+      player.position.distanceToSquared(friendly.center) < player.position.distanceToSquared(well.center))))
+      ? friendly : well;
+    feedback.lights.update(scaledDt,player.position,physics,glow);
     effects?.art.update(scaledDt, rawDt);
     feedback.update(scaledDt,rawDt,player,pull);
     feedback.applyCamera(camera, snap.aimHeld);
     const hudState = player.getHudState();
     hudState.aiming = snap.aimHeld && !wheelOpen && player.locomotion !== 'defeated' && player.locomotion !== 'rolling';
-    hudState.castLabel = effects?.preview.label ?? '';
-    if (effects?.preview.blocked) hudState.castCost = 0;
+    hudState.castLabel = astral?.placing ? (astral.placementValid ? '松开 Z 投放' : '无落点') : effects?.preview.label ?? '';
+    if (astral?.placing || effects?.preview.blocked) hudState.castCost = 0;
     hud.setWheelOpen(wheelOpen && player.hp > 0, candidate ?? player.activePhase);
     hud.update(rawDt, hudState, arena.landmarks, camera);
     flightHud.update(player);
+    if (astral) astralHud?.update(player,astral,wheelOpen);
     highlandHud.update(highlands,player);
     const cutaway = reveal.update(rawDt, snap, feedback.motion, camera.aspect);
     lakeHud.update(trial, player.position, camera, !wheelOpen && player.locomotion !== 'defeated', !!cutaway);
-    contextHint.update(player,!cutaway && !wheelOpen && !snap.aimHeld);
+    contextHint.update(player,!cutaway && !wheelOpen && !snap.aimHeld,astral?.placing && astral.placementValid);
     draw(elapsed, cutaway, cutaway ? 0 : feedback.speedFeel);
     feedback.restoreCamera(camera);
     requestAnimationFrame(frame);

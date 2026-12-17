@@ -1,6 +1,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import type { PhysicsWorld, SandboxBody } from '../physics/PhysicsWorld';
+import { intakeRing, overloadRays } from '../visuals/WellGuide';
 import { SingularityVfx } from '../visuals/SingularityVfx';
 import type { WellGlow } from '../visuals/FieldLights';
 import { canOverload, crossesCore, pullDelta } from './Singularity';
@@ -9,37 +10,12 @@ export const playerWellDuration = 3;
 const pullRange = 8, coreRadius = .64, burstRadius = 4.8;
 const { smoothstep } = THREE.MathUtils;
 
-// Four inward-facing ice-blue pointers distinguish a friendly well from the
-// boss's ground danger rings. One unlit draw, following the floating disk.
-function intakeRing() {
-  const points: number[] = [];
-  const at = (angle: number, radius: number) =>
-    points.push(Math.cos(angle) * radius, 0, Math.sin(angle) * radius);
-  for (let i = 0; i < 4; i++) {
-    const a = i * Math.PI / 2;
-    at(a, .79); at(a - .078, 1); at(a, .95);
-    at(a, .79); at(a + .078, 1); at(a, .95);
-    for (let j = 0; j < 20; j++) {
-      const b = a + .124 + j * .066, c = b + .066;
-      at(b, .987); at(c, .987); at(c, 1);
-      at(b, .987); at(b, 1); at(c, 1);
-    }
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
-  const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
-    color: 0xa4f6ff, side: THREE.DoubleSide, depthWrite: false, transparent: true,
-    toneMapped: false, forceSinglePass: true,
-  }));
-  mesh.renderOrder = 3;
-  return mesh;
-}
-
 /** The operator owns a single field. No player capsule or scripted boss
  * movement is redirected. All fuel must actually enter the event horizon. */
 export class PlayerWell {
   private readonly view = new SingularityVfx();
   private readonly ring = intakeRing();
+  private readonly rays = overloadRays();
   private readonly glow: WellGlow = { center: this.view.root.position, radius: coreRadius, age: 0, collapse: 0 };
   private starts = new WeakMap<SandboxBody, { from: THREE.Vector3; lifted: boolean }>();
   private readonly impulse = new THREE.Vector3();
@@ -49,7 +25,7 @@ export class PlayerWell {
 
   constructor(private readonly scene: THREE.Scene, private readonly physics: PhysicsWorld) {
     this.view.root.name = 'Astra · Operator well';
-    this.view.root.add(this.ring);
+    this.view.root.add(this.ring,this.rays);
   }
 
   get active() { return !!this.view.root.parent && !this.glow.collapse; }
@@ -170,6 +146,12 @@ export class PlayerWell {
     this.view.update(age, playerWellDuration, coreRadius, highEffects, collapse);
     const closing = collapse ? 0 : smoothstep(age, playerWellDuration - .25, playerWellDuration);
     this.view.root.scale.multiplyScalar(1 - .87 * closing);
+    // Keep the blast legible even when large pieces of cargo hide the core.
+    const open = smoothstep(collapse,.17,.69);
+    this.rays.visible = collapse > .17 && collapse < .88;
+    this.rays.scale.setScalar(.32+open*3.9);
+    this.rays.material.opacity = smoothstep(collapse,.17,.35)*(1-smoothstep(collapse,.45,.88));
+    this.ring.material.color.setHex(collapse ? 0xffe7a2 : 0xa4f6ff);
     this.ring.position.y = -.55;
     this.ring.rotation.y = age * .82;
     this.ring.scale.setScalar(collapse ? 1 + (burstRadius / coreRadius - 1) * smoothstep(collapse, .24, .76)

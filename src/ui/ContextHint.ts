@@ -5,6 +5,7 @@ import type { PlayerController } from '../player/PlayerController';
 import './contextHint.css';
 
 const hints = {
+  well: '松开 <kbd>Z</kbd>投放　·　吸入爆裂源石簇可过载',
   climb: '<kbd>W</kbd>迎墙攀爬　·　<kbd>Space</kbd>蹬墙跳',
   passage: '<kbd>C</kbd>蹲行　·　<kbd>V</kbd>翻滚穿过',
   glide: '<kbd>Space</kbd>展开滑翔翼，借热气流升空',
@@ -72,8 +73,8 @@ export class ContextHint {
     app.querySelector('#wa-hud')!.append(this.slot);
   }
 
-  update(player: PlayerController, canShow: boolean): void {
-    const action = canShow ? contextAction(this.physics, player) : null;
+  update(player: PlayerController, canShow: boolean, placingWell = false): void {
+    const action = !canShow ? null : placingWell ? 'well' : contextAction(this.physics, player);
     if (this.current === action) return;
     this.current = action;
     this.slot.hidden = !action;

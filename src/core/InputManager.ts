@@ -26,6 +26,11 @@ export interface InputSnapshot {
   resetPressed: boolean;
   retryPressed?: boolean;
   operatorPressed?: boolean;
+  starPressed?: boolean;
+  starHeld?: boolean;
+  wellPressed?: boolean;
+  wellHeld?: boolean;
+  wellReleased?: boolean;
   previewDefeatPressed: boolean;
   toggleHintsPressed: boolean;
   cyclePhasePressed: boolean;
@@ -58,6 +63,7 @@ export class InputManager {
   public onEscapePressed?: () => void;
   public onCodexPressed?: () => void;
   private previewQueued = false;
+  private wellReleased = false;
 
   public queueDefeatPreview(): void { this.previewQueued = true; }
 
@@ -69,7 +75,7 @@ export class InputManager {
   public clearHeldInputs(): void {
     this.keysDown.clear();
     this.keysPressed.clear();
-    this.previewQueued = false;
+    this.previewQueued = this.wellReleased = false;
     this.clearMouse();
   }
 
@@ -101,6 +107,15 @@ export class InputManager {
     }
   }
 
+  // An actual Z release commits the preview. Losing focus must only dismiss it.
+  private cancelAstraInput(): void {
+    for (const key of ['KeyX', 'KeyZ']) {
+      this.keysPressed.delete(key);
+      this.keysDown.delete(key);
+    }
+    this.wellReleased = false;
+  }
+
   private clearMouse(): void {
     this.tabMotion = undefined;
     this.lmbHeld = this.lmbPressed = this.lmbReleased = this.aimedRelease = false;
@@ -111,7 +126,7 @@ export class InputManager {
 
   private bindEvents(): void {
     window.addEventListener('keydown', (e) => {
-      if ((e.code === 'KeyN' || e.code === 'KeyB') && (e.repeat || e.ctrlKey || e.altKey || e.metaKey)) return;
+      if (['KeyN','KeyB','KeyX','KeyZ'].includes(e.code) && (e.repeat || e.ctrlKey || e.altKey || e.metaKey)) return;
       // Handle the dialog in the keyboard gesture so the browser can restore pointer lock.
       if (e.code === 'KeyJ' && !e.ctrlKey && !e.altKey && !e.metaKey) {
         if (!e.repeat) this.onCodexPressed?.();
@@ -133,11 +148,13 @@ export class InputManager {
 
       if (e.code === 'Escape') {
         this.cancelWheel();
+        this.cancelAstraInput();
         this.onEscapePressed?.();
       }
     });
 
     window.addEventListener('keyup', (e) => {
+      if (e.code === 'KeyZ' && this.keysDown.has(e.code)) this.wellReleased = true;
       this.keysDown.delete(e.code);
     });
 
@@ -148,6 +165,7 @@ export class InputManager {
       this.firstLockedMove = this.pointerLocked;
       if (!this.pointerLocked) {
         this.cancelWheel();
+        this.cancelAstraInput();
         this.clearMouse();
       }
       this.lockChangedAt = performance.now();
@@ -256,6 +274,11 @@ export class InputManager {
       resetPressed: this.keysPressed.has('Backspace'),
       retryPressed: this.keysPressed.has('KeyN'),
       operatorPressed: this.keysPressed.has('KeyB'),
+      starPressed: this.keysPressed.has('KeyX'),
+      starHeld: this.keysDown.has('KeyX'),
+      wellPressed: this.keysPressed.has('KeyZ'),
+      wellHeld: this.keysDown.has('KeyZ'),
+      wellReleased: this.wellReleased,
       previewDefeatPressed: this.previewQueued,
       toggleHintsPressed: this.keysPressed.has('KeyH'),
       cyclePhasePressed: this.keysPressed.has('KeyE'),
@@ -267,7 +290,7 @@ export class InputManager {
 
     // Reset per-frame edge states
     if (!snap.tabHeld) this.tabMotion = undefined;
-    this.previewQueued = false;
+    this.previewQueued = this.wellReleased = false;
     this.keysPressed.clear();
     this.lmbPressed = false;
     this.lmbReleased = false;

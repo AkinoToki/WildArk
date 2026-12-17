@@ -1,0 +1,35 @@
+.wa-astral:not([hidden]) {
+  position:absolute; inset:auto 0 calc(100% + 14px);
+  display:grid; grid-template-columns:1.08fr .84fr 1.24fr; gap:3px;
+  color:#e6f6ff; font:700 12px var(--font-ui); white-space:nowrap;
+}
+.wa-astral div {
+  --tint:#8ce7ff;
+  display:flex; gap:5px; align-items:center; justify-content:center;
+  padding:6px 0 8px;
+  background:linear-gradient(90deg,var(--tint) var(--fill),#50769770 var(--fill)) bottom/100% 3px no-repeat,
+    linear-gradient(110deg,#132239f5,#142f59df);
+}
+.wa-astral kbd { font:800 12px/17px var(--font-mono); padding:0 4px; color:#101f33; background:var(--tint); }
+.wa-astral svg { width:19px; fill:var(--tint); }
+.wa-astral b { font-variant-numeric:tabular-nums; }
+.wa-astral .live { --tint:white; background-color:#1e72f1; box-shadow:inset 0 -10px 18px #1378ff70; }
+.wa-astral .spent { color:#c3d3e9; }
+.wa-astral .spent :is(svg,kbd) { opacity:.63; }
+.wa-astral .burst { --tint:#ffeb9f; color:var(--tint); }
+.wa-astral .invalid { --tint:#ffab91; color:var(--tint); }
+/* Give hip fire a small aim point. The lock and RMB reticles take precedence. */
+.wa-hud:has(.wa-astral:not([hidden])) #wa-focus[hidden] + .wa-reticle:not(.aiming)::after {
+  content:''; visibility:visible; width:4px; height:4px; transform:rotate(45deg);
+  background:white; border:1px solid #192c4c9e; position:absolute;
+}
+@media(max-width:960px),(max-height:520px) {
+  .wa-astral:not([hidden]) { font-size:11px; }
+  .wa-astral div { gap:3px; padding:4px 0 6px; }
+  .wa-astral svg { width:14px; }
+  .wa-astral kbd { padding:0 2px; font-size:11px; }
+}
+@media(max-width:650px) {
+  .wa-astral:not([hidden]) { width:226px; left:auto; bottom:calc(100% + 10px); }
+  .wa-astral svg { display:none; }
+}

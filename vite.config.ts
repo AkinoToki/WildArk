@@ -23,6 +23,7 @@ export default defineConfig(({ mode }) => ({
           if (id.endsWith('/three/build/three.core.js')) return 'three-core';
           // The boss gauge and its CSS follow the rig, not the title preview.
           if (id.endsWith('/ui/AstraGauge.ts') || id.endsWith('/ui/astra.css')) return;
+          if (id.endsWith('/ui/AstraArtsHud.ts') || id.endsWith('/ui/astraArts.css')) return;
           if (id.includes('/src/ui/')) return 'hud';
           if (id.includes('/node_modules/three/')) return 'three';
           if (id.includes('/node_modules/@dimforge/rapier3d-compat/')) return 'rapier';

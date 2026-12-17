@@ -159,6 +159,11 @@ export class PrtsHud {
           <div class="wa-hint-row"><span>实验手册 / 画质</span><span class="wa-kbd">J / G</span></div>
           <div class="wa-hint-row"><span>切换干员 · 击败 Astra 解锁</span><span class="wa-kbd">B</span></div>
           <div class="wa-hint-row"><span>再战 / 重置全图</span><span class="wa-kbd">N / Backspace</span></div>
+          <div class="wa-field-tip" id="wa-astral-help" hidden>
+            跳起后按住 Shift 悬浮，落地恢复。<br>
+            按住 X 连射星矢。Q 锁定，右键手动瞄准。<br>
+            按住 Z 预览引力井，松开投放。让爆裂源石簇、燃烧物或蓄满动能的物体穿入井心即可过载。
+          </div>
           <div class="wa-field-tip">瞄准时点按左键施放 T1，蓄满后松开施放 T2。<br>1 熔燃　2 凝霜　3 重力　4 生息</div>
         </div>
 
@@ -227,6 +232,7 @@ export class PrtsHud {
     const vitals = this.root.querySelector('.wa-vitals')!;
     vitals.classList.toggle('astra',astra);
     vitals.querySelector('strong')!.innerHTML = astra ? 'ASTRA<span>02</span>' : 'PRISM<span>01</span>';
+    this.root.querySelector<HTMLElement>('#wa-astral-help')!.hidden = !astra;
     this.previewButton.hidden = astra || !this.hasClip;
   }
 
