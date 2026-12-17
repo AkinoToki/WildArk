@@ -25,6 +25,7 @@ export interface InputSnapshot {
   interactPressed: boolean;
   resetPressed: boolean;
   retryPressed?: boolean;
+  operatorPressed?: boolean;
   previewDefeatPressed: boolean;
   toggleHintsPressed: boolean;
   cyclePhasePressed: boolean;
@@ -110,7 +111,7 @@ export class InputManager {
 
   private bindEvents(): void {
     window.addEventListener('keydown', (e) => {
-      if (e.code === 'KeyN' && (e.repeat || e.ctrlKey || e.altKey || e.metaKey)) return;
+      if ((e.code === 'KeyN' || e.code === 'KeyB') && (e.repeat || e.ctrlKey || e.altKey || e.metaKey)) return;
       // Handle the dialog in the keyboard gesture so the browser can restore pointer lock.
       if (e.code === 'KeyJ' && !e.ctrlKey && !e.altKey && !e.metaKey) {
         if (!e.repeat) this.onCodexPressed?.();
@@ -254,6 +255,7 @@ export class InputManager {
       interactPressed: this.keysPressed.has('KeyF'),
       resetPressed: this.keysPressed.has('Backspace'),
       retryPressed: this.keysPressed.has('KeyN'),
+      operatorPressed: this.keysPressed.has('KeyB'),
       previewDefeatPressed: this.previewQueued,
       toggleHintsPressed: this.keysPressed.has('KeyH'),
       cyclePhasePressed: this.keysPressed.has('KeyE'),

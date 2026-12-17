@@ -115,6 +115,11 @@ export class PrtsHud {
               <path fill="currentColor" d="M4 2l11 7 8 16h2l7-19 10-5-8 23 5 8-2 9-13 6-14-6-2-9 5-8Z"/>
               <path fill="#182025" d="M13 31l9 3-3 3h-4zm22 0-9 3 3 3h4zM10 10l6 11h2l-3-8zM37 8l-6 13h-2l3-10z"/>
             </svg>
+            <svg class="wa-astra-emblem" viewBox="0 0 48 48" aria-hidden="true">
+              <path fill="#122a51" stroke="#9ecaff" stroke-width="2" d="M24 2 46 24 24 46 2 24Z"/>
+              <path fill="white" d="m24 4 4 16 16 4-16 4-4 16-4-16-16-4 16-4Z"/>
+              <path fill="#52adff" d="m24 16 5 8-5 8-5-8Z"/>
+            </svg>
             <div><div class="wa-op-header"><strong>PRISM<span>01</span></strong><span id="wa-loco"></span><b></b></div>
               <div class="wa-hp-row" id="wa-hp-row" role="meter" aria-label="生命值" aria-valuemin="0"></div>
             </div>
@@ -152,6 +157,7 @@ export class PrtsHud {
           <div class="wa-hint-row"><span>锁定 / 御杖 / 交互</span><span class="wa-kbd">Q / R / F</span></div>
           <div class="wa-hint-row"><span>昼夜 / 天气 / 音效</span><span class="wa-kbd">T / Y / M</span></div>
           <div class="wa-hint-row"><span>实验手册 / 画质</span><span class="wa-kbd">J / G</span></div>
+          <div class="wa-hint-row"><span>切换干员 · 击败 Astra 解锁</span><span class="wa-kbd">B</span></div>
           <div class="wa-hint-row"><span>再战 / 重置全图</span><span class="wa-kbd">N / Backspace</span></div>
           <div class="wa-field-tip">瞄准时点按左键施放 T1，蓄满后松开施放 T2。<br>1 熔燃　2 凝霜　3 重力　4 生息</div>
         </div>
@@ -215,6 +221,13 @@ export class PrtsHud {
       const enabled = this.onToggleMute?.() ?? true;
       this.setMuteVisual(!enabled);
     });
+  }
+
+  public setOperator(astra: boolean) {
+    const vitals = this.root.querySelector('.wa-vitals')!;
+    vitals.classList.toggle('astra',astra);
+    vitals.querySelector('strong')!.innerHTML = astra ? 'ASTRA<span>02</span>' : 'PRISM<span>01</span>';
+    this.previewButton.hidden = astra || !this.hasClip;
   }
 
   public hideTitle(): void {

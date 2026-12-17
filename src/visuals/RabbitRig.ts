@@ -14,7 +14,7 @@ const up = new THREE.Vector3(0,1,0);
 
 // Collect support vertices once, in the bind pose. Only the soles are sampled
 // in regular movement. A roll can also rest on the back, head or folded ears.
-function supports(g: THREE.BufferGeometry) {
+export function supports(g: THREE.BufferGeometry) {
   const vertices = g.getAttribute('position');
   const feet = new Set<number>(), shell = new Set<number>();
   const indices = g.getAttribute('skinIndex');

@@ -38,7 +38,7 @@ export class StaffArc {
     parent.add(this.mesh);
   }
 
-  update(m: RabbitMotion, staff: THREE.Group, socket: THREE.Object3D, phase: PhaseId) {
+  update(m: Pick<RabbitMotion,'strike'|'sweep'|'spin'>, staff: THREE.Group, socket: THREE.Object3D, phase: PhaseId) {
     const { strike, sweep, spin } = m;
     this.mesh.visible = staff.visible && strike > .08 && sweep > .005;
     if (!this.mesh.visible) return;

@@ -20,6 +20,8 @@ export class FieldRecords {
   private readonly seen = new WeakSet<object>();
   private current?: object;
   private seconds = 0;
+  private cleared = false;
+  private opponent?: object;
 
   constructor() {
     try {
@@ -31,6 +33,7 @@ export class FieldRecords {
       if (Array.isArray(saved.discovered)) {
         for (const id of ids) if (saved.discovered.includes(id)) this.finds.add(id);
       }
+      this.cleared = saved.astraCleared === true;
       if (Number.isSafeInteger(saved.bestMs) && saved.bestMs > 0) this.bestMs = saved.bestMs;
     } catch {
       // Some file:// and private browsing contexts disallow storage access.
@@ -46,6 +49,7 @@ export class FieldRecords {
   private save() {
     try {
       localStorage.setItem(key, JSON.stringify({
+        astraCleared: this.astraUnlocked,
         beacons: [...this.lit], discovered: this.discovered, bestMs: this.bestMs,
       }));
     } catch {
@@ -65,6 +69,20 @@ export class FieldRecords {
     if (rift) this.lit.add('rift');
     if (tower) this.lit.add('tower');
     if (before !== this.lit.size) this.save();
+  }
+
+  // Time records require a continuous attempt. A genuine defeat still
+  // unlocks the operator if the player crossed the perimeter mid-fight.
+  get astraUnlocked() { return this.cleared || this.bestMs !== null; }
+
+  observeAstra(unit: {state: {hp:number, destroyed:boolean}, removedSilently?:boolean} | undefined, alive:boolean) {
+    const previous = this.opponent;
+    this.opponent = unit && !unit.state.destroyed && unit.state.hp > 0 ? unit : undefined;
+    if (this.astraUnlocked || !unit || previous !== unit || !alive ||
+        unit.removedSilently || !unit.state.destroyed || unit.state.hp > 0) return false;
+    this.cleared = true;
+    this.save();
+    return true;
   }
 
   resetFight() {

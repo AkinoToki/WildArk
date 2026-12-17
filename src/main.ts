@@ -23,6 +23,7 @@ import { EnergyCircuit } from './arts/EnergyCircuit';
 import { InputManager } from './core/InputManager';
 import { SoundSynth } from './core/SoundSynth';
 import { PhysicsWorld } from './physics/PhysicsWorld';
+import { OperatorSwitch } from './player/OperatorSwitch';
 import { PlayerController } from './player/PlayerController';
 import { LakeHud } from './ui/LakeHud';
 import { ContextHint } from './ui/ContextHint';
@@ -258,6 +259,10 @@ async function bootstrap(): Promise<void> {
   resetArena();
 
   const player = new PlayerController(scene, camera, physics, energy, sound);
+  const operators = new OperatorSwitch(async () => {
+    const [asset,{AstraOperator}] = await Promise.all([loadAstra(),import('./visuals/AstraOperator')]);
+    return new AstraOperator(player,asset,operatorLighting);
+  });
   player.damage.onHit = (point, direction) => {
     impact({ kind: 'hurt', phase: 'thermal', position: point, direction, strength: .84, radius: 1.1 });
   };
@@ -359,6 +364,7 @@ async function bootstrap(): Promise<void> {
     player.group.rotation.y = player.yaw;
     input.requestLock();
     sound.playUiSwitch();
+    if (records.astraUnlocked) hud.pushLog('B　切换干员 · Astra 已解锁');
     if (start === 'field') hud.pushLog('C 蹲行　V 翻滚　向前贴墙攀爬　H 查看操作');
     if (start === 'astra') hud.pushLog('星矢贴身时按 Space 闪避，或用凝霜打断蓄力');
     if (!(rig instanceof RabbitRig)) hud.pushLog('兔耳干员载入失败，已启用备用模型');
@@ -493,6 +499,7 @@ async function bootstrap(): Promise<void> {
     }
 
     if (snap.resetPressed) {
+      operators.cancel();
       resetArena();
       player.resetPosition();
       player.flight.configure(destination,trial.online);
@@ -502,6 +509,7 @@ async function bootstrap(): Promise<void> {
       hud.pushLog('PRTS 实验场已重置！所有物件、炮台与 SP 恢复初始状态');
       sound.playUiSwitch();
     } else if (retryAstra(astra, supplies, player, destination === 'astra', snap)) {
+      operators.cancel();
       records.resetFight();
       input.clearHeldInputs();
       snap = input.sample(0);
@@ -514,12 +522,26 @@ async function bootstrap(): Promise<void> {
       sound.playUiSwitch();
     }
 
-    if (snap.previewDefeatPressed && !snap.resetPressed && rig instanceof RabbitRig) {
+    if (snap.previewDefeatPressed && !snap.resetPressed && !operators.asAstra && rig instanceof RabbitRig) {
       player.toggleDefeatPreview();
     }
     const canSwitch = !snap.resetPressed && player.locomotion !== 'defeated' && player.hp > 0;
     if (!canSwitch) input.cancelWheel();
     const wheelOpen = snap.tabHeld && canSwitch;
+    if (snap.operatorPressed && canSwitch && !wheelOpen) {
+      if (!records.astraUnlocked) hud.pushLog('击败 Z-05 的 Astra 后可切换干员');
+      else {
+        void operators.toggle();
+        if (operators.pending) hud.pushLog('正在准备 Astra…');
+      }
+    }
+    const change = operators.commit(player);
+    if (change === 'failed') hud.pushLog('Astra 载入失败　按 B 重试');
+    else if (change) {
+      hud.setOperator(operators.asAstra);
+      sound.playUiSwitch();
+      hud.pushLog(operators.asAstra ? 'Astra 已接替　B 切回 PRISM' : 'PRISM 已接替　B 切回 Astra');
+    }
     const candidate = canSwitch ? phaseCandidate(snap.tabMotion) : undefined;
     if (candidate && !wheelOpen) player.setPhase(candidate);
 
@@ -529,7 +551,7 @@ async function bootstrap(): Promise<void> {
     const poseDt = feedback.beginFrame(rawDt, worldScale < 1 || player.locomotion === 'defeated');
     effects?.flashes.update(scaledDt, rawDt);
     player.update(rawDt, snap, wheelOpen, poseDt);
-    rig.update(poseDt, feedback.operatorLight(atmosphere.liveSunColor, player.position));
+    operators.update(poseDt, feedback.operatorLight(atmosphere.liveSunColor, player.position), rig);
 
     if (player.position.y <= physics.waterBounds.surfaceY && physics.isInWater(player.position)) {
       playerWaterRippleTimer += rawDt;
@@ -547,17 +569,21 @@ async function bootstrap(): Promise<void> {
     physics.step(scaledDt, player.damage);
     enemies.afterStep(scaledDt, player);
     astra.afterStep(scaledDt, player, atmosphere.liveSunColor, highEffects);
-    astra.updateWanderer(scaledDt, player, atmosphere.liveSunColor, false);
+    astra.updateWanderer(scaledDt, player, atmosphere.liveSunColor, operators.asAstra);
     const unit = astra.unit;
+    const wasUnlocked = records.astraUnlocked;
+    const alive = player.hp > 0 && player.locomotion !== 'defeated';
     if (unit) {
       const finish = records.fight(activeUnit === unit ? elapsed : 0, unit, astra.inRange(player.position),
         unit.state.destroyed && !unit.removedSilently && unit.state.hp <= 0,
-        player.hp <= 0 || player.locomotion === 'defeated');
+        !alive);
       if (finish) hud.pushLog(`Astra　${formatBest(finish.ms)}　${finish.improved ? '刷新最快纪录' : '挑战完成'}`);
     }
+    records.observeAstra(unit,alive);
+    if (!wasUnlocked && records.astraUnlocked) hud.pushLog('干员解锁 · Astra　按 B 切换操控');
     const interact = snap.interactPressed && !wheelOpen && !snap.resetPressed;
     if (interact && !astra.unit && !astra.pending && atAstraAnchor(player)) void astra.summon();
-    astraHud.update(astra, player, foliage.windTime, destination === 'astra');
+    astraHud.update(astra, player, foliage.windTime, destination === 'astra', records.astraUnlocked, operators.asAstra);
     const previousCount = highlands.count;
     const wasOnline = trial.online;
     trial.update(scaledDt, player, physics.bodies, interact);

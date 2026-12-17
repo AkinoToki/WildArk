@@ -42,7 +42,7 @@ export class AstraHud {
     this.anchor.position.y = 1.28 + .13 * Math.sin(time * 2);
   }
 
-  update(encounter: AstraEncounter, player: PlayerController, time: number, direct: boolean) {
+  update(encounter: AstraEncounter, player: PlayerController, time: number, direct: boolean, unlocked = false, asAstra = false) {
     const available = !encounter.unit && !encounter.pending;
     const retry = canRetryAstra(encounter, player, direct);
     this.showAnchor(available || !!encounter.unit?.state.destroyed, time);
@@ -56,6 +56,7 @@ export class AstraHud {
     if (encounter.pending && pct !== undefined) this.tip.style.setProperty('--progress', pct + '%');
     const prompt = encounter.pending && alive ? progress :
       available && near ? (encounter.failed ? '载入失败　F 重新载入' : 'F　挑战 Astra') :
+      retry && alive && unlocked ? (asAstra ? 'B　切回 PRISM' : 'B　操控 Astra') + (near ? '　·　F / N　再战' : '　·　N　再战') :
       retry ? (near ? 'F / N　再战 Astra · 保留探索进度' : 'N　再战 Astra · 保留探索进度') : '';
     this.tip.hidden = !prompt;
     if (this.tip.textContent !== prompt) this.tip.textContent = prompt;

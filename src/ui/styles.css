@@ -76,6 +76,8 @@ canvas { display:block; width:100%; height:100%; }
 .wa-vitals,.wa-op-header,.wa-meta-row { display:flex; align-items:center; gap:11px; }
 .wa-vitals > svg { width:47px; filter:drop-shadow(0 2px 3px #0b101850); }
 .wa-vitals > div { flex:1; }
+.wa-vitals:not(.astra) > .wa-astra-emblem, .wa-vitals.astra > svg:first-child { display:none; }
+.wa-vitals.astra .wa-op-header strong span { color:#8aceff; }
 .wa-op-header strong { font:italic 1000 19px Arial,sans-serif; letter-spacing:-.03em; }
 .wa-op-header strong span { margin-left:4px; color:var(--yellow); }
 #wa-loco { font-size:11px; white-space:nowrap; }
