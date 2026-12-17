@@ -69,6 +69,68 @@ describe('highland cloud layer', () => {
     }
   });
 
+  it('draws the filtered openings in one batch, only when direct sunlight is present', () => {
+    const { sky, scene, materials, dome } = setup();
+    const shafts = scene.getObjectByName('Canopy light') as THREE.Mesh<THREE.InstancedBufferGeometry,THREE.ShaderMaterial>;
+    const mat = shafts.material, geo = shafts.geometry;
+    const mist = materials.find(m=>m.side===THREE.BackSide && m.uniforms.uSunDepth)!;
+    expect(geo.instanceCount).toBe(geo.getAttribute('opening').count);
+    expect(geo.index!.count*geo.instanceCount/3).toBeLessThanOrEqual(24);
+    expect(mat.depthTest && !mat.depthWrite && mat.forceSinglePass).toBe(true);
+    expect(mat.uniforms.uSunDir).toBe(dome.uniforms.uSunDir);
+    expect(mat.uniforms.uSunDepth).toBe(mist.uniforms.uSunDepth);
+    expect(mat.uniforms.uHazeShadow).toBe(mist.uniforms.uHazeShadow);
+    const v = mat.version;
+    sky.update(1);
+    expect(shafts.visible).toBe(true);
+    sky.setCloudDetail(false);
+    sky.update(1);
+    expect(shafts.visible).toBe(false);
+    sky.setCloudDetail(true);
+    expect(shafts.visible).toBe(true);
+    sky.update(1,{...DRY,rain:1});
+    expect(shafts.visible).toBe(false);
+    sky.update(2.2,DRY,1);
+    expect(shafts.visible).toBe(false);
+    sky.update(2.6);
+    expect(shafts.visible).toBe(true);
+    sky.setMode('night');
+    sky.update(4.6);
+    expect(shafts.visible).toBe(false);
+    expect(mat.version).toBe(v);
+  });
+
+  it('uses the live sun shadow for bridge mist and fades it out in rain, night or low detail', () => {
+    const { sky, scene, materials } = setup();
+    const valley = materials.find(m => m.uniforms.uSunDepth && m.side===THREE.BackSide)!;
+    const before = valley.version;
+    const render = () => {
+      valley.onBeforeRender({} as THREE.WebGLRenderer, scene, new THREE.Camera(),
+        new THREE.BufferGeometry(), new THREE.Mesh(), new THREE.Group());
+      return valley.uniforms.uHazeShadow.value;
+    };
+    sky.update(1);
+    expect(render()).toBe(0);
+    const target = new THREE.WebGLRenderTarget(8, 8);
+    sky.sunLight.shadow.map = target;
+    expect(render()).toBe(1);
+    expect(valley.uniforms.uSunDepth.value).toBe(target.texture);
+    expect(valley.uniforms.uWorldToSun.value).toBe(sky.sunLight.shadow.matrix);
+    sky.setCloudDetail(false);
+    expect(render()).toBe(0);
+    sky.setCloudDetail(true);
+    sky.update(1, {...DRY, rain:.5});
+    expect(render()).toBeCloseTo(.5);
+    sky.update(2.2, DRY, 1);
+    expect(render()).toBeCloseTo(.08);
+    sky.setMode('night');
+    sky.update(4.6);
+    expect(render()).toBe(0);
+    expect(valley.version).toBe(before);
+    expect(scene.environment).toBeNull();
+    target.dispose();
+  });
+
   it('switches cloud detail in place without an environment bake or changing the weather', () => {
     const {sky, scene, dome} = setup();
     sky.update(3, {...DRY, rain:.7});

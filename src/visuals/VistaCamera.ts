@@ -10,16 +10,25 @@ interface Frame {
 }
 
 export const titleFrame: Frame = {
-  position:[-12,.74,-42], target:[-32,3.92,-40.6], fov:51, traveller:[-18.1,-43.1,1.84],
+  position:[-12,.74,-42], target:[-32,5.02,-40.6], fov:54, traveller:[-18.1,-43.1,1.84],
 };
+
+// Staging only. The live player and the encounter retain their world positions.
+export const titleShots = {
+  field: titleFrame,
+  lake: {position:[-36.41,1.16,-12.3],target:[-44.09,4.56,-30.76],fov:56,traveller:[-37.5,-18.5,.64]},
+  astra: {position:[-28.7,1.12,30],target:[-8.71,4.84,30.54],fov:54,traveller:[-23.03,31.65,-1.07]},
+} as const satisfies Record<string,Frame>;
 
 const pairs = [
   { name:'风过高原',
-    near:{position:[-9,.80,-41], target:[-28.56,4.69,-45.16], fov:53, traveller:[-14.71,-40.61,.98]},
+    near:{position:[-9,.80,-41], target:[-28.56,5.53,-45.16], fov:55, traveller:[-14.71,-40.61,.98]},
     far:{position:[-8,1.45,-40], target:[-43,15,-52], fov:59} },
   { name:'寒湖映天',
     near:{position:[-39,.90,-3], target:[-42.65,5,-21], fov:54, traveller:[-41.5,-9.1,-.45]},
-    far:{position:[-14,.96,4.6], target:[-28,8,-18], fov:59} },
+    // Aim up the open inlet. The former sightline landed behind the pump
+    // wheel and hid both the shallow shelf and the far reflection.
+    far:{position:[-30.7,1.63,-4.91], target:[-42.3,3.52,-22], fov:62} },
   { name:'远山云海',
     near:{position:[-17,.82,-31], target:[-29.6,6,-46], fov:58, traveller:[-23.3,-34,.45]},
     far:{position:[20,22,-10], target:[-17,35,-31], fov:54} },
@@ -34,7 +43,8 @@ export const vistas = pairs.map(({name,near,far}) => ({
 export function frameVista(camera: PerspectiveCamera, group: Group, shot: Frame, time = 0) {
   const narrow = 1 - MathUtils.smoothstep(camera.aspect,.58,1.55);
   camera.position.fromArray(shot.position);
-  if (shot === titleFrame) {
+  const title = shot === titleFrame || shot === titleShots.lake || shot === titleShots.astra;
+  if (title) {
     const arc = Math.sin(time*.073);
     camera.position.x += .32*arc;
     camera.position.z += .24*arc;
@@ -56,7 +66,7 @@ export function frameVista(camera: PerspectiveCamera, group: Group, shot: Frame,
       const look = Math.atan2(cx-shot.target[0],cz-shot.target[2]);
       const angle = heading-look;
       camera.rotateOnWorldAxis(camera.up, (1-scale)*Math.atan2(Math.sin(angle),Math.cos(angle)));
-      if (shot === titleFrame) camera.rotateX(-.22*narrow);
+      if (title) camera.rotateX(-.245 * (1 - MathUtils.smoothstep(camera.aspect,1.1,1.52)));
     }
   }
   camera.updateProjectionMatrix();

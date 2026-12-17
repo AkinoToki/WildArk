@@ -1,3 +1,4 @@
+import { LedgeIvy, swayIvy } from './LedgeIvy';
 import { SurfacePaint, weatherSurface } from './Weathering';
 import * as THREE from 'three';
 import { LANDSCAPE_DETAIL_SIZE, landscapeLod } from './LandscapeLod';
@@ -33,6 +34,7 @@ export function createRuinBelt(lamps: THREE.MeshStandardMaterial): THREE.Group {
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   mat.shadowSide = THREE.BackSide;
   weatherSurface(mat, 'mixed');
+  let growth = new LedgeIvy(true);
   let seed = 7201;
   const roll = () => (seed = seed * 16807 % 2147483647) / 2147483647;
   const batch: BeltGeometry = { positions: [], colors: [], paint: [] };
@@ -225,6 +227,10 @@ export function createRuinBelt(lamps: THREE.MeshStandardMaterial): THREE.Group {
       tri(rockRim[i], crest, rockRim[j], stone, light,
         green ? SurfacePaint.MossySlate : SurfacePaint.Slate);
     }
+    if (green && r>5.15 && height>6.5) {
+      const edge = (i:number) => [rings[2][i],rings[3][i],rings[4][i]];
+      growth.cliff(edge(5),edge(4),.05,.55);
+    }
     if (green && r > 2.2) {
       const p: Point = [x + lean + .20 * r, top - .10 * r, z + .12 * r];
       crown(...p, r * 0.38, canopy[1]);
@@ -355,6 +361,12 @@ export function createRuinBelt(lamps: THREE.MeshStandardMaterial): THREE.Group {
     cable(p(9.59, -1.16, -1.97), p(11.14, -6.21, -0.51), 0.77, 0.91, 0.092, iron);
     cable(p(6.82, -1.72, 2.34), p(8.54, -5.22, 2.68), 0.32, 0.72, 0.086, rust);
 
+    // The split slab has a long hanging fringe at one end. The midpoint
+    // stays empty to keep the sky and the waterfall framed by the gap.
+    for (const [u,width,drop] of [[-17.9,4.7,6.82],[-6.4,3.1,3.5],[4.7,3.64,5.12]]) {
+      growth.ledge(...p(u,.21,3.09),width,drop,1,.015);
+    }
+    growth.ledge(...q(17.6,.29,3.05),3.8,4.94,1,.435);
     // The western abutment has become a seed bed. Leave the central opening clear.
     section([p(-22.5, -12.4, 2.92), p(-18.6, -12.4, 2.92), p(-19.3, -2.48, 2.92),
       p(-21.7, -2.48, 2.92), p(-23.7, -6.0, 2.92)], 6.62, 0x92a497, wallJoint);
@@ -381,6 +393,8 @@ export function createRuinBelt(lamps: THREE.MeshStandardMaterial): THREE.Group {
 
   function finish(angle: number): void {
     const geo = new THREE.BufferGeometry();
+    growth.append(geo,batch.positions,batch.colors,batch.paint);
+    growth = new LedgeIvy(true);
     geo.setAttribute('position', new THREE.Float32BufferAttribute(batch.positions, 3));
     geo.setAttribute('color', new THREE.Float32BufferAttribute(batch.colors, 3));
     geo.setAttribute('surfacePaint', new THREE.Uint8BufferAttribute(batch.paint, 1));
@@ -388,6 +402,7 @@ export function createRuinBelt(lamps: THREE.MeshStandardMaterial): THREE.Group {
     const mesh = new THREE.Mesh(geo, mat);
     mesh.rotation.y = angle;
     mesh.castShadow = mesh.receiveShadow = true;
+    swayIvy(mesh);
     landscapeLod(mesh, nearOnly);
     nearOnly.clear();
     ruins.add(mesh);
@@ -427,6 +442,10 @@ export function createRuinBelt(lamps: THREE.MeshStandardMaterial): THREE.Group {
           crown(x + 0.28, h + 0.50, -53.98, 0.79, turf[2]);
           ivy(x, h + 0.45, -53.61, 2.7, 4.45, 5);
         }
+        growth.ledge(-13.18,18.43,-53.71,4.76,7.13);
+        growth.ledge(-8.08,13.43,-53.71,3.86,4.92);
+        growth.ledge(1.27,13.43,-53.71,3.26,6.25);
+        growth.ledge(-14.4,8.43,-53.71,2.61,3.91);
         tree(-11, 18.42, -57, 4.36, 0.72);
         beam([-7, 13, -57], [0, 16, -57], 0.49, 1.62, rust);
         beam([-15.57, 18.32, -58], [-15.57, 24.5, -58], 1.82, 2.2, iron, 0.84);

@@ -2,7 +2,7 @@ import { cloudLight, cloudUniforms } from './CloudLight';
 import type { DataTexture, Material, IUniform } from 'three';
 import { getBrushField } from './BrushField';
 import { highlandWind } from './HighlandWind';
-import { fieldHorizon, fieldWeather, waterFilm } from './WeatherGround';
+import { fieldHorizon, fieldWeather, rainAccess, rainRoof, waterFilm } from './WeatherGround';
 
 // Broad variation in the height of the canopy and the turf beneath it.
 export function meadowGrowth(x: number, z: number): number {
@@ -46,13 +46,17 @@ export const meadowShade = `
     float light = cloudVisibility(uPigment, world);
     // The high northern abutments shelter the grass directly beneath them.
     float arch = 1.-smoothstep(1.,8.,abs(world.x + 20.));
-    float shoulder = smoothstep(34.,47.,-world.z + 2.3*sin(world.x*.41) + 11.*arch);
-    light *= 1.-.90*shoulder;
-    return vec4(light, strokes.gba);
+    // Break the lip of the bridge shadow with the local brush, so the
+    // trailing sunlit grass and exposed earth share the same boundary.
+    float lane = -world.z + 2.3*sin(world.x*.41) + 10.*arch + 3.*(strokes.r-.5);
+    float shoulder = smoothstep(37.,45.,lane);
+    light *= 1.-.92*shoulder;
+    float seed = smoothstep(.38,.68,strokes.r+.18*(strokes.b-.5));
+    return vec4(light, mix(strokes.g, seed,.33), strokes.ba);
   }
   vec3 meadowTurf(vec4 pigment) {
-    vec3 shade = mix(vec3(.011,.022,.031),vec3(.026,.044,.044), pigment.y);
-    vec3 light = mix(vec3(.13,.23,.077),vec3(.36,.46,.151), pigment.y);
+    vec3 shade = mix(vec3(.012,.028,.037),vec3(.035,.062,.058), pigment.y);
+    vec3 light = mix(vec3(.107,.215,.099),vec3(.45,.49,.158), pigment.y);
     return mix(shade, light, pigment.x);
   }
 `;
@@ -103,6 +107,7 @@ export function shadeGround(mat: Material, time: IUniform<number>, field?: { rea
   mat.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, cloudUniforms);
     shader.uniforms.uWindTime = time;
+    shader.uniforms.uRainRoof = rainRoof;
     shader.uniforms.uFieldWeather = fieldWeather;
     shader.uniforms.uFieldHorizon = fieldHorizon;
     if (field) {
@@ -117,7 +122,7 @@ export function shadeGround(mat: Material, time: IUniform<number>, field?: { rea
       meadowWorld = (modelMatrix * vec4(position, 1.)).xyz;
       ${field ? 'sweep = windFront(meadowWorld.xz);' : ''}
     `);
-    shader.fragmentShader = meadowShade + (field ? meadowReactions + wave : '') +
+    shader.fragmentShader = rainAccess + meadowShade + (field ? meadowReactions + wave : '') +
       'varying vec3 meadowWorld; uniform float uWindTime; uniform vec4 uFieldWeather; uniform vec3 uFieldHorizon;\n' +
       (field ? shader.fragmentShader.replace('#include <color_fragment>', `
         #include <color_fragment>
@@ -129,10 +134,7 @@ export function shadeGround(mat: Material, time: IUniform<number>, field?: { rea
         vec3 nightTurf = vec3(.063,.111,.135) * (.72 + .36*pigment.x + .16*pigment.y + .14*sweep.x);
         diffuseColor.rgb = mix(diffuseColor.rgb, nightTurf, waDeck.w);
       `).replace('#include <opaque_fragment>', waterFilm(true) + soilReactions + '\n#include <opaque_fragment>') :
-        shader.fragmentShader.replace('#include <roughnessmap_fragment>', `
-          #include <roughnessmap_fragment>
-          roughnessFactor *= 1. - .43 * uFieldWeather.y;
-        `).replace('#include <opaque_fragment>', `
+        shader.fragmentShader.replace('#include <opaque_fragment>', `
           vec2 meadowXZ = meadowWorld.xz;
           vec4 pigment = meadowPigment(meadowWorld);
           outgoingLight *= mix(vec3(.27,.32,.45), vec3(.96,.94,.83), pigment.x);

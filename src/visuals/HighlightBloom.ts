@@ -1,3 +1,4 @@
+import { speedFringe } from './SpeedFringe';
 import * as THREE from 'three';
 import { getBrushField } from './BrushField';
 import { cloudLight, cloudUniforms } from './CloudLight';
@@ -96,6 +97,7 @@ export class HighlightBloom {
 
   private readonly combine = pass(`
     uniform sampler2D bloom;
+    uniform float speedFeel;
     uniform vec3 airTint;
     uniform sampler2D zBuffer;
     uniform vec2 projectionZ;
@@ -111,6 +113,7 @@ export class HighlightBloom {
     }
     void main() {
       vec3 c = texture2D(source, vUv).rgb;
+      ${speedFringe}
       float z = eyeDepth(vUv);
       if (z < 39.) {
         vec2 stepSize = stepUV * clamp(.067 / (stepUV.y*z), 1., 9.);
@@ -125,12 +128,12 @@ export class HighlightBloom {
       #include <colorspace_fragment>
     }`, { source: { value: this.sceneRT.texture }, bloom: { value: this.glow.texture },
       zBuffer: { value: this.sceneRT.depthTexture }, projectionZ: { value: new THREE.Vector2() },
-      airTint: { value: new THREE.Color() }, stepUV: { value: new THREE.Vector2() } });
+      speedFeel: { value: 0 }, airTint: { value: new THREE.Color() }, stepUV: { value: new THREE.Vector2() } });
 
   private readonly quad = new FullScreenQuad(this.bright);
 
   public render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera,
-                sun: THREE.DirectionalLight): void {
+                sun: THREE.DirectionalLight, speedFeel = 0): void {
     const { x, y } = renderer.getDrawingBufferSize(this.size);
     const w = Math.ceil(x / 4), h = Math.ceil(y / 4);
     this.sceneRT.setSize(x, y);
@@ -167,6 +170,7 @@ export class HighlightBloom {
     const p = camera.projectionMatrix.elements;
     this.combine.uniforms.projectionZ.value.set(p[10],p[14]);
     this.combine.uniforms.stepUV.value.set(1/x,1/y);
+    this.combine.uniforms.speedFeel.value = THREE.MathUtils.clamp(speedFeel,0,1);
     this.quad.material = this.combine;
     this.quad.render(renderer);
   }

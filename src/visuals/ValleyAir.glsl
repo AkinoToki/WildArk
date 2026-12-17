@@ -31,6 +31,8 @@ vec3 throughValley(vec3 radiance, vec3 point, float layer) {
   vec3 ambient = mix(uHorizon, uZenith, .38 + .16 * uDusk);
   vec3 scatter = ambient + uSunColor * (.04 + phase * (.22 + .61 * uDusk))
                * (.68 + .56 * bank) * (1. - uNight);
-  scatter *= mix(vec3(1.),vec3(.58,.66,.78),day);
+  scatter *= mix(vec3(1.),vec3(.54,.66,.83),day);
+  // Leave the high silhouettes cool and warm the lower, sun-facing banks.
+  scatter += vec3(.32,.21,.09)*phase*mean*day*(1.-uWeather.x);
   return mix(scatter, radiance, transmission);
 }

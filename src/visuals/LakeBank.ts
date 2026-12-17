@@ -62,7 +62,57 @@ class Batch {
   }
 }
 
-function addShelf(batch: Batch, side: Side, features: readonly Pocket[], y: number, index: number): void {
+// Both the bank mesh and the still-water contour use these half-metre sections.
+function shelfSection(length: number, index: number, u: number) {
+  const t = length * u;
+  const endFade = Math.sin(Math.PI * u) ** .43;
+  const headland = Math.max(...pockets[index].map(({ at, span, reach }) => {
+    const distance = (t - at * length) / span;
+    return reach * Math.exp(-distance * distance);
+  }));
+  const corner = THREE.MathUtils.smoothstep(Math.min(t, length - t), 0, 1.35);
+  const shore = .18 + headland * .87 * corner + endFade * (.17 * Math.sin(t * 1.07 + index) + .045 * Math.cos(t * 3.2));
+  const rise = .029 + headland * .036 * corner;
+  return { t, endFade, crest: shore - .28, rise, toe: shore + .08, bed: shore + .43 };
+}
+
+const toeDepth = .018;
+
+/** Signed shore clearance in metres for the lake's XZ grid, positive over
+ * water. Sample the four profiles once, then take the closest axis at each
+ * vertex. The first row of a plane rotated -90 degrees about X is north. */
+export function shoreDistanceGrid(width: number, depth: number, nx: number, nz: number): THREE.BufferAttribute {
+  function profile(length: number, divisions: number, side: number) {
+    const samples = new Float32Array(divisions + 1);
+    const sections = Math.ceil(length * 2);
+    let j = 0, start = 0, previous = 0;
+    for (let i = 0; i <= sections; i++) {
+      const u = i / sections;
+      const { crest, toe, rise } = shelfSection(length, side, u);
+      const inset = THREE.MathUtils.lerp(crest, toe, rise / (rise + toeDepth));
+      // Undo the miter used by row() before resampling at water vertices.
+      const end = THREE.MathUtils.lerp(inset, length - inset, u);
+      while (j <= divisions && j * length / divisions <= end) {
+        const v = i === 0 ? 1 : (j * length / divisions - start) / (end - start);
+        samples[j++] = THREE.MathUtils.lerp(previous, inset, v);
+      }
+      previous = inset;
+      start = end;
+    }
+    return samples.fill(previous, j);
+  }
+  const north = profile(width, nx, 0), east = profile(depth, nz, 1);
+  const south = profile(width, nx, 2), west = profile(depth, nz, 3);
+  const grid = new Float32Array((nx + 1) * (nz + 1));
+  for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) {
+    const x = i * width / nx, z = j * depth / nz;
+    grid[j * (nx + 1) + i] = Math.min(z - north[i], width - x - east[j],
+      depth - z - south[nx - i], x - west[nz - j]);
+  }
+  return new THREE.BufferAttribute(grid, 1);
+}
+
+function addShelf(batch: Batch, side: Side, y: number, index: number): void {
   const sections = Math.ceil(side.length * 2);
   const dry = new THREE.Color(0x89905c);
   const peat = new THREE.Color(0x384848);
@@ -71,20 +121,13 @@ function addShelf(batch: Batch, side: Side, features: readonly Pocket[], y: numb
   let previousColors: number[] = [];
   for (let i = 0; i <= sections; i++) {
     const u = i / sections;
-    const t = side.length * u;
-    const endFade = Math.sin(Math.PI * u) ** .43;
-    const headland = Math.max(...features.map(({ at, span, reach }) => {
-      const distance = (t - at * side.length) / span;
-      return reach * Math.exp(-distance * distance);
-    }));
-    const corner = THREE.MathUtils.smoothstep(Math.min(t, side.length - t), 0, 1.35);
-    const shore = .18 + headland * .87 * corner + endFade * (.17 * Math.sin(t * 1.07 + index) + .045 * Math.cos(t * 3.2));
+    const { t, endFade, crest, rise, toe, bed } = shelfSection(side.length, index, u);
     const drift = .5 + .5 * Math.sin(t * 1.39 + index * 3.6);
     const outer = -1.51 - .45 * endFade * drift;
     // Each row shares the two mitered corners with the next side.
     const row = (d: number, h: number) => point(side, THREE.MathUtils.lerp(d, side.length - d, u), h, d);
-    const strip = [row(outer, -.013), row(-.61, y - .017), row(shore - .28, y + .029 + headland * .036),
-      row(shore + .08, y - .018), row(shore + .43, .039)];
+    const strip = [row(outer, -.013), row(-.61, y - .017), row(crest, y + rise),
+      row(toe, y - toeDepth), row(bed, .039)];
     const colors = [0x657544, verge.lerpColors(peat, dry, .62 + .36 * drift).getHex(),
       verge.lerpColors(peat, dry, .28 + .45 * drift).getHex(), 0x28463d, 0x4e7161];
     if (previous) {
@@ -189,7 +232,7 @@ export function buildLakeBank({ minX, maxX, minZ, maxZ, surfaceY }: WaterBounds)
   const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
 
   sides.forEach((side, index) => {
-    addShelf(earth, side, pockets[index], surfaceY, index);
+    addShelf(earth, side, surfaceY, index);
     for (const pocket of pockets[index]) {
       const t = pocket.at * side.length;
       if (pocket.curb) {

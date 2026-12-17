@@ -1,5 +1,29 @@
-import { Color, Vector4 } from 'three';
+import { Color, Vector4, type DataTexture } from 'three';
 import type { WeatherState } from '../core/Weather';
+
+// Share the particle height field. Interpolate visibility, not the roof
+// heights: otherwise a tall pier casts a wetness shadow beyond its edge.
+export const rainWidth = 100;
+export const rainRoof = { value: null as DataTexture | null };
+export const rainAccess = `
+  uniform sampler2D uRainRoof;
+  float openSky(ivec2 xy, float y) {
+    ivec2 limit = textureSize(uRainRoof,0) - 1;
+    float roof = texelFetch(uRainRoof,clamp(xy,ivec2(0),limit),0).r;
+    return 1.-smoothstep(.32,.82,roof-y);
+  }
+  float exposedWetness(float wet, vec3 p) {
+    if (wet <= 0.) return 0.;
+    vec2 uv = .5 + p.xz / ${rainWidth}.;
+    if (any(greaterThan(abs(uv-.5),vec2(.5)))) return wet;
+    vec2 tap = uv * vec2(textureSize(uRainRoof,0)) - .5;
+    ivec2 q = ivec2(floor(tap));
+    vec2 t = fract(tap);
+    float access = mix(mix(openSky(q,p.y),openSky(q+ivec2(1,0),p.y),t.x),
+      mix(openSky(q+ivec2(0,1),p.y),openSky(q+ivec2(1,1),p.y),t.x),t.y);
+    return wet * access;
+  }
+`;
 
 // Shared by all vegetation, the flat road and the terrain. w is the total
 // travel time of gusts, integrated once per landscape tick. Multiplying the
@@ -23,12 +47,16 @@ export function advanceGroundWeather(dt: number): void {
 export function waterFilm(onGrass: boolean): string {
   return `
     if (uFieldWeather.y > .0) {
-      float moisture = uFieldWeather.y;
+      #ifdef WF_PAVING
+        float moisture = wfWet;
+      #else
+        float moisture = exposedWetness(uFieldWeather.y,meadowWorld);
+      #endif
       vec4 wash = texture2D(uPigment, meadowXZ * .104, 1.7);
       vec4 tooth = texture2D(uPigment, meadowXZ.yx * vec2(.29,-.35), 1.3);
       float basin = .70 * wash.r + .30 * tooth.r - .23 * (1. - moisture);
       vec3 up = viewMatrix[1].xyz;
-      float level = smoothstep(.995,.9998,dot(normal,up));
+      float level = smoothstep(.995,.9998,dot(nonPerturbedNormal,up));
       float depth = basin - ${onGrass ? '.704' : '.585'};
       float fringe = smoothstep(-.090,.0,depth);
       float pool = smoothstep(-.012,.025,depth) * level;

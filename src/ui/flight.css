@@ -28,10 +28,3 @@
 .wa-flight b { min-width: 4ch; text-align: right; }
 .wa-flight[aria-valuenow="0"] { color: var(--yellow); }
 .wa-flight[aria-valuenow="0"] i { visibility: hidden; }
-@media (max-width: 800px) {
-  .wa-hud:has(.wa-flight:not([hidden])) .wa-lock-banner.on { top: min(78%, calc(100% - 152px)); }
-}
-@media (max-width: 490px) {
-  .wa-hud:has(.wa-flight:not([hidden])) .wa-feed { bottom: 136px; }
-  .wa-hud:has(.wa-flight:not([hidden])) .wa-lock-banner.on + .wa-feed { bottom: 166px; }
-}

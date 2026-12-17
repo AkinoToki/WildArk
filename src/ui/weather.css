@@ -27,12 +27,6 @@
 .wa-fronts button[aria-pressed="true"] { background:var(--yellow); border-color:var(--ink); }
 .wa-conditions { padding: 4px 7px; color:#bff6fb; background:#122731; font:bold 12px var(--font-mono); }
 .wa-forecast-tip { margin-top:7px; }
-@media (min-width:941px) and (max-width:1160px) {
-  .wa-hud .wa-compass { left:calc(50% - 29px); width:min(500px, calc(100vw - 668px)); }
-}
-@media (min-width:1161px) and (max-width:1320px) {
-  .wa-hud .wa-compass { left:calc(50% - 55px); width:min(500px, calc(100vw - 730px)); }
-}
 @media (max-width:690px) {
   #wa-weather { padding:4px 6px; }
   #wa-weather span { display:none; }

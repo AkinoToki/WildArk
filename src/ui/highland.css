@@ -1,32 +1,8 @@
-.wa-status .wa-meta-row { font-family: var(--font-ui); }
-.wa-status #wa-combos { margin: 0 auto 0 4px; }
-.wa-beacon-progress {
-  color: #08636f; white-space: nowrap; padding-left: 5px;
-  border-left: 1px solid #aac0c5;
-}
-.wa-highland-note {
-  position: absolute; top: 112px; left: 16px;
-  color: #eaf5f7; font: 600 12px/22px var(--font-ui); padding: 6px 14px 6px 8px;
-  background: linear-gradient(100deg,#10242ef2,#152933ce);
-  border-left: 3px solid #7bf3ed;
-  clip-path: polygon(0 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%);
-}
-.wa-highland-note b {
-  display: inline-block; margin-right: 9px; color: #7bf3ed;
-  font: 800 12px/22px var(--font-mono);
-}
-.wa-highland-note.ready b {
-  background: #7bf3ed; color: var(--ink); padding-inline: 9px; font-size: 15px;
+.wa-highland-note kbd { display:none; }
+.wa-highland-note.ready kbd {
+  display:inline-block; margin-right:8px; padding-inline:7px;
+  color:#191c1e; background:#ffec00; font:800 13px/20px var(--font-mono);
 }
 .wa-astra-active .wa-highland-note,
 .wa-hints:not(.hidden) ~ .wa-highland-note,
-.wa-hud:has(.wa-lake:not([hidden]), + .wa-wheel.open) .wa-highland-note { display: none; }
-@media (max-width: 940px) {
-  .wa-highland-note { top: 158px; }
-}
-@media (max-width: 540px) {
-  .wa-hud:has(#wa-forecast:not([hidden]), #wa-fx-panel:not([hidden])) .wa-highland-note { display: none; }
-}
-@media (max-width: 490px) {
-  .wa-highland-note { top: 183px; }
-}
+.wa-hud:has(.wa-lake:not([hidden]), + .wa-wheel.open) .wa-highland-note { display:none; }

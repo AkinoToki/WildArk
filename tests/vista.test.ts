@@ -12,7 +12,12 @@ function title() {
   const button = () => ({ focus: vi.fn(), onclick: () => {} });
   const launch = button(), previous = button(), next = button(), clean = button(), back = button(), frame = { ...button(), textContent: "V 纯景" };
   const label = {textContent:''};
-  const nav = { querySelectorAll: () => [previous,next,clean,frame,back], querySelector: () => label };
+  const caption = {textContent:''};
+  const stops = Array.from({length:3}, () => ({...button(), setAttribute:vi.fn()}));
+  const nav = {
+    querySelectorAll: () => [previous,next,clean,frame,back,...stops],
+    querySelector: (selector:string) => selector === 'b' ? label : caption,
+  };
   const title = Object.assign(new EventTarget(), {
     classList: {
       contains: (name: string) => classes.has(name),
@@ -27,7 +32,7 @@ function title() {
     querySelector(selector: string) { return selector === '#wa-title' ? title : this.menuOpen; },
   };
   const vista = new Vista(root as unknown as HTMLElement);
-  return { vista, root, title, classes, launch, next, previous, label, back, clean, frame };
+  return { vista, stops, caption, root, title, classes, launch, next, previous, label, back, clean, frame };
 }
 
 beforeEach(() => { vi.stubGlobal('document', new EventTarget()); });
@@ -53,6 +58,23 @@ describe('title viewing controls', () => {
     launch.onclick();
     expect(key('Escape')).toBe(true);
     expect(vista.active).toBe(false);
+  });
+
+  it('keeps direct selection, arrows and the displayed camera in sync', () => {
+    const {vista, stops, caption, label, frame, launch} = title();
+    launch.onclick();
+    stops[2].onclick();
+    expect(vista.index).toBe(2);
+    expect(caption.textContent).toBe('VISTA 03 / 03 · 旅人');
+    frame.onclick();
+    stops[1].onclick();
+    expect(caption.textContent).toBe('VISTA 02 / 03 · 纯景');
+    expect(label.textContent).toBe('寒湖映天');
+    expect('traveller' in vista.shot).toBe(false);
+    key('ArrowLeft');
+    stops.forEach((stop,i) =>
+      expect(stop.setAttribute).toHaveBeenLastCalledWith('aria-current', String(i===0)));
+    expect(label.textContent).toBe(vista.shot.name);
   });
 
   it('pairs labels with three distinct, stable camera poses', () => {

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { finishSurface } from './SurfaceFinish';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { getBrushField } from './BrushField';
 
@@ -43,6 +44,7 @@ export function outpostCladding(): THREE.MeshStandardMaterial {
       #include <lights_fragment_maps>
     `);
   };
+  finishSurface(material, 'concrete');
   return material;
 }
 

@@ -22,6 +22,7 @@ class Well {
   active = false;
 
   get radius() { return this.major ? 1.55 : .58; }
+  get pullRange() { return this.major ? majorRange : 9; }
   get live() { return this.active && this.age >= 0 && !this.collapse; }
 
   spawn(scene: THREE.Scene, x: number, z: number, major: boolean, delay: number) {
@@ -58,7 +59,8 @@ export class AstraGravity {
   // Persist across interrupted wells, but never keep retired crystals alive.
   private drawn = new WeakSet<SandboxBody>();
 
-  constructor(private readonly physics: PhysicsWorld) {
+  constructor(private readonly physics: PhysicsWorld,
+    private readonly onMark?: (point: THREE.Vector3, radius: number) => void) {
     this.counters = new WellCounters(physics);
   }
 
@@ -66,6 +68,17 @@ export class AstraGravity {
     const amount = this.poiseDamage;
     this.poiseDamage = 0;
     return amount;
+  }
+
+  // The light can follow only resolved wells. A warning marker has no spill.
+  lightSource(observer: THREE.Vector3) {
+    let closest: Well | undefined;
+    for (const w of this.wells) {
+      if (w.active && w.collapse) return w;
+      if (w.live && (!closest || observer.distanceToSquared(w.center) <
+          observer.distanceToSquared(closest.center))) closest = w;
+    }
+    return closest;
   }
 
   get kind(): WellKind | null {
@@ -120,7 +133,7 @@ export class AstraGravity {
       if (body.state.isStasis) continue;
       for (const w of this.wells) {
         if (!w.live) continue;
-        pullDelta(w.center, point, w.major ? majorRange : 9, w.major ? 44 : 32, dt, this.impulse);
+        pullDelta(w.center, point, w.pullRange, w.major ? 44 : 32, dt, this.impulse);
         if (this.impulse.lengthSq() > 0) {
           this.drawn.add(body);
           body.body.applyImpulse(this.impulse.multiplyScalar(body.body.mass()), true);
@@ -137,7 +150,7 @@ export class AstraGravity {
     this.hit.copy(player.position).y += .95;
     for (const w of this.wells) {
       if (!w.live) continue;
-      pullDelta(w.center, this.hit, w.major ? majorRange : 9, w.major ? 50 : 27, dt, this.impulse);
+      pullDelta(w.center, this.hit, w.pullRange, w.major ? 50 : 27, dt, this.impulse);
       if (w.major) this.counters.resist(player.position, this.impulse, w.age);
       player.velocity.x += this.impulse.x;
       player.velocity.z += this.impulse.z;
@@ -152,6 +165,7 @@ export class AstraGravity {
         if (!w.live || !crossesCore(w.center, w.radius, from, to)) continue;
         this.physics.destroyBody(body);
         w.collapse = Number.EPSILON;
+        this.onMark?.(w.center, w.major ? 3.2 : 2.2);
         this.clear(true);
         return true;
       }
@@ -176,6 +190,7 @@ export class AstraGravity {
           continue;
         }
         if (w.age >= w.duration - 1e-6) {
+          this.onMark?.(w.center, w.major ? 2.85 : 1.82);
           if (!w.major) {
             const feet = player.position;
             if (Math.hypot(feet.x - w.center.x, feet.z - w.center.z) <= burstRadius) {

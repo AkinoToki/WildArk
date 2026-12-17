@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { fieldHorizon } from './WeatherGround';
 import { getBrushField } from './BrushField';
 
 export const enum SurfacePaint {
@@ -6,13 +7,16 @@ export const enum SurfacePaint {
   Slate,
   Concrete,
   MossySlate,
+  Steel,
+  Enamel,
 }
 
 // Paint the mixed ruin batch and the exposed slate with the same brush field.
 // Each batch uses its own north-facing frame for the bedding plane.
-export function weatherSurface(mat: THREE.MeshLambertMaterial, paint: SurfacePaint | 'mixed'): void {
+export function weatherSurface(mat: THREE.MeshLambertMaterial | THREE.MeshStandardMaterial, paint: SurfacePaint | 'mixed'): void {
   mat.customProgramCacheKey = () => `weathering-${paint}`;
   mat.onBeforeCompile = shader => {
+    shader.uniforms.waRockSky = fieldHorizon;
     shader.uniforms.uPigment = { value: getBrushField() };
     shader.vertexShader = `
       varying vec3 vWeatherPosition;
@@ -26,6 +30,7 @@ export function weatherSurface(mat: THREE.MeshLambertMaterial, paint: SurfacePai
       ${paint === 'mixed' ? 'vSurfacePaint = surfacePaint;' : ''}
     `);
     shader.fragmentShader = `
+      uniform vec3 waRockSky;
       uniform sampler2D uPigment;
       varying vec3 vWeatherPosition;
       varying vec3 vWeatherNormal;
@@ -43,9 +48,12 @@ export function weatherSurface(mat: THREE.MeshLambertMaterial, paint: SurfacePai
         vec4 brush = texture2D(uPigment, vec2(along, p.y - .25 * p.z) / 24.);
         float canopy = mix(brush.r, site.r, shelf) + (brush.g - .5) * .23;
         float lightTip = smoothstep(.53, .75, canopy);
+        // A little transmitted skylight keeps overlapping leaves readable
+        // in the shadow of a deck. It cools and fades with the actual sky.
+        totalEmissiveRadiance += waRockSky*diffuseColor.rgb*vec3(.22,.16,.19);
         diffuseColor.rgb *= .73 + .46 * smoothstep(.28, .70, canopy) + .14 * (brush.b - .5);
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.40, 1.29, .77), lightTip);
-      } else if (vSurfacePaint < 1.5 || vSurfacePaint > 2.5) {
+      } else if (vSurfacePaint < 1.5 || (vSurfacePaint > 2.5 && vSurfacePaint < 3.5)) {
         // A few large passes establish the rock planes. Dry chalk gathers
         // along the edges of broken strokes embedded in those planes.
         vec4 brush = texture2D(uPigment, bedding * vec2(.024, .067));
@@ -58,11 +66,21 @@ export function weatherSurface(mat: THREE.MeshLambertMaterial, paint: SurfacePai
         diffuseColor.rgb = mix(diffuseColor.rgb * vec3(.82, .94, 1.13), diffuseColor.rgb, shade);
         float chalk = smoothstep(.08, .36, brush.a) * smoothstep(.43, .65, slab);
         diffuseColor.rgb += vec3(.008, .011, .016) + chalk * vec3(.051, .064, .078) * (1. - shelf * .6);
+        // Cool light scattered back into the broken faces under the trees.
+        // Only rock receives this fill, leaving the deep window recesses intact.
+        totalEmissiveRadiance += waRockSky * vec3(.017,.027,.034)
+            * (.53+.51*shade+.44*ridge) * (1.-.52*shelf);
         float mossBias = step(2.5, vSurfacePaint);
         float bank = site.r + (site.g - .5) * .24 + (brush.r - .5) * .17;
-        float moss = max(shelf, mossBias * .65) * smoothstep(.55, .71, bank + mossBias * .28);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.23, .27, .105) * (.71 + site.g * .55), moss * .86);
-      } else {
+        float moss = shelf * smoothstep(.55,.71,bank+mossBias*.25);
+        // Rain streaks and pale lichens descend from fractured upper lips.
+        // Keep the broad dry centre of each lower slab intact.
+        float drip = smoothstep(.45,.73,site.r+.39*(site.g-.5)+.32*(brush.r-.5));
+        float seam = mossBias*(1.-shelf)*drip;
+        vec3 patina = mix(vec3(.044,.096,.071),vec3(.235,.288,.106),min(1.,moss+.21*ridge+.26*drip));
+        diffuseColor.rgb = mix(diffuseColor.rgb, patina*(.71+site.g*.55),max(moss*.86,seam*.61));
+        totalEmissiveRadiance += waRockSky*patina*seam*.104;
+      } else if (vSurfacePaint < 3.5) {
         // Thin vertical run-off, broad damp patches and a few mineral flecks.
         vec4 wash = texture2D(uPigment, vec2(along * .095, p.y * .022) + vec2(.11, .45));
         vec4 brush = texture2D(uPigment, vec2(along, p.y + .10 * p.z) / 28.);

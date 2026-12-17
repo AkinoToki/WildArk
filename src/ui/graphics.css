@@ -1,0 +1,69 @@
+.wa-glass {
+  --line:#c6c8c4; --ink:#191c1e;
+  border:0; padding:25px 30px; width:760px;
+  max-width:95vw; max-height:94dvh; overscroll-behavior:contain;
+  background:#f5f5f1; color:var(--ink); pointer-events:auto;
+  font:14px var(--font-ui);
+  clip-path:polygon(0 0,100% 0,100% calc(100% - 16px),calc(100% - 16px) 100%,0 100%);
+}
+.wa-glass::backdrop { background:#09131785; backdrop-filter:blur(5px); }
+.wa-glass header, .wa-glass footer { display:flex; align-items:center; gap:10px; }
+.wa-glass header { padding-bottom:17px; border-bottom:2px solid; }
+.wa-glass header div { margin-right:auto; }
+.wa-glass small { display:block; font:700 11px var(--font-mono); letter-spacing:.08em; }
+.wa-glass header small::before {
+  content:''; display:inline-block; width:26px; height:9px; margin-right:9px;
+  background:repeating-linear-gradient(-60deg,currentColor 0 2px,transparent 2px 4px);
+}
+.wa-glass h2 { margin:3px 0 0; font-size:29px; font-weight:900; }
+.wa-glass output { font:700 14px var(--font-mono); padding-right:13px; }
+.wa-glass output::before {
+  content:'渲染分辨率'; display:block; font:12px var(--font-ui);
+  text-align:right; color:#515755; margin-bottom:3px;
+}
+.wa-glass :is(button,select) {
+  border:1px solid var(--line); background:white; color:var(--ink);
+  font:650 14px var(--font-ui); padding:0 11px;
+  height:40px; cursor:pointer; border-radius:0;
+}
+.wa-glass option { background:white; color:var(--ink); }
+.wa-glass :disabled { opacity:.62; cursor:default; }
+.wa-glass :is(button,select):hover:enabled { border-color:var(--ink); }
+.wa-glass :focus-visible { outline:2px solid var(--ink); outline-offset:2px; }
+.wa-glass header button { padding:0; width:40px; font:24px/1 var(--font-ui); }
+.wa-glass section {
+  display:grid; grid-template-columns:112px 1.2fr 1fr 1fr;
+  align-items:center; gap:12px; padding:19px 0; border-bottom:1px solid var(--line);
+  font-size:13px; font-weight:550; color:#484d4e;
+}
+.wa-glass section :is(select,button) { display:block; width:100%; margin-top:7px; }
+.wa-glass h3 { color:var(--ink); font-size:18px; margin:0; }
+.wa-glass h3 small { font-size:10px; color:#555b57; margin-bottom:5px; }
+.wa-glass aside { display:flex; align-items:center; gap:9px; margin:14px 0; font-size:13px; }
+.wa-glass aside::before {
+  content:'i'; font:700 12px/15px var(--font-mono); text-align:center;
+  border:1px solid; border-radius:50%; flex:none; width:15px;
+}
+.wa-glass footer { padding-top:17px; border-top:1px solid var(--line); }
+.wa-glass footer button[data-close] { background:#ffec00; border-color:transparent; min-width:144px; margin-left:auto; }
+@media (max-width:760px) {
+  .wa-glass { padding:17px; }
+  .wa-glass section { grid-template-columns:1fr; gap:7px; padding:11px 0; }
+  .wa-glass section :is(label,div), .wa-glass h3 { display:flex; align-items:center; justify-content:space-between; }
+  .wa-glass section :is(select,button) { width:58%; margin:0; }
+  .wa-glass h3 { font-size:16px; }
+  .wa-glass h3 small { order:1; margin:0; }
+  .wa-glass :is(select,button) { padding-inline:6px; font-size:13px; }
+  .wa-glass header { gap:10px; padding-block:8px; }
+  .wa-glass footer { gap:5px; flex-wrap:wrap; padding-block:8px; }
+  .wa-glass output { font-size:12px; padding:0; }
+  .wa-glass h2 { font-size:21px; }
+  .wa-glass header small { font-size:9px; }
+  .wa-glass header small::before { display:none; }
+  .wa-glass footer button[data-close] { min-width:62px; }
+}
+
+@media (max-height:830px) and (max-width:760px) {
+  .wa-glass { scroll-padding-top:80px; }
+  .wa-glass header { position:sticky; top:-17px; padding-top:15px; margin-top:-15px; background:inherit; z-index:1; }
+}

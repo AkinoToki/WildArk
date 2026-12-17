@@ -1,3 +1,6 @@
+import { VineCord } from '../visuals/VineCord';
+import { VineLadderView } from '../visuals/VineLadder';
+import { FieldPlates } from '../visuals/FieldPlates';
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import chemistryRulesData from '../../data/chemistry_rules.json';
@@ -60,7 +63,7 @@ export interface VineLadder {
   basePos: THREE.Vector3;
   normal: THREE.Vector3;
   height: number;
-  mesh: THREE.Group;
+  mesh: VineLadderView;
 }
 
 export interface BioTether {
@@ -68,7 +71,7 @@ export interface BioTether {
   a: SandboxBody;
   b: SandboxBody;
   restLength: number;
-  mesh: THREE.Mesh;
+  mesh: VineCord;
   remainingSec: number;
 }
 
@@ -141,6 +144,7 @@ export class PhysicsWorld {
   private iceConstructs: SandboxBody[] = [];
   private nextId = 1;
   private elapsed = 0;
+  private readonly plates = new FieldPlates();
 
   constructor(scene: THREE.Scene, callbacks: SandboxEventCallbacks, weather?: Readonly<WeatherState>) {
     this.meadow = new MeadowReactions(this.waterBounds,weather);
@@ -162,8 +166,8 @@ export class PhysicsWorld {
       if (b.stasisCage) this.scene.remove(b.stasisCage);
     }
     for (const p of this.patches) this.scene.remove(p.mesh);
-    for (const l of this.ladders) this.scene.remove(l.mesh);
-    for (const t of this.tethers) this.scene.remove(t.mesh);
+    for (const l of this.ladders) l.mesh.dispose();
+    for (const t of this.tethers) t.mesh.dispose();
     for (const ep of this.enemyProjectiles) releaseArcPulse(ep.mesh);
 
     this.bodies = [];
@@ -406,45 +410,7 @@ export class PhysicsWorld {
     radius = 2.6,
     hasUpdraft = false
   ): void {
-    const group = new THREE.Group();
-    const color =
-      kind === 'ice_slide' ? 0x38bdf8 : kind === 'repulsion_pad' ? 0xfacc15 : 0xff5b3a;
-
-    // Stylized graphic Rhodes Island patch ring + core
-    const discGeo = new THREE.CylinderGeometry(radius, radius * 1.04, 0.08, 24);
-    const discMat = new THREE.MeshStandardMaterial({
-      color,
-      emissive: color,
-      emissiveIntensity: kind === 'burning_zone' ? 0.85 : 0.45,
-      transparent: true,
-      opacity: kind === 'ice_slide' ? 0.72 : 0.82,
-      roughness: kind === 'ice_slide' ? 0.05 : 0.4,
-    });
-    const disc = new THREE.Mesh(discGeo, discMat);
-    group.add(disc);
-
-    const ringGeo = new THREE.RingGeometry(radius * 0.72, radius * 0.94, 24);
-    const ringMat = new THREE.MeshBasicMaterial({
-      color: 0xffffff,
-      side: THREE.DoubleSide,
-      transparent: true,
-      opacity: 0.75,
-    });
-    const ring = new THREE.Mesh(ringGeo, ringMat);
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.y = 0.05;
-    group.add(ring);
-
-    if (kind === 'repulsion_pad') {
-      // Tactile chevron upward arrow cue
-      const cone = new THREE.Mesh(
-        new THREE.ConeGeometry(0.45, 0.7, 4),
-        new THREE.MeshBasicMaterial({ color: 0x18181b })
-      );
-      cone.position.y = 0.45;
-      group.add(cone);
-    }
-
+    const group = this.plates.make(kind,radius);
     const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), normal.clone().normalize());
     group.quaternion.copy(q);
     group.position.copy(pos).addScaledVector(normal, 0.05);
@@ -542,33 +508,7 @@ export class PhysicsWorld {
   }
 
   public spawnVineLadder(hitPoint: THREE.Vector3, normal: THREE.Vector3, height = 9.5): void {
-    const group = new THREE.Group();
-    const vineMat = new THREE.MeshStandardMaterial({
-      color: 0x22c55e,
-      emissive: 0x15803d,
-      emissiveIntensity: 0.35,
-      roughness: 0.55,
-    });
-    const rungMat = new THREE.MeshStandardMaterial({
-      color: 0xa7f3d0,
-      emissive: 0x34d399,
-      emissiveIntensity: 0.4,
-    });
-
-    // Two vertical crystal vine rails
-    for (const xOff of [-0.45, 0.45]) {
-      const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, height, 6), vineMat);
-      rail.position.set(xOff, height / 2, 0.16);
-      group.add(rail);
-    }
-    // Glowing climb rungs
-    const rungCount = Math.floor(height / 0.85);
-    for (let i = 0; i < rungCount; i++) {
-      const rung = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.12, 0.14), rungMat);
-      rung.position.set(0, 0.45 + i * 0.85, 0.18);
-      group.add(rung);
-    }
-
+    const group = new VineLadderView(height);
     const basePos = hitPoint.clone();
     basePos.y = Math.max(0.1, hitPoint.y - 1.2);
     const flatNormal = new THREE.Vector3(normal.x, 0, normal.z).normalize();
@@ -587,7 +527,7 @@ export class PhysicsWorld {
 
     while (this.ladders.length > 3) {
       const oldest = this.ladders.shift();
-      if (oldest) this.scene.remove(oldest.mesh);
+      oldest?.mesh.dispose();
     }
 
     this.spawnBurst(hitPoint, 0x34d399, 14);
@@ -613,12 +553,7 @@ export class PhysicsWorld {
     const posB = this.getBodyPos(b);
     const dist = Math.max(1.6, posA.distanceTo(posB) * 0.72);
 
-    const ropeMat = new THREE.MeshStandardMaterial({
-      color: 0x34d399,
-      emissive: 0x10b981,
-      emissiveIntensity: 0.65,
-    });
-    const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 1, 8), ropeMat);
+    const rope = new VineCord();
     this.scene.add(rope);
 
     this.tethers.push({
@@ -632,7 +567,7 @@ export class PhysicsWorld {
 
     while (this.tethers.length > 2) {
       const oldest = this.tethers.shift();
-      if (oldest) this.scene.remove(oldest.mesh);
+      oldest?.mesh.dispose();
     }
 
     this.spawnBurst(posB, 0x34d399, 14);
@@ -963,7 +898,7 @@ export class PhysicsWorld {
     for (let i = this.tethers.length - 1; i >= 0; i--) {
       const link = this.tethers[i];
       if (link.a !== sb && link.b !== sb) continue;
-      this.scene.remove(link.mesh);
+      link.mesh.dispose();
       this.tethers.splice(i, 1);
     }
     for (let i = this.enemyProjectiles.length - 1; i >= 0; i--) {
@@ -989,6 +924,7 @@ export class PhysicsWorld {
 
   public step(dt: number, player?: PulseTarget): void {
     this.elapsed += dt;
+    this.plates.clock.value = this.elapsed;
     const clampedDt = Math.min(dt, 0.05);
     this.climate.step(clampedDt);
     this.world.timestep = clampedDt;
@@ -999,7 +935,7 @@ export class PhysicsWorld {
       const t = this.tethers[i];
       t.remainingSec -= clampedDt;
       if (t.remainingSec <= 0 || t.a.state.destroyed || t.b.state.destroyed) {
-        this.scene.remove(t.mesh);
+        t.mesh.dispose();
         this.tethers.splice(i, 1);
         continue;
       }
@@ -1021,11 +957,6 @@ export class PhysicsWorld {
             t.b.body.applyImpulse({ x: -f.x, y: -f.y, z: -f.z }, true);
           }
         }
-        // Update 3D glowing vine rope visual
-        const mid = posA.clone().add(posB).multiplyScalar(0.5);
-        t.mesh.position.copy(mid);
-        t.mesh.scale.set(1, dist, 1);
-        t.mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), delta.normalize());
       }
     }
 
@@ -1114,7 +1045,9 @@ export class PhysicsWorld {
       if (sb.state.isFrozen) {
         this.setMeshColor(sb.mesh, 0x38bdf8);
       } else if (sb.state.isBound) {
-        this.setMeshColor(sb.mesh, 0x34d399);
+        // The wrapping shoots convey the hold. Keep painted armour and
+        // danger markings legible behind the green instead of flooding them.
+        this.setMeshColor(sb.mesh, sb.state.traits.has('CombatUnit') ? 0xb6e3cf : 0x34d399);
       } else if (!sb.state.volatileArmed && !sb.state.isScorched && sb.state.traits.has('CombatUnit')) {
         this.setMeshColor(sb.mesh, sb.baseColor.getHex());
       }
@@ -1335,6 +1268,16 @@ export class PhysicsWorld {
       } else {
         updateArcPulse(ep.mesh, ep.velocity, ep.reflected, clampedDt);
       }
+    }
+
+    // Deform after Rapier sync. The visible endpoints include this tick's
+    // impulses while spring forces above depend only on the two rigid bodies.
+    for (const ladder of this.ladders) ladder.mesh.advance(clampedDt);
+    for (const {a,b,mesh,restLength} of this.tethers) {
+      if (a.state.destroyed || b.state.destroyed) { mesh.visible = false; continue; }
+      const start = a.mesh.position, end = b.mesh.position;
+      mesh.follow(start,end,Math.max(0,restLength-start.distanceTo(end)),this.elapsed,
+        Math.min(1,mesh.growth+3.4*clampedDt));
     }
 
     // 7. Update Particles

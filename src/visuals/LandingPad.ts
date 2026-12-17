@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { finishSurface } from './SurfaceFinish';
 import { getBrushField } from './BrushField';
 import type { ProceduralMaterialSet } from './ProceduralMaterials';
 
@@ -40,6 +41,7 @@ export function buildLandingPad(mats: ProceduralMaterialSet) {
           (1.-smoothstep(-aa,aa,arrow))*(.77+.19*lift));
       `);
   };
+  finishSurface(concrete, 'concrete');
   const deck = new THREE.Mesh(new THREE.CylinderGeometry(4.8,5,.08,64),concrete);
   deck.position.y = -.028;
   deck.receiveShadow = true;

@@ -4,6 +4,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { DRY } from '../src/core/Weather';
 import { PhysicsWorld } from '../src/physics/PhysicsWorld';
 import { RainField } from '../src/visuals/RainField';
+import { rainRoof } from '../src/visuals/WeatherGround';
 import { InteractiveWater } from '../src/visuals/InteractiveWater';
 
 const V = THREE.Vector3;
@@ -23,6 +24,7 @@ describe('highland showers', () => {
     expect(batch.geometry.instanceCount).toBe(0);
     expect(u.uRoof.value.version).toBe(0);
     field.update(.016,camera,wet,true);
+    expect(rainRoof.value).toBe(u.uRoof.value);
     const max = batch.geometry.instanceCount;
     expect(max).toBe(seed.count);
     expect(batch.visible).toBe(true);

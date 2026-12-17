@@ -9,6 +9,7 @@ import { getHeavyCargoCase } from '../visuals/CargoCase';
 import { buildClimbingRuins } from './ClimbingRuins';
 import { buildMeadow } from '../visuals/HighlandTerrain';
 import * as THREE from 'three';
+import { finishSurface } from '../visuals/SurfaceFinish';
 import { IndustrialLandmarks } from '../visuals/IndustrialLandmarks';
 import { buildSpNode, buildResonanceCore, buildVolatileCluster } from '../visuals/SurveyItems';
 import { buildRangeMarker } from '../visuals/RangeMarkers';
@@ -134,6 +135,7 @@ export class SandboxArena {
       for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * 10);
       const stone = this.mats.concretePanel.clone();
       stone.color.setHex(0x95a296);
+      finishSurface(stone, 'concrete');
       const m = new THREE.Mesh(geo, stone);
       m.receiveShadow = true;
       this.physics.addStaticBox(new THREE.Vector3(x, y, z), new THREE.Vector3(hx, 1.4, hz), m, '外围隔离堤', ['ClimbableWall']);

@@ -1,13 +1,9 @@
-import { AstraHelix } from './AstraHelix';
-import { AstraRegalia } from '../visuals/AstraRegalia';
+import type { AstraBattle, AstraPose } from './AstraBattle';
 import * as THREE from 'three';
 import { canCombatUnitAct } from '../arts/ChemistryEngine';
 import type { PhysicsWorld, SandboxBody } from '../physics/PhysicsWorld';
 import type { PlayerController } from '../player/PlayerController';
 import { AstraDuel, type AstraMove, astraHp as health } from './AstraDuel';
-import { AstraGravity } from './AstraGravity';
-import { AstraFlare } from '../visuals/AstraFlare';
-import type { AstraRig } from '../visuals/AstraRig';
 import { AstraBrain, astraHeight } from './AstraBrain';
 
 const center = new THREE.Vector3(-20, 0, 24);
@@ -17,7 +13,6 @@ const halfHeight = astraHeight / 2;
 const poseScale = astraHeight / 1.6;
 
 type Actor = Pick<PlayerController, 'position' | 'hp' | 'locomotion' | 'lockedTarget' | 'sound' | 'velocity' | 'damage'>;
-type Pose = Pick<AstraRig, 'root' | 'update' | 'reset'>;
 
 /** One cached skinned model, a fresh Rapier body for each deployment. No async
  * callback touches the world: Backspace may rebuild it while the GLB decodes. */
@@ -28,19 +23,15 @@ export class AstraEncounter {
   private readonly next = new THREE.Vector3();
   private readonly origin = new THREE.Vector3();
   private readonly shot = new THREE.Vector3();
-  private flare?: AstraFlare;
-  private regalia?: AstraRegalia;
-  private helix?: AstraHelix;
+  private battle?: AstraBattle;
   private tempo = 1;
   private announcedPhase = 1;
-  private rig?: Pose;
   private loading?: Promise<void>;
   private requested = false;
   private transferred?: number;
   private lastHp = health;
   private flash = 0;
   private duel = new AstraDuel();
-  private readonly gravity: AstraGravity;
   private altitude = .42;
   private age = 0;
   private castingMove: AstraMove | null = null;
@@ -48,19 +39,20 @@ export class AstraEncounter {
   unit?: SandboxBody;
   failed = false;
 
-  constructor(private readonly physics: PhysicsWorld, private readonly load: (progress: (event: ProgressEvent) => void) => Promise<Pose>) {
-    this.gravity = new AstraGravity(physics);
+  constructor(private readonly physics: PhysicsWorld, private readonly load: (progress: (event: ProgressEvent) => void) => Promise<AstraPose>,
+    private readonly onMark?: (point: THREE.Vector3, radius: number) => void) {
     this.root.name = 'Astra encounter';
     this.feet.position.y = -halfHeight;
     this.root.add(this.feet);
   }
 
-  get sweeping() { return !!this.helix?.active; }
+  get sweeping() { return !!this.battle?.helix.active; }
   get phase() { return this.duel.phase; }
   get poise() { return this.duel.poise; }
   get broken() { return this.duel.broken; }
-  get wellKind() { return this.gravity.kind; }
-  get overloading() { return this.gravity.overloading; }
+  wellLight(observer: THREE.Vector3) { return this.battle?.gravity.lightSource(observer); }
+  get wellKind() { return this.battle?.gravity.kind ?? null; }
+  get overloading() { return !!this.battle?.gravity.overloading; }
 
   inRange(position: THREE.Vector3) {
     return position.distanceToSquared(center) < 18 ** 2 && position.z >= 16;
@@ -75,23 +67,24 @@ export class AstraEncounter {
   summon() {
     this.requested = true;
     this.failed = false;
-    if (this.rig || this.loading) return this.loading;
+    if (this.battle || this.loading) return this.loading;
     this.transferred = undefined;
-    return this.loading = this.load(({loaded,total}) => {
+    // The GLB and battle code transfer in parallel. A failed chunk must not
+    // let late progress from the original GLB overwrite a retry's progress.
+    let receiving = true;
+    const model = this.load(({loaded,total}) => {
+      if (!receiving) return;
       // Chunked and offline responses do not always specify Content-Length.
       this.transferred = total > 0 ? Math.min(100,Math.floor(100 * loaded / total)) : undefined;
-    }).then(rig => {
-      this.flare = new AstraFlare();
-      this.flare.root.scale.setScalar(poseScale);
-      this.feet.add(rig.root, this.flare.root);
-      this.regalia = new AstraRegalia(rig.root);
-      this.helix = new AstraHelix(this.physics);
-      this.rig = rig;
+    });
+    return this.loading = Promise.all([model, import('./AstraBattle')]).then(([rig, { AstraBattle }]) => {
+      this.battle = new AstraBattle(this.physics, rig, poseScale, this.onMark);
+      this.feet.add(rig.root, this.battle.flare.root);
     }).catch(error => {
       console.warn('Astra could not load.', error);
       this.failed = this.requested;
       this.requested = false;
-    }).finally(() => { this.loading = undefined; });
+    }).finally(() => { receiving = false; this.loading = undefined; });
   }
 
   clearForRetry() {
@@ -100,7 +93,7 @@ export class AstraEncounter {
     // after victory. Settle the local debris before adding the new collider.
     const rest = {x:0,y:0,z:0};
     for (const item of this.physics.bodies) {
-      if (!this.gravity.wasDrawn(item) || item.state.destroyed || !item.body.isDynamic()) continue;
+      if (!this.battle?.gravity.wasDrawn(item) || item.state.destroyed || !item.body.isDynamic()) continue;
       if (!this.inRange(this.physics.getBodyPos(item))) continue;
       item.body.setLinvel(rest, true);
       item.body.setAngvel(rest, true);
@@ -112,24 +105,20 @@ export class AstraEncounter {
   reset() {
     this.unit = undefined;
     this.failed = this.requested = false;
-    this.flare?.update(0, false);
-    this.rig?.reset();
-    this.regalia?.reset();
-    this.helix?.clear();
+    this.battle?.reset();
     this.tempo = this.announcedPhase = 1;
     this.root.rotation.set(0, 0, 0);
     this.feet.rotation.set(0, 0, 0);
     this.brain.reset();
     this.castingMove = null;
     this.duel = new AstraDuel();
-    this.gravity.reset();
     this.recovery = this.flash = this.age = 0;
     this.altitude = .42;
     this.lastHp = health;
   }
 
   beforeStep(dt: number, player: Actor) {
-    if (!this.requested || !this.rig || this.unit?.state.destroyed) return;
+    if (!this.requested || !this.battle || this.unit?.state.destroyed) return;
     if (!this.unit) {
       this.next.copy(center).y = halfHeight + this.altitude;
       this.unit = this.physics.addKinematicUnit(this.next, new THREE.Vector3(.48 * poseScale, halfHeight, .4 * poseScale),
@@ -139,7 +128,7 @@ export class AstraEncounter {
     const { state, body } = this.unit;
     const transitioned = this.duel.sync(state, dt);
     const ready = this.canAct(player);
-    if (transitioned || !ready) this.interrupt(player);
+    if (transitioned || !ready) this.interrupt(player, this.battle);
     const channeling = this.sweeping || this.wellKind === 'major' || (this.phase === 3 && !!this.wellKind);
     this.recovery = Math.max(0, this.recovery - dt);
     const wasCasting = this.brain.clip === 'Boss_Flare';
@@ -175,7 +164,7 @@ export class AstraEncounter {
         this.brain.z = THREE.MathUtils.damp(this.brain.z, center.z, 6, dt);
       }
       this.altitude = THREE.MathUtils.damp(this.altitude, target, target > 2 ? 3.5 : 10, dt);
-      this.gravity.beforeStep(dt, player);
+      this.battle.gravity.beforeStep(dt, player);
     } else {
       this.altitude = THREE.MathUtils.damp(this.altitude, 0, 12, dt);
     }
@@ -189,14 +178,14 @@ export class AstraEncounter {
       player.locomotion !== 'defeated' && this.inRange(player.position);
   }
 
-  private interrupt(player: Actor) {
+  private interrupt(player: Actor, battle: AstraBattle) {
     this.brain.update(0, this.unit!.state, player.position, false);
     this.castingMove = null;
-    this.helix?.clear();
-    this.gravity.clear(true);
+    battle.helix.clear();
+    battle.gravity.clear(true);
   }
 
-  private fire(player: Actor) {
+  private fire(player: Actor, battle: AstraBattle) {
     const move = this.duel.release();
     if (move === 'pulse' || move === 'volley') {
       this.origin.set(0, 1.12 * poseScale - halfHeight, .78 * poseScale)
@@ -210,22 +199,23 @@ export class AstraEncounter {
       }
       player.sound.playCast('cryo', true);
     } else if (move === 'helix') {
-      this.helix!.start(this.root.position, this.shot.copy(this.brain.aim));
+      battle.helix.start(this.root.position, this.shot.copy(this.brain.aim));
       player.sound.playCast('kinetic', true);
     } else {
-      this.gravity.spawn(move, move === 'horizon' ? center : this.shot.copy(this.brain.aim));
+      battle.gravity.spawn(move, move === 'horizon' ? center : this.shot.copy(this.brain.aim));
       player.sound.playSingularity(false);
     }
   }
 
   afterStep(dt: number, player: Actor, sun: THREE.Color, highEffects: boolean) {
-    if (!this.unit || !this.rig || !this.flare) return;
+    if (!this.unit || !this.battle) return;
+    const { gravity, helix, flare, regalia, rig } = this.battle;
     const { state } = this.unit;
     // The Rapier tick can still interrupt the cast or cancel a ground wave.
-    if (this.duel.sync(state, 0) || !this.canAct(player)) this.interrupt(player);
+    if (this.duel.sync(state, 0) || !this.canAct(player)) this.interrupt(player, this.battle);
     const aerial = this.sweeping || (this.phase === 3 && this.wellKind === 'minor');
-    this.helix?.update(dt, player, highEffects);
-    if (this.gravity.afterStep(dt, player, highEffects)) {
+    helix.update(dt, player, highEffects);
+    if (gravity.afterStep(dt, player, highEffects)) {
       const damage = this.duel.overload(state);
       this.physics.callbacks.onFloatingNumber(this.root.position.clone().setY(this.root.position.y + 1.5),
         '过载 −' + damage, '#ffecbc');
@@ -233,23 +223,23 @@ export class AstraEncounter {
       player.sound.playSingularity(true);
       if (state.hp <= 0) this.physics.destroyBody(this.unit);
       this.duel.sync(state, 0);
-      this.interrupt(player);
+      this.interrupt(player, this.battle);
     }
-    const heat = this.gravity.takePoiseDamage();
+    const heat = gravity.takePoiseDamage();
     if (heat > 0) {
       this.duel.drain(state, heat);
-      if (!this.canAct(player)) this.interrupt(player);
+      if (!this.canAct(player)) this.interrupt(player, this.battle);
     }
     // The opening wind-up already includes .75 seconds of grounded idle.
     if (aerial && !this.sweeping && !this.wellKind && this.canAct(player)) this.recovery = 1.75;
     if (state.destroyed) {
       if (this.lastHp > 0) {
         this.lastHp = 0;
-        this.flare.update(0, false);
-        this.regalia?.defeat(this.physics.scene, this.root.position, highEffects);
+        flare.update(0, false);
+        regalia.defeat(this.physics.scene, this.root.position, highEffects);
         player.sound.playShatter();
       }
-      this.regalia?.tickDefeat(dt);
+      regalia.tickDefeat(dt);
       if (player.lockedTarget === this.unit) player.lockedTarget = null;
       return;
     }
@@ -259,9 +249,9 @@ export class AstraEncounter {
     }
     this.flash = state.hp < this.lastHp ? 1 : Math.max(0, this.flash - dt * 6);
     this.lastHp = state.hp;
-    this.flare.update(this.brain.flareTime, highEffects);
-    this.rig.update(dt, this.brain.clip, this.flash, sun, this.brain.flareTime, this.brain.backing);
-    this.regalia?.update(dt, this.phase, this.brain.flareTime, !this.canAct(player), highEffects);
-    if (this.brain.fired && this.canAct(player)) this.fire(player);
+    flare.update(this.brain.flareTime, highEffects);
+    rig.update(dt, this.brain.clip, this.flash, sun, this.brain.flareTime, this.brain.backing);
+    regalia.update(dt, this.phase, this.brain.flareTime, !this.canAct(player), highEffects);
+    if (this.brain.fired && this.canAct(player)) this.fire(player, this.battle);
   }
 }

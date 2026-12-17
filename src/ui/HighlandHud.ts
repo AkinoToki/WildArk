@@ -30,7 +30,8 @@ export function highlandHint(trials: Objective, feet: PlayerController['position
 export class HighlandHud {
   private readonly progress = document.createElement('span');
   private readonly note = document.createElement('div');
-  private readonly tag = document.createElement('b');
+  private readonly tag = document.createElement('small');
+  private readonly title = document.createElement('b');
   private readonly message = document.createElement('span');
 
   constructor(app: HTMLElement) {
@@ -38,8 +39,15 @@ export class HighlandHud {
     this.progress.className = 'wa-beacon-progress';
     hud.querySelector('.wa-status .wa-meta-row')!.append(this.progress);
     this.note.hidden = true;
-    this.note.className = 'wa-highland-note';
-    this.note.append(this.tag,this.message);
+    this.note.className = 'wa-objective wa-highland-note';
+    const heading = document.createElement('div');
+    heading.className = 'wa-mission-title';
+    heading.append(this.tag,this.title);
+    const tip = document.createElement('div');
+    tip.className = 'wa-mission-tip';
+    tip.innerHTML = '<kbd>F</kbd>';
+    tip.append(this.message);
+    this.note.append(heading,tip);
     hud.append(this.note);
   }
 
@@ -54,7 +62,8 @@ export class HighlandHud {
     if (this.note.hidden) this.note.hidden = false;
     if (this.message.textContent !== hint.text) {
       this.note.classList.toggle('ready',hint.activate);
-      this.tag.textContent = hint.activate ? 'F' : hint.zone;
+      this.tag.textContent = hint.zone;
+      this.title.textContent = hint.zone === 'Z-01' ? '裂谷爆破' : '观测风车';
       this.message.textContent = hint.text;
     }
   }

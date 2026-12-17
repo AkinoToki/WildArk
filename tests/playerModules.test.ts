@@ -47,6 +47,17 @@ describe('Player input order', () => {
     expect(player.castTimer).toBeGreaterThan(0);
   });
 
+  it('reports the actual tier cost after collecting the upgraded core', () => {
+    player.energy.collectCore(true);
+    const notify = vi.fn();
+    player.onCastEffect = notify;
+    for (let i = 0; i < 33; i++) player.energy.trySpend('thermal','t2');
+    player.chargeRatio = 1;
+    player.update(1/60, { ...idle, aimHeld:true, lmbReleased:true }, false);
+    expect(notify).toHaveBeenCalledWith(expect.stringContaining('3 SP'),'thermal');
+    expect(player.energy.getSp('thermal')).toBe(1);
+  });
+
   it('rolls along the new camera heading and cancels a simultaneous charged release before spending SP', () => {
     const sp = player.energy.getAllSp();
     player.chargeRatio = 1;

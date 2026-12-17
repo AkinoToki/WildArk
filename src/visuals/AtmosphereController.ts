@@ -35,17 +35,17 @@ const PRESETS: Record<TimeOfDayMode, AtmospherePreset> = {
     dusk: 0, night: 0,
     zenith: new THREE.Color('#6388ae'),
     horizon: new THREE.Color('#e3e9ec'),
-    groundBounce: new THREE.Color('#b6bf87'),
+    groundBounce: new THREE.Color('#afba91'),
     fogColor: new THREE.Color('#b1b9c6'),
-    fogDensity: 0.0138,
-    sunColor: new THREE.Color('#fff3db'),
-    sunIntensity: 5.15,
+    fogDensity: 0.0129,
+    sunColor: new THREE.Color('#fff0d4'),
+    sunIntensity: 5.44,
     sunPos: new THREE.Vector3(-54, 39, -51),
-    hemiSky: new THREE.Color('#afbfd5'),
-    hemiGround: new THREE.Color('#67666a'),
-    hemiIntensity: 0.88,
-    rimColor: new THREE.Color('#cddffd'),
-    rimIntensity: 0.47,
+    hemiSky: new THREE.Color('#afc6dd'),
+    hemiGround: new THREE.Color('#546472'),
+    hemiIntensity: 0.76,
+    rimColor: new THREE.Color('#c6e4ff'),
+    rimIntensity: 0.49,
     exposure: 1.03,
     starOpacity: 0.0,
     nightGlow: 0,
@@ -119,6 +119,7 @@ export class AtmosphereController {
   private readonly backdrop: EnvironmentBackdrop;
   setCloudDetail(fine: boolean) { this.backdrop.setCloudDetail(fine); }
   addTreeline(spring: THREE.BufferGeometry) { this.scene.add(this.backdrop.treeline(spring)); }
+  get optics() { return this.backdrop.optics; }
   get skyline() { return this.backdrop.skyline; }
   private starMat!: THREE.ShaderMaterial;
   private starPoints!: THREE.Points;
@@ -189,7 +190,7 @@ export class AtmosphereController {
     this.bounceLight.position.set(18, -24, 24);
     this.scene.add(this.bounceLight);
 
-    this.backdrop = new EnvironmentBackdrop(scene);
+    this.backdrop = new EnvironmentBackdrop(scene, this.sunLight);
     this.buildStarfield();
     this.buildFireflies();
 
@@ -232,14 +233,24 @@ export class AtmosphereController {
     const count = STAR_COUNT + ASTRA_STARS;
     const positions = new Float32Array(count * 3);
     const phases = new Float32Array(count);
+    // Keep the same landmarks across visits. Bake brightness, tint and
+    // scintillation amplitude once; low, faint stars vary the most.
+    const stars = new Uint8Array(count * 3);
+    let seed = 7051;
+    const random = () => ((seed = Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
     for (let i = 0; i < STAR_COUNT; i++) {
-      const theta = Math.random() * Math.PI * 2;
-      const phi = Math.acos(0.12 + Math.random() * 0.88); // upper hemisphere
-      const r = 1;
-      positions[i * 3] = r * Math.sin(phi) * Math.cos(theta);
-      positions[i * 3 + 1] = r * Math.cos(phi);
-      positions[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
-      phases[i] = Math.random() * 6.283;
+      const theta = random() * Math.PI * 2;
+      const y = .12 + random() * .88;
+      const r = Math.sqrt(1 - y*y);
+      positions[i * 3] = r * Math.cos(theta);
+      positions[i * 3 + 1] = y;
+      positions[i * 3 + 2] = r * Math.sin(theta);
+      phases[i] = random() * Math.PI * 2;
+      const bright = random() ** 6;
+      const low = 1 - THREE.MathUtils.smoothstep(y, .12, .70);
+      stars[i * 3] = 255 * bright;
+      stars[i * 3 + 1] = 255 * random() ** 2;
+      stars[i * 3 + 2] = 255 * (.05 + .24 * low) * (1 - .5 * bright);
     }
     // A northern constellation in the same draw as the ordinary stars.
     // Negative phases identify the two loops and their eight bright anchors.
@@ -253,6 +264,7 @@ export class AtmosphereController {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     geo.setAttribute('aPhase', new THREE.BufferAttribute(phases, 1));
+    geo.setAttribute('aStar', new THREE.BufferAttribute(stars, 3, true));
 
     this.starMat = new THREE.ShaderMaterial({
       transparent: true,
@@ -262,29 +274,44 @@ export class AtmosphereController {
         uTime: { value: 0 },
         uOpacity: { value: 0 },
         uAstra: { value: 0 },
+        uSunDir: { value: this.liveSunDir },
         ...cloudUniforms,
         waSky: { value: getBrushField() },
       },
       vertexShader: `
         attribute float aPhase;
+        attribute vec3 aStar;
         ${cloudLight}
         uniform sampler2D waSky;
-        varying float vSky;
+        uniform float uTime;
+        uniform vec3 uSunDir;
+        varying vec4 vStar;
         varying float vPhase;
         void main() {
           vPhase = aPhase;
-          vSky = aPhase < 0. ? 1. : cloudSkyGap(waSky,cameraPosition,position);
           vec4 clip = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0);
-          gl_PointSize = 1.6 + 2.4 * pow(abs(sin(aPhase * 2.0)), 12.0);
-          if (aPhase < 0.) gl_PointSize = aPhase <= -10. ? 16. : 3.;
           gl_Position = clip.xyww;
+          if (aPhase < 0.) {
+            gl_PointSize = aPhase <= -10. ? 16. : 3.;
+            vStar = vec4(0.);
+            return;
+          }
+          // Feather outside the 1.6-degree disc. Stars fade into its aureole.
+          float visible = 1. - smoothstep(.9975, .99955, dot(position,uSunDir));
+          visible *= cloudSkyGap(waSky,cameraPosition,position);
+          float flutter = .62*sin(uTime*(1.8+.33*aPhase)+aPhase*4.)
+                        + .38*sin(uTime*(8.+4.*aStar.y)+aPhase);
+          float intensity = (.42+.58*aStar.x) * (1.+aStar.z*flutter);
+          vec3 tint = mix(vec3(.79,.91,1.),vec3(1.,.88,.73),aStar.y);
+          vStar = vec4(tint, visible*intensity);
+          gl_PointSize = 1.75 + 2.45*aStar.x;
         }
       `,
       fragmentShader: `
         uniform float uTime;
         uniform float uOpacity;
         uniform float uAstra;
-        varying float vSky;
+        varying vec4 vStar;
         varying float vPhase;
         void main() {
           if (vPhase < 0.) {
@@ -298,9 +325,8 @@ export class AtmosphereController {
           }
           float d = length(gl_PointCoord - 0.5);
           if (d > 0.5) discard;
-          float twinkle = 0.55 + 0.45 * sin(uTime * 2.8 + vPhase * 5.0);
-          float alpha = (1.0 - smoothstep(0.04, 0.5, d)) * twinkle * uOpacity * vSky;
-          gl_FragColor = vec4(0.92, 0.96, 1.0, alpha);
+          float alpha = (1.0 - smoothstep(0.04, 0.5, d)) * uOpacity * vStar.a;
+          gl_FragColor = vec4(vStar.rgb, min(1.,alpha));
         }
       `,
     });

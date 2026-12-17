@@ -1,4 +1,6 @@
+import { LedgeIvy, swayIvy } from './LedgeIvy';
 import * as THREE from 'three';
+import { finishSurface } from './SurfaceFinish';
 import { SurfacePaint, weatherSurface } from './Weathering';
 
 type Point = [number, number, number];
@@ -37,7 +39,7 @@ export class TransitFabric {
     this.face([l,b,k],[r,b,k],[r,b,f],[l,b,f],color,paint,.48);
   }
 
-  beam(a: Point, b: Point, w: number, h: number, color = iron) {
+  beam(a: Point, b: Point, w: number, h: number, color = iron, paint = SurfacePaint.Steel) {
     const start = new THREE.Vector3(...a);
     const axis = new THREE.Vector3(...b).sub(start).normalize();
     const right = new THREE.Vector3(0,1,0);
@@ -50,10 +52,10 @@ export class TransitFabric {
     const l = ring(a), r = ring(b);
     for (let i=0;i<4;i++) {
       const j = (i+1)%4;
-      this.face(l[i],l[j],r[j],r[i],color);
+      this.face(l[i],l[j],r[j],r[i],color,paint);
     }
-    this.face(l[3],l[2],l[1],l[0],color);
-    this.face(r[0],r[1],r[2],r[3],color);
+    this.face(l[3],l[2],l[1],l[0],color,paint);
+    this.face(r[0],r[1],r[2],r[3],color,paint);
   }
 
   cable(a: Point, b: Point, sag: number, size = .045, tint = iron) {
@@ -81,42 +83,37 @@ export class TransitFabric {
     }
   }
 
-  ivy(x: number, y: number, z: number, drop: number, side = 1) {
+  private growth = new LedgeIvy();
+
+  ivy(x: number, y: number, z: number, drop: number, side = 1, width = .95+drop*.45) {
     this.tuft(x,y,z-side*.32,.86);
-    const tip = z+.067*side;
-    for (let k=-3;k<=3;k++) {
-      const px = x+k*.21;
-      const length = drop * (.6+.4*this.rand())*(1-.18*Math.abs(k));
-      const steps = Math.ceil(length/.104);
-      let prev: Point = [px,y+.015,z-side*.14];
-      for (let i=0;i<=steps;i++) {
-        const t = i / steps;
-        const u = px+.124*Math.sin(4*t+k)+.18*t, v = y-length*t;
-        const f = tip+side*(.09*this.rand()+.06*Math.sin(t*6+k));
-        const width = (.07 + this.rand()*.16)*(1-.71*t);
-        if (i%3===0) {
-          this.beam(prev,[u,v,f],.023,.023,0x465337);
-          prev = [u,v,f];
-        }
-        const dx = width*(i%2 ? 1 : -1);
-        this.face([u,v,f],[u+dx*1.22,v+width*.11,f+.03],[u+dx*1.7,v-width*1.39,f+.054],
-          [u+dx*.21,v-width,f+.065],moss[Math.floor(this.rand()*5)],green);
-      }
+    if (width>2) {
+      this.tuft(x-.35*width,y,z-side*.18,.54);
+      this.tuft(x+.28*width,y,z-side*.13,.72);
     }
+    this.growth.ledge(x,y,z,width,drop,side);
+  }
+
+  // A return around a station corner, facing the arriving traveller.
+  westIvy(x:number,y:number,z:number,width:number,drop:number) {
+    this.growth.grow((u,t) => [x,y-t*drop,z+width*(u-.5)]);
   }
 
   mesh(anchor: THREE.Vector3) {
     const geo = new THREE.BufferGeometry();
+    this.growth.append(geo,this.positions,this.colors,this.surface);
     geo.setAttribute('position',new THREE.Float32BufferAttribute(this.positions,3));
     geo.setAttribute('surfacePaint',new THREE.Float32BufferAttribute(this.surface,1));
     geo.setAttribute('color',new THREE.Float32BufferAttribute(this.colors,3));
     geo.translate(-anchor.x,-anchor.y,-anchor.z);
     geo.computeVertexNormals();
-    const mat = new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});
+    const mat = new THREE.MeshStandardMaterial({vertexColors:true,side:THREE.DoubleSide,roughness:.74});
     mat.shadowSide = THREE.BackSide;
     weatherSurface(mat,'mixed');
+    finishSurface(mat,'transit');
     const mesh = new THREE.Mesh(geo,mat);
     mesh.castShadow = mesh.receiveShadow = true;
+    swayIvy(mesh);
     return mesh;
   }
 }

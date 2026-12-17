@@ -1,11 +1,18 @@
-import { frameVista, titleFrame } from './visuals/VistaCamera';
+import { addRouteVerge } from './visuals/RouteVerge';
+import { FieldRecords, formatBest } from './core/FieldRecords';
+import { defaultGraphics, loadGraphics, FramePacer, RenderScale } from './core/GraphicsSettings';
+import { GraphicsPanel } from './ui/GraphicsPanel';
+import { SpeedFringe } from './visuals/SpeedFringe';
+import type { FieldEffects } from './visuals/FieldEffects';
+import { prepareVfxMasks, updateVfxMasks } from './visuals/VfxMasks';
+import { prepareSurfaces, updateSurfaces } from './visuals/SurfaceFinish';
+import { frameVista, titleShots } from './visuals/VistaCamera';
 import { WeatherCycle, weatherNames } from './core/Weather';
 import { WeatherPanel } from './ui/WeatherPanel';
 import { RainField } from './visuals/RainField';
 import { setGroundWeather } from './visuals/WeatherGround';
 import { WeatherBursts } from './visuals/WeatherBursts';
 import { ValleyFalls } from './visuals/ValleyFalls';
-import { CastPreview } from './visuals/CastPreview';
 import { ValleyPlants } from './visuals/ValleyPlants';
 import { GrassFire } from './visuals/GrassFire';
 import * as THREE from 'three';
@@ -31,13 +38,14 @@ import { LakeBeacon } from './visuals/LakeBeacon';
 import { FerryBridge } from './sandbox/FerryBridge';
 import { SandboxArena } from './sandbox/SandboxArena';
 import { PrtsHud } from './ui/PrtsHud';
+import { phaseCandidate } from './ui/PhaseGesture';
 import { AtmosphereController, type TimeOfDayMode } from './visuals/AtmosphereController';
 import { FoliageField } from './visuals/FoliageField';
 import { InteractiveWater } from './visuals/InteractiveWater';
 import { reflectInLake } from './visuals/LakeReflection';
 import { createProceduralMaterials } from './visuals/ProceduralMaterials';
 import { HighlightBloom } from './visuals/HighlightBloom';
-import { OperatorRig } from './visuals/OperatorRig';
+import type { OperatorRig } from './visuals/OperatorRig';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import rabbitUrl from './assets/characters/wildark-rabbit/Web/WildArk-Rabbit-Web.glb?url';
@@ -47,13 +55,10 @@ import { AstraSupplies } from './combat/AstraSupplies';
 import { FieldEnemies } from './combat/FieldEnemies';
 import { AstraEncounter } from './combat/AstraEncounter';
 import { atAstraAnchor, retryAstra, startAtAstra } from './combat/AstraRetry';
-import { AstraRig } from './visuals/AstraRig';
 import { AstraHud } from './ui/AstraHud';
 import { RabbitRig } from './visuals/RabbitRig';
-import { CastFlash } from './visuals/CastFlash';
 import { ImpactFeedback } from './visuals/ImpactFeedback';
 import type { ImpactEvent } from './core/ImpactEvent';
-import { ArtsVfx } from './visuals/ArtsVfx';
 
 const TIME_LABELS: Record<TimeOfDayMode, string> = {
   day: '白昼',
@@ -66,11 +71,19 @@ async function bootstrap(): Promise<void> {
 
   // Start with direct rendering. No offscreen targets or PMREM before GI+.
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-  renderer.setSize(window.innerWidth, window.innerHeight);
-  // Cap the initial fill cost on high-DPI screens. Only adapt after sustained load.
-  const pixelBudget = () => Math.min(window.devicePixelRatio, 1.5,
-    Math.sqrt(2_400_000 / (window.innerWidth * window.innerHeight)));
-  renderer.setPixelRatio(pixelBudget());
+  const defaults = defaultGraphics(navigator.hardwareConcurrency <= 4, matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const settings = loadGraphics(defaults);
+  const supportsGi = renderer.extensions.has('EXT_color_buffer_float');
+  if (!supportsGi) settings.gi = false;
+  const scale = new RenderScale();
+  const pacer = new FramePacer();
+  let resolution = settings.resolution;
+  function resize() {
+    resolution = settings.resolution;
+    renderer.setPixelRatio(scale.resize(resolution, innerWidth, innerHeight, devicePixelRatio, renderer.capabilities.maxTextureSize));
+    renderer.setSize(innerWidth, innerHeight);
+  }
+  resize();
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   app.appendChild(renderer.domElement);
@@ -79,26 +92,29 @@ async function bootstrap(): Promise<void> {
   const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 320);
 
   let bloom: HighlightBloom | undefined;
-  let samples = 0, frameTime = 0;
-  function draw(dt: number, view = camera): void {
+  let fringe: SpeedFringe | undefined;
+  let painted = false;
+  let redraw = false;
+  function draw(dt: number, view = camera, speed = 0): void {
+    const next = scale.sample(dt,settings.fps);
+    if (next !== undefined) renderer.setPixelRatio(next);
     rainField.update(dt,view,weather.state,highEffects);
     falls.update(dt,view,weather.state);
     if (bloom) {
       water.reflection.capture(renderer, scene, view);
-      bloom.render(renderer, scene, view, atmosphere.sunLight);
-    } else renderer.render(scene, view);
-
-    if (dt > 0.15 || dt <= 0) return; // Ignore tab switches and compilation.
-    frameTime += dt;
-    if (++samples >= 90) {
-      const avg = frameTime / samples;
-      const scale = renderer.getPixelRatio();
-      const max = pixelBudget();
-      const next = avg > 0.021 ? Math.max(Math.min(max, .75), scale * .85)
-        : avg < .0175 ? Math.min(max, scale + .05) : scale;
-      if (Math.abs(next - scale) > .01) renderer.setPixelRatio(next);
-      frameTime = samples = 0;
+      bloom.render(renderer, scene, view, atmosphere.sunLight, speed);
+    } else {
+      renderer.render(scene, view);
+      if (speed >= .01) (fringe ??= new SpeedFringe()).render(renderer, speed);
     }
+    redraw = false;
+    if (!painted) {
+      painted = true;
+      hud.desk.firstPaint();
+      // Restoring an explicit GI+ preference must not stall the first paint.
+      if (settings.gi) requestAnimationFrame(() => applyGraphics());
+    }
+    if (graphics.open) graphics.measure(renderer.domElement);
   }
 
   // 2. Procedural PBR Materials + GI Atmosphere Controller
@@ -108,22 +124,25 @@ async function bootstrap(): Promise<void> {
   // 3. Core Gameplay & Physics Systems
   const energy = new EnergyCircuit();
   const sound = new SoundSynth();
-  const hud = new PrtsHud(app);
-  hud.onCloudDetail = fine => atmosphere.setCloudDetail(fine);
+  const records = new FieldRecords();
+  const hud = new PrtsHud(app,records,energy);
   const weather = new WeatherCycle();
   const weatherPanel = new WeatherPanel(app,weather,() => sound.playUiSwitch());
   const weatherBursts = new WeatherBursts(scene);
-  let highEffects = true;
+  let highEffects = settings.high;
   const input = new InputManager(renderer.domElement);
   const characterLoader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-  const rabbit = modelUrl(rabbitUrl).then(url => characterLoader.loadAsync(url)).catch(error => {
+  const rabbit = modelUrl(rabbitUrl).then(url => characterLoader.loadAsync(url, e => hud.desk.transfer(e))).catch(error => {
     console.warn('Unable to load the Web rabbit. Using the field operator.', error);
     return null;
   });
 
   let water!: InteractiveWater;
+  let effects: FieldEffects | undefined;
   const feedback = new ImpactFeedback(scene);
   reflectInLake(feedback.light);
+  reflectInLake(feedback.lights.field);
+  reflectInLake(feedback.lights.well);
 
   function impact(e: ImpactEvent): void {
     const { kind, position, strength, radius } = e;
@@ -136,6 +155,8 @@ async function bootstrap(): Promise<void> {
     // Don't raise dry dust from a water landing.
     if (kind === 'land' && wet) return;
     feedback.emit(e, player.position);
+    effects?.art.emit(e);
+    effects?.marks.emit(e);
     sound.playImpact(e, position.distanceTo(player.position));
   }
 
@@ -159,7 +180,7 @@ async function bootstrap(): Promise<void> {
   atmosphere.addTreeline(falls.shelf.geometry);
 
   // 4. Interactive GLSL Water & Wind-Swept Meadow Foliage
-  water = new InteractiveWater(physics.waterBounds, atmosphere.skyline);
+  water = new InteractiveWater(physics.waterBounds, atmosphere.skyline, atmosphere.optics);
   scene.add(water.group);
 
   const foliage = new FoliageField(physics.waterBounds, mats, physics.meadow);
@@ -175,14 +196,18 @@ async function bootstrap(): Promise<void> {
   scene.add(foliage.group, plants.group, grassFire.mesh, belt);
 
   const arena = new SandboxArena(scene, physics, mats);
+  foliage.shadeStructures(addRouteVerge(scene,mats));
   const enemies = new FieldEnemies(physics);
-  const operatorLighting = { sun: atmosphere.sunLight, flash: feedback.light };
-  const astra = new AstraEncounter(physics, async progress => {
-    const asset = await characterLoader.loadAsync(await modelUrl(astraUrl), progress);
-    return new AstraRig(asset, operatorLighting);
-  });
-  const supplies = new AstraSupplies(physics);
+  const operatorLighting = { sun: atmosphere.sunLight, flash: feedback.light, lights: feedback.lights };
   const astraHud = new AstraHud(app, scene);
+  const astra = new AstraEncounter(physics, async progress => {
+    const [asset,{ AstraRig }] = await Promise.all([
+      characterLoader.loadAsync(await modelUrl(astraUrl),progress),
+      import('./visuals/AstraRig'), astraHud.prepare(),
+    ]);
+    return new AstraRig(asset, operatorLighting);
+  }, (point,radius) => effects?.marks.star(point,radius));
+  const supplies = new AstraSupplies(physics);
   const lakeHud = new LakeHud(app);
   const flightHud = new FlightHud(app);
   const codex = new DiscoveryCodex(app,hud.discoveredCombos);
@@ -202,11 +227,10 @@ async function bootstrap(): Promise<void> {
     beacon.update(foliage.windTime, trial.levels, trial.restored);
   }
 
-  const flashes = new CastFlash(scene);
   function resetArena(): void {
     energy.resetCore();
     hud.clearTransient();
-    flashes.reset();
+    effects?.reset();
     feedback.reset();
     weatherBursts.reset();
     foliage.wind.reset();
@@ -214,6 +238,7 @@ async function bootstrap(): Promise<void> {
     arena.rebuild();
     enemies.reset();
     astra.reset();
+    records.resetFight();
     supplies.reset();
     trial.reset(machines.mount(physics));
     highlands.reset(arena.riftWall,arena.rotor,enemies.riftGuards);
@@ -231,30 +256,34 @@ async function bootstrap(): Promise<void> {
   resetArena();
 
   const player = new PlayerController(scene, camera, physics, energy, sound);
-  const preview = new CastPreview(scene, physics);
   player.damage.onHit = (point, direction) => {
     impact({ kind: 'hurt', phase: 'thermal', position: point, direction, strength: .84, radius: 1.1 });
   };
   // Let the title and time controls render while the embedded atlas decodes.
   let rig: RabbitRig | OperatorRig;
-  rabbit.then(asset => {
-    try {
-      rig = asset ? new RabbitRig(player, asset, operatorLighting)
-                  : new OperatorRig(player);
-    } catch (error) {
-      console.warn('Unexpected rabbit rig. Using the field operator.',error);
+  hud.desk.terrainReady();
+  rabbit.then(async asset => {
+    if (asset) {
+      try {
+        rig = new RabbitRig(player, asset, operatorLighting);
+      } catch (error) {
+        console.warn('Unexpected rabbit rig. Using the field operator.',error);
+      }
+    }
+    if (!rig) {
+      hud.desk.fallback();
+      const { OperatorRig } = await import('./visuals/OperatorRig');
       rig = new OperatorRig(player);
     }
     hud.enableDeploy(rig instanceof RabbitRig);
   });
-  const artsVfx = new ArtsVfx(physics);
   const contact = new ContactShade(physics);
   contact.update();
   player.group.visible = false;
   const socketPos = new THREE.Vector3();
   const ray = new THREE.Vector3();
   player.onCastHit = (point, phase, charged) => {
-    flashes.emit(player.castSocket.getWorldPosition(socketPos), point, phase, charged);
+    effects?.flashes.emit(player.castSocket.getWorldPosition(socketPos), point, phase, charged);
     // A thermal T2 has its own blast, including when a volatile object chains.
     if (phase !== 'thermal' || !charged) {
       impact({ kind: 'cast', phase, position: point, direction: ray.subVectors(point, socketPos).normalize(),
@@ -265,13 +294,36 @@ async function bootstrap(): Promise<void> {
 
   // Explicit FX tiers are independent of GI+, so the high tier also works
   // without float targets. Keep the same light count at either tier.
-  hud.setupFeedback((high, motion) => {
-    highEffects = high;
-    feedback.art.setQuality(high);
-    feedback.motion = motion;
-    physics.particleLimit = high ? 640 : 192;
-    foliage.wind.setQuality(high);
-  });
+  function applyGraphics() {
+    if (settings.resolution !== resolution) resize();
+    if (!hud.isTitleVisible() && camera.fov !== settings.fov) {
+      camera.fov = settings.fov;
+      camera.updateProjectionMatrix();
+    }
+    highEffects = settings.high;
+    effects?.setQuality(highEffects);
+    feedback.motion = settings.motion;
+    player.steadyCam = settings.steady;
+    physics.particleLimit = highEffects ? 640 : 192;
+    foliage.wind.setQuality(highEffects);
+    atmosphere.setCloudDetail(settings.clouds);
+    if (painted && atmosphere.usePmremIbl !== settings.gi) {
+      atmosphere.setPmremIblEnabled(settings.gi);
+      bloom?.dispose();
+      if (!settings.gi) water.reflection.dispose();
+      bloom = settings.gi ? new HighlightBloom() : undefined;
+    }
+    if (settings.gi || !settings.motion) {
+      fringe?.dispose();
+      fringe = undefined;
+    }
+    redraw = true;
+  }
+  const graphics = new GraphicsPanel(app, settings, defaults, () => hud.isTitleVisible(), () => {
+    applyGraphics();
+    sound.playUiSwitch();
+  }, supportsGi);
+  applyGraphics();
 
   // Wire UI interactions
   let destination: 'field' | 'lake' | 'astra' = 'field';
@@ -286,12 +338,17 @@ async function bootstrap(): Promise<void> {
   }
 
   hud.onStartClick = (start) => {
+    void prepareVfxMasks();
+    void import('./visuals/FieldEffects').then(({ FieldEffects }) => {
+      effects ??= new FieldEffects(physics);
+      effects.setQuality(highEffects);
+    }).catch(error => console.warn('Field effects unavailable', error));
     // Keep title-screen lighting changes out of the field reaction log.
     hud.clearTransient();
     destination = start;
     player.flight.configure(destination,trial.online);
     player.group.visible = true;
-    camera.fov = 60;
+    camera.fov = settings.fov;
     camera.updateProjectionMatrix();
     if (start === 'lake') startAtLake();
     else if (start === 'astra') startAtAstra(astra, player);
@@ -302,11 +359,12 @@ async function bootstrap(): Promise<void> {
     sound.playUiSwitch();
     if (start === 'field') hud.pushLog('C 蹲行　V 翻滚　向前贴墙攀爬　H 查看操作');
     if (start === 'astra') hud.pushLog('星矢贴身时按 Space 闪避，或用凝霜打断蓄力');
-    if (rig instanceof OperatorRig) hud.pushLog('兔耳干员载入失败，已启用备用模型');
+    if (!(rig instanceof RabbitRig)) hud.pushLog('兔耳干员载入失败，已启用备用模型');
     else if (start === 'field') hud.pushLog('在 Z-05 靠近蓝色晶体，按 F 挑战 Astra');
   };
 
   hud.onSelectPhaseFromWheel = (phase) => {
+    input.cancelWheel();
     player.setPhase(phase);
     hud.setWheelOpen(false, phase);
   };
@@ -317,46 +375,40 @@ async function bootstrap(): Promise<void> {
     hud.pushLog(`时段 · ${TIME_LABELS[mode]}`);
   };
 
-  hud.onToggleGiIbl = () => {
-    const next = !atmosphere.usePmremIbl;
-    if (next && !renderer.extensions.has('EXT_color_buffer_float')) {
-      hud.pushLog('此设备不支持 HDR 渲染，已保留轻量光照');
-      return false;
-    }
-    atmosphere.setPmremIblEnabled(next);
-    bloom?.dispose();
-    if (!next) water.reflection.dispose();
-    bloom = next ? new HighlightBloom() : undefined;
-    sound.playUiSwitch();
-    hud.pushLog(next ? 'GI+ 湖面倒影、环境反射、体积光与柔光已开启' : '已切换为轻量 4 光源解析式 GI');
-    return next;
-  };
-
   hud.onToggleMute = () => {
     sound.enabled = !sound.enabled;
     return sound.enabled;
   };
 
-  hud.onPreviewDefeat = () => input.queueDefeatPreview();
+  hud.onPreviewDefeat = () => { graphics.close(); input.queueDefeatPreview(); };
   let restoreLook = false;
   input.onCodexPressed = () => {
-    if (!hud.isTitleVisible()) codex.toggle();
+    if (!hud.isTitleVisible() && !graphics.open) codex.toggle();
   };
-  codex.onToggle = open => {
+  codex.onToggle = graphics.onToggle = open => {
+    if (graphics.open) graphics.measure(renderer.domElement);
+    lastTime = performance.now();
+    pacer.reset();
     input.clearHeldInputs();
     if (open) {
+      hud.setWheelOpen(false, player.activePhase);
       restoreLook = input.isPointerLocked();
       input.exitLock();
     } else if (restoreLook) input.requestLock();
     hud.setRelockPrompt(!open && !input.isPointerLocked());
   };
-  input.onPointerLockChange = locked => hud.setRelockPrompt(!locked && !codex.open);
+  input.onPointerLockChange = locked => hud.setRelockPrompt(!locked && !codex.open && !graphics.open);
 
   window.addEventListener('resize', () => {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
-    renderer.setPixelRatio(pixelBudget());
-    renderer.setSize(window.innerWidth, window.innerHeight);
+    resize();
+    redraw = true;
+  });
+  document.addEventListener('visibilitychange', () => {
+    pacer.reset();
+    lastTime = performance.now();
+    input.clearHeldInputs();
   });
 
   // 5. Main Simulation & Rendering Loop
@@ -366,12 +418,17 @@ async function bootstrap(): Promise<void> {
   let playerWaterRippleTimer = 0;
 
   function frame(now: number): void {
+    if (document.hidden || !pacer.accept(now,settings.fps)) {
+      requestAnimationFrame(frame);
+      return;
+    }
     const elapsed = Math.max(0, (now - lastTime) / 1000);
     const rawDt = Math.min(elapsed, 0.05);
     lastTime = now;
 
     // Reading should never cost the operator a hit or run down a timed relay.
-    if (codex.open) {
+    if (codex.open || (graphics.open && !hud.isTitleVisible())) {
+      if (redraw) draw(0);
       requestAnimationFrame(frame);
       return;
     }
@@ -395,6 +452,9 @@ async function bootstrap(): Promise<void> {
     }
 
     // Keep the 4.6 s sky blend independent of the simulation timestep clamp.
+    if (hud.vista.active || !hud.isTitleVisible()) void prepareSurfaces();
+    updateSurfaces(rawDt);
+    updateVfxMasks(rawDt);
     weather.update(elapsed);
     weatherPanel.update();
     const fighting = astra.unit && astra.engaged && player.hp > 0 && astra.inRange(player.position);
@@ -416,7 +476,9 @@ async function bootstrap(): Promise<void> {
     if (hud.isTitleVisible()) {
       updateLakeVisuals();
       if (!hud.vista.active) titleTime += Math.min(elapsed, .1);
-      frameVista(camera, player.group, hud.vista.active ? hud.vista.shot : titleFrame, titleTime);
+      const preview = hud.desk.preview;
+      astraHud.showAnchor(!hud.vista.active && preview === 'astra', titleTime);
+      frameVista(camera, player.group, hud.vista.active ? hud.vista.shot : titleShots[preview], titleTime);
       if (!rig) player.group.visible = false;
       else if (player.group.visible) rig.update(rawDt,atmosphere.liveSunColor);
       draw(elapsed);
@@ -438,10 +500,11 @@ async function bootstrap(): Promise<void> {
       hud.pushLog('PRTS 实验场已重置！所有物件、炮台与 SP 恢复初始状态');
       sound.playUiSwitch();
     } else if (retryAstra(astra, supplies, player, destination === 'astra', snap)) {
+      records.resetFight();
       input.clearHeldInputs();
       snap = input.sample(0);
       hud.clearTransient();
-      flashes.reset();
+      effects?.reset();
       feedback.reset();
       sound.reset();
       playerWaterRippleTimer = 0;
@@ -452,14 +515,17 @@ async function bootstrap(): Promise<void> {
     if (snap.previewDefeatPressed && !snap.resetPressed && rig instanceof RabbitRig) {
       player.toggleDefeatPreview();
     }
-    const wheelOpen = snap.tabHeld && player.locomotion !== 'defeated';
-    hud.setWheelOpen(wheelOpen, player.activePhase);
+    const canSwitch = !snap.resetPressed && player.locomotion !== 'defeated' && player.hp > 0;
+    if (!canSwitch) input.cancelWheel();
+    const wheelOpen = snap.tabHeld && canSwitch;
+    const candidate = canSwitch ? phaseCandidate(snap.tabMotion) : undefined;
+    if (candidate && !wheelOpen) player.setPhase(candidate);
 
     const worldScale = wheelOpen ? 0.2 : player.getTimeScale();
     const scaledDt = rawDt * worldScale;
 
     const poseDt = feedback.beginFrame(rawDt, worldScale < 1 || player.locomotion === 'defeated');
-    flashes.update(scaledDt, rawDt);
+    effects?.flashes.update(scaledDt, rawDt);
     player.update(rawDt, snap, wheelOpen, poseDt);
     rig.update(poseDt, feedback.operatorLight(atmosphere.liveSunColor, player.position));
 
@@ -472,12 +538,20 @@ async function bootstrap(): Promise<void> {
       }
     }
 
+    const activeUnit = astra.unit;
     astra.beforeStep(scaledDt, player);
     if (astra.unit && astra.engaged) supplies.update(scaledDt, player.position);
     enemies.beforeStep(scaledDt, player, !!astra.unit, astra.pending);
     physics.step(scaledDt, player.damage);
     enemies.afterStep(scaledDt, player);
     astra.afterStep(scaledDt, player, atmosphere.liveSunColor, highEffects);
+    const unit = astra.unit;
+    if (unit) {
+      const finish = records.fight(activeUnit === unit ? elapsed : 0, unit, astra.inRange(player.position),
+        unit.state.destroyed && !unit.removedSilently && unit.state.hp <= 0,
+        player.hp <= 0 || player.locomotion === 'defeated');
+      if (finish) hud.pushLog(`Astra　${formatBest(finish.ms)}　${finish.improved ? '刷新最快纪录' : '挑战完成'}`);
+    }
     const interact = snap.interactPressed && !wheelOpen && !snap.resetPressed;
     if (interact && !astra.unit && !astra.pending && atAstraAnchor(player)) void astra.summon();
     astraHud.update(astra, player, foliage.windTime, destination === 'astra');
@@ -489,6 +563,7 @@ async function bootstrap(): Promise<void> {
     bridge.update(physics, trial.restored, player.position);
     updateLakeVisuals();
     if (highlands.count > previousCount) {
+      records.beacons(highlands.lake,highlands.rift,highlands.tower);
       player.hp = player.maxHp;
       energy.resetAll();
       arena.updateBeacons(highlands.rift,highlands.lake,highlands.tower);
@@ -507,13 +582,14 @@ async function bootstrap(): Promise<void> {
         hud.pushLog('泰拉晴空复苏　3 / 3　前往 SKY+ 拾取强化谐振核心', 'cryo', 'highland_restored');
       }
     }
-    preview.update(player, camera, snap.aimHeld && !wheelOpen, rawDt);
+    effects?.preview.update(player, camera, snap.aimHeld && !wheelOpen, rawDt);
     foliage.wind.update(scaledDt, player, physics);
     foliage.syncReactions();
     grassFire.update(scaledDt, foliage.windTime);
     water.syncContacts(physics.bodies);
     contact.update(player.position);
-    artsVfx.update(scaledDt, player);
+    effects?.arts.update(scaledDt, player);
+    effects?.marks.update(scaledDt);
     weatherBursts.update(scaledDt,weather.state,highEffects);
     arena.update(
       scaledDt,
@@ -538,19 +614,25 @@ async function bootstrap(): Promise<void> {
       astra.engaged || (destination === 'astra' && !astra.failed)
     );
 
-    feedback.update(scaledDt, rawDt, player);
+    const well = astra.wellLight(player.position);
+    const pull = well?.major && !well.collapse
+      ? 1 - THREE.MathUtils.smoothstep(player.position.distanceTo(well.center), 2, well.pullRange) : 0;
+    feedback.lights.update(scaledDt,player.position,physics,well);
+    effects?.art.update(scaledDt, rawDt);
+    feedback.update(scaledDt,rawDt,player,pull);
     feedback.applyCamera(camera, snap.aimHeld);
     const hudState = player.getHudState();
     hudState.aiming = snap.aimHeld && !wheelOpen && player.locomotion !== 'defeated' && player.locomotion !== 'rolling';
-    hudState.castLabel = preview.label;
-    if (preview.blocked) hudState.castCost = 0;
+    hudState.castLabel = effects?.preview.label ?? '';
+    if (effects?.preview.blocked) hudState.castCost = 0;
+    hud.setWheelOpen(wheelOpen && player.hp > 0, candidate ?? player.activePhase);
     hud.update(rawDt, hudState, arena.landmarks, camera);
     flightHud.update(player);
     highlandHud.update(highlands,player);
     const cutaway = reveal.update(rawDt, snap, feedback.motion, camera.aspect);
     lakeHud.update(trial, player.position, camera, !wheelOpen && player.locomotion !== 'defeated', !!cutaway);
     contextHint.update(player,!cutaway && !wheelOpen && !snap.aimHeld);
-    draw(elapsed, cutaway);
+    draw(elapsed, cutaway, cutaway ? 0 : feedback.speedFeel);
     feedback.restoreCamera(camera);
     requestAnimationFrame(frame);
   }

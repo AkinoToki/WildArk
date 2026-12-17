@@ -7,7 +7,12 @@
     <title>WildArk — Originium Physics Sandbox Prototype</title>
   </head>
   <body>
-    <div id="app"></div>
+    <div id="app">
+      <div id="wa-boot" role="status">
+        <span>构建高原地形</span><b></b>
+        <progress max="100" aria-label="载入进度"></progress>
+      </div>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

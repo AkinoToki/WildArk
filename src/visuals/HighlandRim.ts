@@ -1,3 +1,4 @@
+import { LedgeIvy, swayIvy } from './LedgeIvy';
 import { SurfacePaint, weatherSurface } from './Weathering';
 import { reflectInLake } from './LakeReflection';
 import * as THREE from 'three';
@@ -99,6 +100,7 @@ export function buildHighlandRim(): THREE.Group {
   const group = new THREE.Group();
   group.add(moorland());
   const positions: number[] = [], colors: number[] = [], surfaces: number[] = [];
+  const ivy = new LedgeIvy(true);
   const foliage: number[] = [], foliageColors: number[] = [];
   let seed = 4769;
   const roll = () => (seed = seed * 16807 % 2147483647) / 2147483647;
@@ -197,10 +199,18 @@ export function buildHighlandRim(): THREE.Group {
       const [b, l, q] = rings.map(ring => ring[j]);
       stone(a, k, b, fissure, shade * .94);
       stone(b, k, l, fissure, shade * .94);
-      stone(k, p, l, fissure, shade);
-      stone(l, p, q, fissure, shade);
+      const lip = moss && i>0 && i<5 ? SurfacePaint.MossySlate : SurfacePaint.Slate;
+      stone(k, p, l, fissure, shade, lip);
+      stone(l, p, q, fissure, shade, lip);
     }
 
+    // Only the large, damp shelves. Keep a broad unpainted rock plane
+    // either side of each fall and preserve the seeded distribution below.
+    if (moss && w>3.15 && outward<54) {
+      const into = (i:number) => rings.map(ring => ring[i]);
+      ivy.cliff(into(2),into(3),tilt<-.47 ? .04 : .29, .46+.24*Math.abs(tilt));
+      if (w>5.7 && tilt<-.42) ivy.cliff(into(3),into(4),.04,.59);
+    }
     const peakAlong = along + tilt * w;
     const peakDepth = outward + d * .19;
     const y = base + h * .99;
@@ -264,6 +274,7 @@ export function buildHighlandRim(): THREE.Group {
 
   for (const [vertices, paint, plants] of [[positions, colors, false], [foliage, foliageColors, true]] as const) {
     const geometry = new THREE.BufferGeometry();
+    if (plants) ivy.append(geometry,foliage,foliageColors);
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
     geometry.setAttribute('color', new THREE.Float32BufferAttribute(paint, 3));
     geometry.computeVertexNormals();
@@ -278,6 +289,7 @@ export function buildHighlandRim(): THREE.Group {
     weatherSurface(mesh.material, plants ? SurfacePaint.Growth : 'mixed');
     mesh.castShadow = !plants;
     mesh.receiveShadow = true;
+    if (plants) swayIvy(mesh);
     landscapeLod(mesh);
     group.add(mesh);
   }

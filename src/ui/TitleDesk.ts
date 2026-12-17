@@ -1,0 +1,184 @@
+import { experimentCount, formatBest, type FieldRecords } from '../core/FieldRecords';
+import { DeploymentProgress } from '../core/DeploymentProgress';
+import './title.css';
+
+export type Destination = 'field' | 'lake' | 'astra';
+
+const entries = [
+  ['field','deploy','自由沙盒','SANDBOX','M1 19 9 5l5 9 3-5 6 10H1Zm6-10 3 3 2-2'],
+  ['lake','lake','寒湖复航','FROST LAKE','M3 16q3-3 6 0t6 0 6 0M3 20q3-3 6 0t6 0 6 0M8 13l2-6h4l2 6M8 7l4-4 4 4H8ZM2 5l3 1m14 0 3-1'],
+  ['astra','astra','首领挑战','ASTRA','M11 3l2 7 8 2-8 2-2 8-2-8-7-2 7-2zM19 1v6m-3-3h6'],
+] as const;
+
+function icon(path: string) {
+  return `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
+}
+
+// The silhouette and letter spacing stay the same on file:// and on the web.
+const wordmark = `<svg viewBox="0 0 663 100" aria-hidden="true">
+  <g transform="translate(14) skewX(-8)" fill="currentColor" fill-rule="evenodd">
+    <path d="M0 0h29l11 58L55 0h24l14 58L105 0h28l-26 100H80L67 47l-14 53H26Z"/>
+    <path d="M140 0h28v100h-28ZM180 0h28v77h47v23h-75Z"/>
+    <path d="M263 0h42q53 0 53 50t-53 50h-42ZM291 24v52h14q24 0 24-26t-24-26Z"/>
+    <path d="M346 100 391 0h30l34 100h-30l-5-17h-36l-7 17Zm47-39h21l-9-30Z"/>
+    <path d="M460 0h48q37 0 37 34 0 22-18 30l22 36h-32l-18-31h-11v31h-28ZM488 23v24h16q13 0 13-12t-13-12Z"/>
+    <path transform="translate(555)" d="M0 0h28v38L60 0h34L53 46l41 54H59L34 65l-6 7v28H0Z"/>
+  </g></svg>`;
+
+export class TitleDesk {
+  private readonly progress = new DeploymentProgress();
+  private readonly load = document.getElementById('wa-boot')!;
+  private readonly meter = this.load.querySelector('progress')!;
+  private readonly panel: HTMLElement;
+  private readonly buttons: HTMLButtonElement[];
+  private selected = 0;
+  get preview(): Destination { return entries[this.selected][0]; }
+
+  constructor(root: HTMLElement, records: FieldRecords, start: (id:Destination) => void) {
+    const title = root.querySelector<HTMLElement>('#wa-title')!;
+    const { beacons, discoveries, bestMs } = records.snapshot;
+    title.insertAdjacentHTML('afterbegin',`
+      <div class="wa-station">
+        <svg width="42" viewBox="0 0 38 32" aria-hidden="true">
+          <path fill="currentColor" d="M0 30 14 4l4 7L8 30zm11 0L26 2l12 28h-8l-5-13-7 13z"/>
+          <path fill="#ffdf00" d="M21 30l4-7 3 7z"/>
+        </svg>
+        <span>PRTS <i></i> FIELD LAB</span>
+      </div>
+      <section class="wa-title-panel" aria-label="选择模式">
+        <h1 class="wa-logo" aria-label="WildArk">${wordmark}</h1>
+        <div class="wa-kicker">泰拉高原 <i>/</i> 旧城遗址</div>
+        <div class="wa-destinations">${entries.map(([,id,label,code,path])=>
+          `<button class="wa-deploy-btn" id="wa-${id}-btn" disabled>
+            ${icon(path)}${label}<span>${code}</span>${icon('M2 12h19m-7-7 7 7-7 7')}
+          </button>`).join('')}</div>
+      </section>
+      <aside class="wa-records" aria-label="PRTS 战地纪录">
+        <header>战地纪录 <span>FIELD LOG</span></header>
+        <div data-mode="field">${icon('M7 3h10m-7 0v7l-6 9 1 2h14l1-2-6-9V3M8 14h8')}
+          实验发现 <b>${discoveries}<small> / ${experimentCount}</small></b></div>
+        <div data-mode="lake">${icon('M5 20h14m-12 0 4-12h2l4 12M9 15h6M8 4a5 5 0 0 0 0 6m8-6a5 5 0 0 1 0 6M5 2a8 8 0 0 0 0 10M19 2a8 8 0 0 1 0 10')}
+          高原信标 <b>${beacons}<small> / 3</small></b></div>
+        <div data-mode="astra">${icon('M9 2h6M12 9v5l3 1m2-8 2-2M4 14a8 8 0 1 1 16 0 8 8 0 0 1-16 0')}
+          Astra 最快 <b>${formatBest(bestMs)}</b></div>
+      </aside>
+      <footer class="wa-desk">
+        <span>明日方舟非官方同人作品　·　免费非营利</span>
+        <button id="wa-credits" aria-haspopup="dialog">开源致谢与许可</button>
+        <button id="wa-vista" aria-keyshortcuts="P">${icon('M2 8V3h6m8 0h6v5M2 16v5h6m8 0h6v-5M5 16l5-7 4 5 2-2 3 4')}观景 <kbd>P</kbd></button>
+        <button data-fullscreen aria-keyshortcuts="F">全屏 F</button>
+      </footer>`);
+    this.panel = title.querySelector('.wa-title-panel')!;
+    this.buttons = Array.from(this.panel.querySelectorAll('button'));
+    this.bindDestinations(root,title,start);
+    this.mountCredits(root);
+  }
+
+  private bindDestinations(root: HTMLElement, title: HTMLElement, start: (id:Destination) => void) {
+    const rows = title.querySelectorAll<HTMLElement>('[data-mode]');
+    let pending = 0;
+    const select = (index: number) => {
+      clearTimeout(pending);
+      this.selected = index;
+      this.buttons.forEach((b,i) => {
+        b.setAttribute('aria-current',String(index===i));
+        rows[i].classList.toggle('current',index===i);
+      });
+    };
+    select(0);
+    this.buttons.forEach((button,index) => {
+      button.onpointerenter = e => {
+        if (e.pointerType === 'mouse' && !button.disabled) {
+          clearTimeout(pending);
+          pending = window.setTimeout(() => {
+            // Enter must always activate the highlighted mode after switching input devices.
+            if (document.activeElement !== button && this.buttons.includes(document.activeElement as HTMLButtonElement))
+              button.focus({preventScroll:true});
+            else select(index);
+          },125);
+        }
+      };
+      button.onpointerleave = () => clearTimeout(pending);
+      button.onfocus = () => select(index);
+      // A click or a tap deploys the requested mode even during hover delay.
+      button.onclick = () => { clearTimeout(pending); start(entries[index][0]); };
+    });
+    document.addEventListener('keydown', e => {
+      if (title.classList.contains('hidden')) return;
+      // Keep Tab in the browser while the game would otherwise open the wheel.
+      if (e.code === 'Tab') { e.stopPropagation(); return; }
+      if (title.classList.contains('viewing') || e.isComposing || e.altKey || e.ctrlKey || e.metaKey ||
+          e.defaultPrevented || root.querySelector('dialog[open], #wa-weather[aria-expanded=true]')) return;
+      const button = document.activeElement;
+      const index = this.buttons.indexOf(button as HTMLButtonElement);
+      if (index < 0 && button !== document.body) return;
+      if (index < 0 && e.code === 'Enter' && !e.repeat) {
+        e.preventDefault();
+        e.stopPropagation();
+        this.buttons[this.selected].click();
+        return;
+      }
+      const dir = e.code === 'ArrowDown' ? 1 : e.code === 'ArrowUp' ? -1 : 0;
+      if (!dir) return;
+      e.preventDefault();
+      e.stopPropagation();
+      this.buttons[(this.selected + dir + entries.length) % entries.length].focus();
+    });
+  }
+
+  private mountCredits(root: HTMLElement) {
+    const credits = document.createElement('dialog');
+    credits.className = 'wa-glass wa-notices';
+    credits.setAttribute('aria-labelledby','wa-credits-label');
+    credits.innerHTML = `
+      <header><div><small>WILDARK &nbsp; / &nbsp; CREDITS</small><h2 id="wa-credits-label">开源致谢与许可</h2></div>
+        <button type="button" aria-label="关闭致谢" autofocus>×</button></header>
+      <p>WildArk 是免费、非营利的《明日方舟》同人实验项目。原作相关名称与形象归原权利方所有。</p>
+      <p>Three.js 与 MeshoptDecoder 采用 MIT 许可，Rapier 物理引擎采用 Apache 2.0 许可。</p>
+      <p>高原云海的光照思路参考了 Inigo Quilez 的《Rainforest》。场景材质和特效遮罩由项目脚本本地生成。</p>
+      <details><summary>查看第三方许可原文</summary><pre tabindex="0"></pre></details>`;
+    root.append(credits);
+    const detail = credits.querySelector('details')!;
+    const text = detail.querySelector('pre')!;
+    detail.ontoggle = async () => {
+      if (detail.open && !text.dataset.ready) {
+        try { text.textContent = (await import('../core/Notices')).notices; text.dataset.ready = 'true'; }
+        catch { text.textContent = '许可文件未能载入，请重新打开后重试。'; }
+      }
+    };
+    root.querySelector<HTMLButtonElement>('#wa-credits')!.onclick = () => credits.showModal();
+    credits.querySelector('button')!.onclick = () => credits.close();
+    credits.onkeydown = e => e.stopPropagation();
+    credits.onclose = () => { detail.open = false; };
+  }
+
+  transfer(event: ProgressEvent) {
+    this.progress.transfer(event.loaded,event.total);
+    this.render();
+  }
+
+  terrainReady() {
+    this.progress.readyTerrain();
+    this.render();
+  }
+
+  fallback() {
+    this.progress.useFallback();
+    this.render();
+  }
+
+  firstPaint() {
+    if (this.load.isConnected) this.panel.append(this.load);
+  }
+
+  complete() { this.load.remove(); this.buttons.forEach(b => b.disabled = false); }
+
+  private render() {
+    const { label, percent } = this.progress.status;
+    this.load.querySelector('span')!.textContent = label;
+    this.load.querySelector('b')!.textContent = percent === undefined ? '' : `${percent}%`;
+    if (percent === undefined) this.meter.removeAttribute('value');
+    else this.meter.value = percent;
+  }
+}

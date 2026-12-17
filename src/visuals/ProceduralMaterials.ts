@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { finishSurface } from './SurfaceFinish';
 
 export interface ProceduralMaterialSet {
   concretePanel: THREE.MeshStandardMaterial;
@@ -8,8 +9,6 @@ export interface ProceduralMaterialSet {
   warmWood: THREE.MeshStandardMaterial;
   meadowGround: THREE.MeshLambertMaterial;
   stonePath: THREE.MeshStandardMaterial;
-  brittleRock: THREE.MeshStandardMaterial;
-  boulderRock: THREE.MeshStandardMaterial;
   nightWindowWarm: THREE.MeshStandardMaterial;
   rhodesBeaconCyan: THREE.MeshStandardMaterial;
   hazardYellow: THREE.MeshStandardMaterial;
@@ -237,33 +236,7 @@ export function createProceduralMaterials(maxAnisotropy = 4): ProceduralMaterial
     }
   }, 2, 2, false);
 
-  // 5. Pale Stone & Concrete Winding Path
-  const pathAlbedo = makeCanvasTexture(256, 256, (ctx, w, h) => {
-    ctx.fillStyle = '#e8e4d8';
-    ctx.fillRect(0, 0, w, h);
-    for (let i = 0; i < 650; i++) {
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(180,172,154,0.35)' : 'rgba(255,253,248,0.4)';
-      ctx.fillRect(random() * w, random() * h, 3 + random() * 6, 3 + random() * 6);
-    }
-  }, 4, 4);
-
-  // 6. Fractured Brittle Originium Rock
-  const brittleAlbedo = makeCanvasTexture(256, 256, (ctx, w, h) => {
-    ctx.fillStyle = '#9a4a24';
-    ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = '#ff9e5e';
-    ctx.lineWidth = 3;
-    for (let i = 0; i < 14; i++) {
-      ctx.beginPath();
-      const x = random() * w;
-      const y = random() * h;
-      ctx.moveTo(x, y);
-      ctx.lineTo(x + (random() - 0.5) * 90, y + (random() - 0.5) * 90);
-      ctx.stroke();
-    }
-  }, 1, 1);
-
-  // 8. Hazard Yellow Industrial Stripe
+  // 6. Hazard Yellow Industrial Stripe
   const hazardAlbedo = makeCanvasTexture(128, 128, (ctx, w, h) => {
     ctx.fillStyle = '#facc15';
     ctx.fillRect(0, 0, w, h);
@@ -279,7 +252,7 @@ export function createProceduralMaterials(maxAnisotropy = 4): ProceduralMaterial
     }
   }, 2, 1);
 
-  return {
+  const materials = {
     concretePanel: new THREE.MeshStandardMaterial({
       map: concreteAlbedo,
       bumpMap: concreteRelief, bumpScale: .025,
@@ -315,19 +288,7 @@ export function createProceduralMaterials(maxAnisotropy = 4): ProceduralMaterial
       vertexColors: true,
     }),
     stonePath: new THREE.MeshStandardMaterial({
-      map: pathAlbedo, roughness: .59,
-    }),
-    brittleRock: new THREE.MeshStandardMaterial({
-      map: brittleAlbedo,
-      emissive: 0x7c2d12,
-      emissiveIntensity: 0.35,
-      roughness: 0.65,
-      metalness: 0.15,
-    }),
-    boulderRock: new THREE.MeshStandardMaterial({
-      color: 0x6b7280,
-      roughness: 0.85,
-      metalness: 0.06,
+      color: 0xe2dfd3, roughness: .64,
     }),
     nightWindowWarm: new THREE.MeshStandardMaterial({
       color: 0xfef3c7,
@@ -348,4 +309,8 @@ export function createProceduralMaterials(maxAnisotropy = 4): ProceduralMaterial
       metalness: 0.15,
     }),
   };
+  finishSurface(materials.concretePanel, 'concrete');
+  finishSurface(materials.concreteDark, 'concrete');
+  finishSurface(materials.rivetedIron, 'steel');
+  return materials;
 }

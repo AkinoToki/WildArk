@@ -12,7 +12,6 @@ import type { ProceduralMaterialSet } from '../src/visuals/ProceduralMaterials';
 const V = THREE.Vector3;
 const materials = {
   concretePanel: new THREE.MeshStandardMaterial(),
-  boulderRock: new THREE.MeshStandardMaterial(),
   meadowGround: new THREE.MeshLambertMaterial(),
 } as ProceduralMaterialSet;
 let physics: PhysicsWorld;

@@ -42,6 +42,44 @@ function tick(frames = 1) {
 }
 
 describe('Astra in the Rapier sandbox', () => {
+  it('keeps a failed battle import inert and ignores late model progress during a retry', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const requests: { progress: (event: ProgressEvent) => void; finish: (rig: ReturnType<typeof pose>) => void }[] = [];
+    astra = new AstraEncounter(world, progress => new Promise(resolve => {
+      requests.push({ progress, finish: resolve });
+    }));
+    const chunk = vi.fn(() => { throw new Error('unavailable attack module'); });
+    vi.doMock('../src/combat/AstraBattle', chunk);
+    try {
+      tick();
+      expect(chunk).not.toHaveBeenCalled();
+      expect(astra.wellKind).toBeNull();
+      expect(astra.wellLight(player.position)).toBeUndefined();
+      expect(astra.overloading || astra.sweeping).toBe(false);
+      await astra.summon();
+      tick();
+      expect(chunk).toHaveBeenCalledOnce();
+      expect(astra.failed).toBe(true);
+      expect(world.bodies).toHaveLength(0);
+
+      vi.doUnmock('../src/combat/AstraBattle');
+      const retry = astra.summon();
+      requests[1].progress({ loaded: 1, total: 4 } as ProgressEvent);
+      requests[0].progress({ loaded: 4, total: 4 } as ProgressEvent);
+      requests[0].finish(pose());
+      expect(astra.loadProgress).toBe(25);
+      const model = pose();
+      requests[1].finish(model);
+      await retry;
+      tick();
+      expect(astra.unit!.mesh.getObjectById(model.root.id)).toBe(model.root);
+      expect(world.bodies).toHaveLength(1);
+    } finally {
+      vi.doUnmock('../src/combat/AstraBattle');
+      warn.mockRestore();
+    }
+  });
+
   it('allows retry after a failed GLB request without leaving a hidden combatant', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const load = vi.fn(async () => pose()).mockRejectedValueOnce(new Error('missing GLB'));
@@ -183,6 +221,7 @@ describe('Astra in the Rapier sandbox', () => {
     tick(150);
     expect(astra.phase).toBe(2);
     expect(astra.wellKind).toBe('major');
+    expect(astra.wellLight(player.position)?.pullRange).toBe(14);
     expect(player.velocity.z).toBeLessThan(0);
     expect(unit.mesh.position.y).toBeGreaterThan(3.8);
     unit.state.hp = 271;
@@ -200,6 +239,7 @@ describe('Astra in the Rapier sandbox', () => {
     expect(visible()).toBe(0);
     tick(66);
     expect(visible()).toBe(1);
+    expect(astra.wellLight(player.position)?.pullRange).toBe(9);
     tick(36);
     expect(visible()).toBe(2);
     tick(36);

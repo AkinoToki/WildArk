@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { finishSurface } from './SurfaceFinish';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { castSlab, coat, outpostCladding, outpostGrowth, paintPatch } from './OutpostFinish';
 import type { ProceduralMaterialSet } from './ProceduralMaterials';
@@ -455,6 +456,8 @@ export class IndustrialLandmarks {
     // Physics applies status tints recursively, so this combat unit must own its paint.
     const steel = this.mats.rivetedIron.clone();
     const white = this.mats.concretePanel.clone();
+    finishSurface(steel, 'steel');
+    finishSurface(white, 'concrete');
     const caution = this.mats.hazardYellow.clone();
     for (const mat of [steel, white, caution, this.lens]) this.casingPalette.set(mat, mat.color.clone());
     const number = stencil('05', 'ECHO', '#fa6477');

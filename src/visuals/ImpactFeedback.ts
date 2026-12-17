@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { PHASE_CONFIGS } from '../arts/EnergyCircuit';
 import type { ImpactEvent } from '../core/ImpactEvent';
 import type { PlayerController } from '../player/PlayerController';
-import { ImpactArt } from './ImpactArt';
+import { FieldLights } from './FieldLights';
 
 const { smoothstep, damp } = THREE.MathUtils;
 const beats = {
@@ -24,7 +24,7 @@ const beats = {
  * floating labels see a kick. The real-time clock bounds flash and pose hold
  * even when the world is at 0.25x. Never pause Rapier or queue input. */
 export class ImpactFeedback {
-  readonly art: ImpactArt;
+  readonly lights: FieldLights;
   readonly light = new THREE.PointLight(0xffffff, 0, 9, 2);
   motion = 1;
   private hold = 0;
@@ -34,6 +34,13 @@ export class ImpactFeedback {
   private side = 0;
   private clock = 0;
   private zoom = 0;
+  private aiming = false;
+  private steady = false;
+
+  /** Shared by the direct-render overlay and the GI+ compositor. */
+  get speedFeel() {
+    return this.aiming ? 0 : this.motion * this.zoom / 11;
+  }
   private power = 0;
   private duration = 0;
   private remaining = 0;
@@ -42,7 +49,7 @@ export class ImpactFeedback {
   private readonly wash = new THREE.Color();
 
   constructor(scene: THREE.Scene) {
-    this.art = new ImpactArt(scene);
+    this.lights = new FieldLights(scene);
     // The light count stays fixed. No shader recompilation on the first cast.
     this.light.name = 'Arts bounce';
     scene.add(this.light);
@@ -50,16 +57,16 @@ export class ImpactFeedback {
 
   reset(): void {
     this.hold = this.lead = this.cooldown = this.kick = this.clock = this.zoom = 0;
+    this.aiming = this.steady = false;
     this.light.intensity = this.remaining = this.power = 0;
-    this.art.reset();
+    this.lights.reset();
   }
 
   emit(e: ImpactEvent, player: THREE.Vector3): void {
-    this.art.emit(e);
     const distance = player.distanceTo(e.position);
     const [kick, hold, power, lifetime] = beats[e.kind];
     const level = e.strength * (1 - smoothstep(distance, 4, 24));
-    // Weight the single available light toward nearby contacts in a chain.
+    // Weight the contact flash toward nearby contacts in a chain.
     const priority = .35 + .65 * (1 - smoothstep(distance, 4, 36));
     const oldPriority = .35 + .65 * (1 - smoothstep(player.distanceTo(this.light.position), 4, 36));
     if (power && power * e.strength * priority >= this.light.intensity * oldPriority) {
@@ -107,22 +114,44 @@ export class ImpactFeedback {
     return this.wash.copy(this.light.color).multiplyScalar(k).add(sun);
   }
 
-  update(dt: number, realDt: number, player: PlayerController): void {
-    this.art.update(dt, realDt);
-    const speed = Math.hypot(player.velocity.x, player.velocity.z);
-    const ride = player.locomotion === 'riding' ? 6 * smoothstep(speed, 12, 21) : 0;
-    const reflex = 4.6 * smoothstep(player.tacticalReflexTimer, 0, .4);
-    this.zoom = damp(this.zoom, Math.max(ride, reflex), reflex ? 16 : 6, realDt);
-    if (this.zoom < .001) this.zoom = 0;
+  update(dt: number, realDt: number, player: PlayerController, pull = 0): void {
+    this.steady = player.steadyCam;
+    if (!this.motion || player.locomotion === 'defeated') {
+      this.zoom = 0;
+      return;
+    }
+    const { x, y, z } = player.velocity;
+    const speed = Math.hypot(x,z);
+    let travel = 0;
+    switch (player.locomotion) {
+      case 'riding':
+        travel = 10 * smoothstep(speed, 10, 21);
+        break;
+      case 'gliding':
+        // The glider levels out at -2.6 m/s. Wind can add 4 m/s of forward speed.
+        travel = 8 * smoothstep(-y, 0, 2.6) * smoothstep(speed, 4, 15);
+        break;
+      case 'rolling':
+      case 'dodging':
+        travel = 7 * smoothstep(speed, 3, 13);
+        break;
+    }
+    const reflex = 6 * smoothstep(player.tacticalReflexTimer, 0, .4);
+    // Use the dominant cue so a perfect dodge in a well cannot stack FOV kicks.
+    const target = Math.max(travel,reflex,11 * THREE.MathUtils.clamp(pull,0,1));
+    this.zoom = damp(this.zoom,target,target > this.zoom ? 16 : 6,realDt);
+    if (this.zoom < .01) this.zoom = 0;
   }
 
   applyCamera(camera: THREE.PerspectiveCamera, aiming: boolean): void {
     this.baseRotation.copy(camera.quaternion);
     this.baseFov = camera.fov;
-    const k = this.kick * this.motion * (aiming ? .24 : 1);
+    this.aiming = aiming;
+    // Aimed shots keep the exact projection used by CastPreview.
+    const k = aiming ? 0 : this.kick * this.motion * (this.steady ? .35 : 1);
     camera.rotateX(.019 * k * Math.cos(this.clock * 69));
     camera.rotateY(.011 * k * this.side * Math.cos(this.clock * 44));
-    camera.fov += this.motion * this.zoom + k * 1.4;
+    camera.fov += Math.min(11,11 * this.speedFeel + k * 1.4);
     if (camera.fov !== this.baseFov) camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
   }

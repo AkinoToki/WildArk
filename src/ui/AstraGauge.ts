@@ -1,0 +1,97 @@
+import type { PlayerController } from '../player/PlayerController';
+import type { AstraEncounter } from '../combat/AstraEncounter';
+import { breakDuration } from '../combat/AstraDuel';
+import './astra.css';
+
+const moves = {
+  pulse: '星矢', volley: '星矢齐射', well: '微型引力井',
+  horizon: '事件视界', rain: '奇点星陨', helix: '双螺旋斩波',
+};
+const horizonHints = {
+  thermal: '1　点燃草地，持续削减稳态',
+  cryo: '2　蓄力造冰，躲到冰块后方挡波',
+  kinetic: '3　把晶簇击入黑洞，触发过载',
+  bio: '4　背向黑洞点涂地面，锚定藤索',
+};
+const phases = ['', 'I', 'II', 'III'];
+
+function text(el: HTMLElement, value: string) {
+  if (el.textContent !== value) el.textContent = value;
+}
+
+// Loaded once alongside the encounter. The overworld crystal stays interactive
+// before this module, its stylesheet and the character finish loading.
+export class AstraGauge {
+  private readonly bar = document.createElement('div');
+  private readonly phase: HTMLElement;
+  private readonly label: HTMLElement;
+  private readonly health: HTMLElement;
+  private readonly fill: HTMLElement;
+  private readonly poise: HTMLElement;
+  private readonly poiseFill: HTMLElement;
+  private readonly guide: HTMLElement;
+
+  constructor(private readonly hud: HTMLElement) {
+    this.bar.className = 'wa-astra-bar';
+    this.bar.innerHTML = `
+      <div class="wa-astra-panel">
+        <svg viewBox="0 0 40 40" width="34" height="34" aria-hidden="true">
+          <path fill="none" stroke="#7db8ff" stroke-width="1.5" d="M20 1 39 20 20 39 1 20Z"/>
+          <path fill="white" d="M20 3 23 17 35 20 23 23 20 37 17 23 5 20 17 17Z"/>
+        </svg>
+        <div>
+          <div class="wa-astra-info"><b>ASTRA</b><em></em><span></span><strong></strong></div>
+          <div class="wa-astra-track"><i></i></div>
+          <div class="wa-astra-poise"><small></small><div><i></i></div></div>
+        </div>
+      </div>
+      <div class="wa-astra-guide"></div>`;
+    this.phase = this.bar.querySelector('em')!;
+    this.label = this.bar.querySelector('span')!;
+    this.health = this.bar.querySelector('strong')!;
+    this.fill = this.bar.querySelector('.wa-astra-track i')!;
+    this.poise = this.bar.querySelector('small')!;
+    this.poiseFill = this.bar.querySelector('.wa-astra-poise i')!;
+    this.guide = this.bar.querySelector('.wa-astra-guide')!;
+    this.bar.hidden = true;
+    hud.append(this.bar);
+  }
+
+  update(encounter: AstraEncounter, player: PlayerController) {
+    const state = encounter.unit?.state;
+    const show = player.hp > 0 && player.locomotion !== 'defeated' && !!state && encounter.inRange(player.position);
+    this.hud.classList.toggle('wa-astra-active', show);
+    this.bar.hidden = !show;
+    if (show && state) {
+      const { phase, poise, broken, wellKind, overloading } = encounter;
+      const stunned = !state.destroyed && broken > 0;
+      const interrupt = state.destroyed ? '挑战完成' : overloading ? '奇点过载' : stunned ? '伤害 ×1.6' :
+        state.isFrozen ? '冻结' : state.isStasis ? '定影' : state.isBound ? '束缚' : '';
+      const well = wellKind === 'major' ? '事件视界' : wellKind === 'minor' ? (phase === 3 ? '星陨' : '引力井') : '';
+      const move = encounter.telegraphedMove;
+      const action = move ? moves[move] : encounter.sweeping ? moves.helix : state.resistsControl ? '控制抗性' : '首领挑战';
+      text(this.phase, phases[phase]);
+      this.bar.classList.toggle('warning', !interrupt && !!move);
+      text(this.label, interrupt || well || action);
+      const counter = player.activePhase === 'kinetic' ? '近战将晶簇击入黑洞' : '按 3 切换动能 · 近战将晶簇击入黑洞';
+      const hint = wellKind === 'major' || move === 'horizon' ? horizonHints[player.activePhase] :
+        encounter.sweeping || move === 'helix' ? '迎刃翻滚，或解除锁定后跳过' :
+        well ? counter : move === 'rain' ? '远离脚下星阵' : move === 'volley' ? '侧闪或用斥力弹板反击' : '';
+      text(this.guide, interrupt ? '' : hint);
+      const hp = Math.ceil(Math.max(0,state.hp)) + ' / ' + state.maxHp;
+      if (hp !== this.health.textContent) {
+        this.health.textContent = hp;
+        this.fill.style.transform = 'scaleX(' + Math.max(0,state.hp) / state.maxHp + ')';
+      }
+      // During a break the lower gauge shows the time left to exploit it.
+      this.bar.classList.toggle('broken', stunned);
+      const remaining = Math.ceil(broken * 10) / 10;
+      const level = state.destroyed ? 0 : Math.ceil(poise);
+      const caption = stunned ? '破稳 ' + remaining.toFixed(1) + 's' : '稳态 ' + level;
+      if (caption !== this.poise.textContent) {
+        this.poise.textContent = caption;
+        this.poiseFill.style.transform = 'scaleX(' + (stunned ? remaining / breakDuration : level / 100) + ')';
+      }
+    }
+  }
+}

@@ -1,3 +1,5 @@
+import skyRadiance from './SkyRadiance.glsl?raw';
+import { shoreDistanceGrid } from './LakeBank';
 import { cloudLight, cloudUniforms } from './CloudLight';
 import { getBrushField } from './BrushField';
 import { highlandWind } from './HighlandWind';
@@ -15,17 +17,22 @@ const SPLASH_LIFETIME = 0.85;
 // Identical displacements keep the floating leaves attached through impacts.
 const WAVE_GLSL = `
   uniform float uTime;
+  uniform vec2 uSwell;
   uniform vec4 uRipples[${MAX_RIPPLES}];
   uniform int uContactCount;
   uniform mat4 uToBox[${MAX_CONTACTS}];
   uniform vec4 uFrost[${MAX_CONTACTS}];
   uniform float uSurfaceY;
   float waveHeight(vec2 p, out vec2 vSlope, out float crest, out float iceEdge) {
-    vec2 wind = vec2(dot(p, vec2(0.64, 0.48)) + uTime * 1.2,
-               dot(p, vec2(1.36, -0.91)) + uTime * 1.7);
-    float height = dot(sin(wind), vec2(0.013, 0.006));
-    vSlope = 0.013 * cos(wind.x) * vec2(0.64, 0.48)
-           + 0.006 * cos(wind.y) * vec2(1.36, -0.91);
+    // Travel along the same prevailing wind as the grass. The integrated
+    // phase accelerates continuously, without ageing the impact rings.
+    vec2 axis = vec2(.8,-.6);
+    vec2 crossDir = vec2(.24,-1.45);
+    vec2 phase = vec2(dot(p,axis),dot(p,crossDir)) - uSwell.y*vec2(1.34,1.81);
+    vec2 amplitude = vec2(.012,.005) + uSwell.x*vec2(.012,.007);
+    float height = dot(sin(phase),amplitude);
+    vec2 slopeWave = cos(phase)*amplitude;
+    vSlope = slopeWave.x*axis + slopeWave.y*crossDir;
     crest = 0.0;
     for (int i = 0; i < ${MAX_RIPPLES}; i++) {
       vec4 r = uRipples[i];
@@ -172,7 +179,8 @@ export class InteractiveWater {
   private rippleCursor = 0;
   private elapsed = 0;
 
-  constructor(private readonly bounds: WaterBounds, skyline?: SkylineReflection) {
+  constructor(private readonly bounds: WaterBounds, skyline?: SkylineReflection,
+              optics = new THREE.Vector4(0,0,1,0)) {
     this.reflection = new LakeReflection(bounds);
     const w = bounds.maxX - bounds.minX;
     const d = bounds.maxZ - bounds.minZ;
@@ -193,7 +201,9 @@ export class InteractiveWater {
 
     // ~5 samples across a 1.2 m ripple wavelength. Evaluate waves and box
     // contacts per vertex; their cost stays bounded even at water level.
-    const geo = new THREE.PlaneGeometry(w, d, Math.ceil(w * 4), Math.ceil(d * 4));
+    const nx = Math.ceil(w*4), nz = Math.ceil(d*4);
+    const geo = new THREE.PlaneGeometry(w, d, nx, nz);
+    geo.setAttribute('aShore', shoreDistanceGrid(w,d,nx,nz));
     geo.rotateX(-Math.PI / 2);
     this.mat = new THREE.ShaderMaterial({
       transparent: true,
@@ -208,7 +218,8 @@ export class InteractiveWater {
         uSkyZenith: { value: new THREE.Color('#6db3f2') },
         uSunColor: { value: new THREE.Color('#fff9eb') },
         uSunDir: { value: new THREE.Vector3(0.5, 0.7, -0.4).normalize() },
-        uBounds: { value: new THREE.Vector4(bounds.minX, bounds.maxX, bounds.minZ, bounds.maxZ) },
+        uSkyOptics: { value: optics },
+        uSwell: { value: new THREE.Vector2() },
         uIslandCenter: { value: new THREE.Vector2(cx, cz) },
         uRipples: { value: this.ripples },
         uContactCount: { value: 0 },
@@ -218,12 +229,13 @@ export class InteractiveWater {
         uRain: { value: 0 },
       },
       vertexShader: `
+        attribute float aShore;
         ${WAVE_GLSL}
         ${cloudLight}
         uniform sampler2D uCloudField;
         uniform float uMirrorWeight;
         uniform vec2 uIslandCenter;
-        varying float vIceEdge;
+        varying float vIceEdge, vShore;
         varying vec3 vWorldPos;
         varying vec2 vSlope;
         varying float vRippleCrest;
@@ -247,6 +259,7 @@ export class InteractiveWater {
           vec4 wp = modelMatrix * vec4(position, 1.0);
           float crest;
           wp.y += waveHeight(wp.xz, vSlope, crest, vIceEdge);
+          vShore = aShore;
           vWorldPos = wp.xyz;
           vOpening = cloudVisibility(uCloudField, wp.xyz);
           vRippleCrest = min(crest, 1.0);
@@ -280,6 +293,7 @@ export class InteractiveWater {
         }
       `,
       fragmentShader: `
+        ${skyRadiance}
         ${highlandWind}
         uniform float uTime;
         uniform float uRain;
@@ -292,10 +306,11 @@ export class InteractiveWater {
         uniform vec3 uSkyZenith;
         uniform vec3 uSunColor;
         uniform vec3 uSunDir;
-        uniform vec4 uBounds;
+        uniform vec2 uSwell;
+        uniform sampler2D uCloudField;
         uniform vec2 uIslandCenter;
 
-        varying float vIceEdge;
+        varying float vIceEdge, vShore;
         varying vec3 vWorldPos;
         varying vec2 vSlope;
         varying float vRippleCrest;
@@ -349,18 +364,22 @@ export class InteractiveWater {
         void main() {
           vec2 p = vWorldPos.xz;
           vec3 V = normalize(cameraPosition - vWorldPos);
-          // Warp the short waves at two frequencies to break up repeating
-          // specular bands. Fade subpixel ripples toward the horizon.
-          vec2 warp = sin(p * vec2(1.6, 1.9) + vec2(1.1, -1.2) * uTime);
-          vec2 crossWave = sin(vec2(5.0, 7.9) * p.yx + p * 3.7 - uTime * 1.5);
-          vec2 capillary = sin(vec2(dot(p, vec2(6.5, 8.0)), dot(p, vec2(4.3, 14.7)))
-                              + uTime * vec2(3.8, 4.2) + warp * 3.0 + crossWave * 1.7 + vSlope * 12.0);
-          // Broad wind lanes modulate the finest waves only. Preserve the
-          // actual ripple normals as the reflected skyline recedes.
+          // Wind streaks cross the reflection in world space. Filter the
+          // fine ripples independently from the large waves and impacts.
           float footprint = length(fwidth(p));
-          float gust = .5 + .5 * sin(gustLane(p, uTime) + warp.x * .35);
-          capillary *= 1.0 - smoothstep(0.09, 0.46, footprint);
-          vec2 slope = vSlope + capillary * mix(.004, .016, gust);
+          float resolved = 1.-smoothstep(.065,.41,footprint);
+          float liquid = smoothstep(.08,.35,vIceEdge);
+          float wind = uSwell.x, phase = uSwell.y;
+          vec2 fetch = vec2(dot(p,vec2(.8,-.6)),dot(p,vec2(.6,.8)));
+          vec2 warp = sin(p*vec2(1.6,1.9)+vec2(-1.1,1.2)*phase);
+          vec2 crossWave = sin(vec2(5.,7.9)*p.yx+p*3.7-phase*1.5);
+          vec2 capillary = sin(vec2(dot(fetch,vec2(11.,2.8)),dot(fetch,vec2(16.7,-5.4)))
+                            - phase*vec2(3.8,4.2) + warp*2.2 + crossWave*1.26 + vSlope*12.);
+          float gust = .5+.5*sin(gustLane(p,uTime) + warp.x*.35);
+          vec2 brush = texture2D(uCloudField,(fetch-vec2(phase*.51,0.))*vec2(.067,.019)).rg-.5;
+          capillary = (capillary + brush.yx * 1.23) * resolved * liquid;
+          vec2 slope = vSlope + capillary * mix(.004,.017+.019*wind,gust);
+          slope += vec2(.8,-.6)*brush.x*(.026+.034*wind)*liquid;
           float rain = uRain * smoothstep(.26,.46,vIceEdge) * (1.-smoothstep(.041,.19,footprint));
           float drops = 0.;
           if (rain > .001) {
@@ -374,20 +393,17 @@ export class InteractiveWater {
           vec3 N = normalize(vec3(-slope.x, 1.0, -slope.y));
           float fresnel = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 3.6);
 
-          // Break up the shallow shelf independently of the physics boundary.
-          vec2 shore = min(p - uBounds.xz, uBounds.yw - p);
+          // Distance to the rendered bank, including each little headland.
+          // The island keeps its own square apron. Physics stays level.
           float island = length(max(abs(p - uIslandCenter) - 3.5, 0.0));
-          float shelf = .35 + .21*sin(dot(p, vec2(1.8,.75))) + .15*sin(dot(p,vec2(-.83,2.33)));
-          float edge = min(min(shore.x, shore.y) - shelf, island);
-          float agitation = dot(capillary, vec2(0.045, 0.024)) + vSlope.x * 0.6;
-          // A narrow colour break at the edge of the sandbar, then deep blue.
-          float bed = edge + agitation + .34 * sin(p.x + p.y * .7);
-          float depth = .63 * smoothstep(.1,3.8,bed) + .37 * smoothstep(1.28,1.74,bed);
-          float light = smoothstep(0.015, 0.75, dot(uSkyHorizon, vec3(0.5, 0.35, 0.15)));
-          float dusk = smoothstep(.40,.92,uSunColor.r - uSunColor.b);
-          float day = (1. - dusk) * light;
-          vec3 tint = mix(vec3(0.1, 0.19, 0.32), vec3(1.0), light);
-          vec3 shallows = mix(vec3(.078,.253,.208), vec3(.047,.405,.317), day);
+          float edge = min(vShore,island);
+          float agitation = dot(capillary,vec2(.029,.021)) + vSlope.x*.68;
+          float bed = max(0.,edge+agitation+.18*warp.x+.11*warp.y);
+          float depth = .67*smoothstep(.06,4.2,bed)+.33*smoothstep(1.02,1.93,bed);
+          float dusk = uSkyOptics.x, night = uSkyOptics.y;
+          float light = 1.-night, day = max(0.,light-dusk);
+          vec3 tint = mix(vec3(.115,.235,.41),vec3(1.),light);
+          vec3 shallows = mix(vec3(.082,.213,.172), vec3(.046,.354,.267), day);
           // Dim refracted light, not the reflection of the sky or shore.
           float sunPatch = mix(1.,vOpening,light);
           float sparkle = mix(.20,1.25,sunPatch);
@@ -396,17 +412,27 @@ export class InteractiveWater {
 
           water *= mix(vec3(.47,.62,.81),vec3(1.12,1.09,1.02),sunPatch);
 
-          // Refracted caustic filaments concentrate across shallow gravel.
-          vec2 lattice = sin(p * 3.2 + warp.yx * 1.35 + slope * 2.5);
-          float caustic = 1.0 - smoothstep(0.02, 0.25, abs(lattice.x + lattice.y + 0.23 * warp.x));
-          water += uSunColor * sparkle * caustic * (.01 + .055 * light) * (1.0 - 0.94 * depth);
+          // Two folded wave fronts form a moving net on the gravel. The
+          // length of the underwater path separates jade shelves from deep blue.
+          vec2 floorUV = p + slope*(.45+depth) + .065*uSunDir.xz*bed;
+          vec2 fold = sin(floorUV*4.8 + warp.yx*1.57 + .41*crossWave);
+          float caustic = 1.-smoothstep(.01,.25,abs(fold.x+fold.y+.27*warp.x));
+          caustic *= (.53+.47*fold.x*fold.x) * resolved * liquid;
+          water += uSunColor * sparkle * caustic * (.008+.155*light)*(1.-depth)*uSkyOptics.z;
+          water *= 1. - vec3(.43,.18,.038)*depth*(.48+.52*fresnel);
 
-          vec3 ray = reflect(-V, N);
-          float reflectedY = clamp(ray.y, 0.0, 1.0);
-          vec3 sky = mix(uSkyHorizon, uSkyZenith, smoothstep(0.0, 0.9, reflectedY));
-          sky *= mix(vec3(1.), vec3(.44,.77,.91), day);
-          vec3 bank = mix(uSkyHorizon, uSunColor, .40) * (.63 + .24 * light);
-          sky = mix(sky, bank, .58 * vCloudCover * light);
+          vec3 ray = reflect(-V,N);
+          float reflectedY = clamp(ray.y,0.,1.);
+          vec3 sky = vec3(0.);
+          if (uMirrorWeight < 1.) {
+            // Use the sky's continuous optical weights even during a spell
+            // or an interrupted time change. A full mirror already has it.
+            sky = skyRadiance(reflectedY,clamp(dot(ray,uSunDir),-1.,1.),
+                              uSkyHorizon,uSkyZenith,uSunColor);
+            sky *= mix(vec3(1.),vec3(.52,.79,.93),day);
+            vec3 bank = mix(uSkyHorizon,uSunColor,.35)*(.32+.64*light);
+            sky = mix(sky,bank,.72*vCloudCover);
+          }
           // Analytic fallback reuses the painted atlas on the light path.
           if (uMirrorWeight < 1.) for (int i = 1; i >= 0; --i) {
             vec4 plane = uPlanes[i];
@@ -420,6 +446,7 @@ export class InteractiveWater {
             vec4 paint = textureLod(uTowers, vec2((float(i)+.002+.996*q.x)/3., .012+.988*q.y), lod);
             vec3 tower = paint.rgb * uSunColor * .57 + vec3(.023,.06,.085)*tint;
             float veil = smoothstep(.04,.41,q.y) * exp(-distanceToCard * (i == 0 ? .002 : .004));
+            veil *= smoothstep(.25,.37,alignment)*smoothstep(0.,.045,min(q.x,1.-q.x));
             sky = mix(sky,tower,veil*paint.a);
           }
           float reflection = smoothstep(0.2, 0.8, vReflection + agitation * 1.8);
@@ -427,44 +454,55 @@ export class InteractiveWater {
             vec4 clip = uMirrorVP * vec4(vWorldPos, 1.);
             vec2 q = .5 + .5 * clip.xy / max(.001,clip.w);
             vec2 d = min(q,1.-q);
-            vec2 distortion = clamp(vec2(slope.x, slope.y) * vec2(.24,.58), -.045,.045);
+            // Project the difference between the perturbed and calm rays
+            // through the mirror camera. Turning around reverses the shear.
+            vec3 shift = ray - vec3(-V.x,V.y,-V.z);
+            vec4 bend = uMirrorVP * vec4(shift,0.);
+            vec2 distortion = clamp((bend.xy-(2.*q-1.)*bend.w)*.21,-.042,.042);
             vec3 mirror = texture2D(uMirror, q + distortion * smoothstep(.0,.05,min(d.x,d.y))).rgb;
             sky = mix(sky, mirror, uMirrorWeight);
             reflection *= 1. - .89*uMirrorWeight;
           }
-          vec3 col = mix(water, sky, .078 + .62*fresnel + .13*uMirrorWeight);
+          float glossWeight = .061+.72*fresnel+.12*uMirrorWeight;
+          vec3 col = mix(water,sky,glossWeight);
           col = mix(col, vec3(0.015, 0.024, 0.031) * tint, reflection * 0.86);
 
-          // A low sunset produces a long warm, broken path toward the viewer.
-          vec3 H = normalize(uSunDir + V);
-          float gloss = clamp(dot(H, N), 0.0, 1.0);
-          float glints = pow(gloss, 380.) * mix(1.9,.86,day) + pow(gloss,48.) * mix(.27,.095,day);
-          vec2 sun = normalize(uSunDir.xz);
-          float alignment = max(dot(-normalize(V.xz + vec2(0.00001)), sun), 0.0);
-          float gold = dusk * pow(alignment, 22.0) * (1.0 - smoothstep(0.34, 0.94, V.y));
-          glints += gold * (0.18 + 1.6 * smoothstep(1.1, 1.95, capillary.x + capillary.y + 0.5 * crossWave.x));
-          // Wind combs short, broken flecks across the sun path. Filter them
-          // out before their spacing falls below the projected pixel size.
-          float streak = cos(dot(p,sun)*12. + 2.3*warp.y + .72*crossWave.y - uTime*2.3 + vSlope.x*12.);
-          float flecks = smoothstep(1.94,2.35,streak + .41*capillary.x + .39*capillary.y + .83*gust);
-          glints += flecks * (.15 + 1.44 * pow(alignment, 6.)) * (day + dusk);
-          col += uSunColor * sparkle * glints * (0.46 + 0.75 * light) * (1.0 - 0.94 * reflection);
-
+          // A narrow broken trail on axis, broadening under low sun.
+          // The planar mirror carries the disc; only the unresolved
+          // glints survive at full mirror weight.
+          vec2 sun = normalize(uSunDir.xz+vec2(.00001));
+          float alignment = clamp(dot(-normalize(V.xz+vec2(.00001)),sun),0.,1.);
+          float gold = dusk*pow(alignment,25.)*(1.-smoothstep(.35,.89,V.y));
+          float gloss = clamp(dot(normalize(uSunDir+V),N),0.,1.);
+          float streak = cos(dot(p,sun)*31.+1.85*warp.y+.6*crossWave.y-phase*4.1+vSlope.x*15.);
+          float breakup = 1.13*streak+.35*capillary.x+.31*capillary.y+1.32*brush.y+.34*gust;
+          float flecks = smoothstep(1.66,2.25,breakup)*liquid
+                       * (1.-smoothstep(.04,.23,footprint));
+          float path = pow(gloss, mix(930.,410.,wind));
+          float glints = path*(.48+1.98*smoothstep(.12,1.62,breakup)*resolved)*(1.-.69*uMirrorWeight)
+                       + pow(gloss,64.)*mix(.19,.074,day)+.12*gold;
+          float reach = 1.-smoothstep(.16,.5,abs(V.y-uSunDir.y));
+          glints += flecks*(.016*day+pow(alignment,13.)*(.16+.74*reach+.75*dusk+.27*wind));
+          col += uSunColor * glints * (.55+.68*light) * sparkle
+               * (1.-.96*reflection) * uSkyOptics.z;
           // Wet contact band, intermittent foam threads and bright ripple crests.
           col *= 0.52 + 0.48 * smoothstep(0.0, 0.47, edge);
-          float line = abs(edge - 0.19 - agitation - 0.073 * warp.y);
-          float shoreFoam = (1.0 - smoothstep(.015, .11, line)) * (.35 + .28 * warp.x)
-                          * smoothstep(-.15,.65,warp.y + .47*crossWave.x);
+          float surge = sin(phase*1.6+warp.x+.47*warp.y+edge*5.);
+          float line = edge-.18-agitation-.083*warp.y+.077*surge;
+          float laceEdge = 1.-smoothstep(.012,.063+.024*wind,abs(line));
+          float backwash = 1.-smoothstep(.012,.045,abs(line-.135-.048*crossWave.x));
+          float shoreFoam = (.59*laceEdge+.23*backwash)*liquid
+                          * smoothstep(-.54,.74,warp.y+.68*crossWave.x+brush.x+.38*wind);
           float contact = 1.0 - smoothstep(0.05, 0.39, vBoxEdge + agitation * 1.5);
           float lace = smoothstep(-.75,1.,.77*crossWave.x+.62*warp.y+.47*capillary.y);
-          float breaker = smoothstep(.31,.68,vRippleCrest + .085*lace);
+          float breaker = smoothstep(.36,.87,vRippleCrest + .17*lace + brush.y*.27);
           float rim = smoothstep(.13,.33,length(vSlope));
           float foam = clamp(shoreFoam + contact * (0.58 + capillary.y * 0.18)
-                             + breaker * (.12+.47*lace+.35*rim), 0., 1.);
+                             + breaker * (.074+.35*lace+.26*rim)*(.73+.39*brush.y), 0., 1.);
           col = mix(col, vec3(0.86, 0.98, 1.0) * tint, foam);
           col *= 1. + .45*min(drops,0.);
           col += vec3(.27,.44,.56) * tint * max(drops,0.);
-          float alpha = mix(0.59, 0.98, clamp(depth + fresnel + foam + gold + reflection, 0.0, 1.0));
+          float alpha = mix(.39,.98,clamp(depth+fresnel+foam+gold+reflection+.18*caustic,0.,1.));
           if (vIceEdge < .26) {
             vec3 cell = crystals(p*1.46);
             float aa = clamp(.45*footprint,.009,.105);
@@ -507,7 +545,7 @@ export class InteractiveWater {
     geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
     const material = new THREE.MeshLambertMaterial({ vertexColors: true });
     material.onBeforeCompile = shader => {
-      for (const name of ['uTime','uRipples','uContactCount','uToBox','uFrost','uSurfaceY']) {
+      for (const name of ['uTime','uSwell','uRipples','uContactCount','uToBox','uFrost','uSurfaceY']) {
         shader.uniforms[name] = this.mat.uniforms[name];
       }
       shader.vertexShader = WAVE_GLSL + shader.vertexShader.replace('#include <begin_vertex>', `
@@ -585,6 +623,7 @@ export class InteractiveWater {
 
   public setWeather(weather: WeatherState): void {
     this.mat.uniforms.uRain.value = weather.rain;
+    this.mat.uniforms.uSwell.value.x = weather.wind;
   }
 
   /** Read only the rendered pose after physics synchronization; never alter buoyancy. */
@@ -659,6 +698,8 @@ export class InteractiveWater {
     this.elapsed += dt;
     this.spray.visible = this.elapsed < this.sprayUntil;
     this.mat.uniforms.uTime.value = this.elapsed;
+    const swell = this.mat.uniforms.uSwell.value as THREE.Vector2;
+    swell.y += dt * (1 + .65*swell.x);
     this.mat.uniforms.uSkyHorizon.value.copy(skyHorizon);
     this.mat.uniforms.uSkyZenith.value.copy(skyZenith);
     this.mat.uniforms.uSunColor.value.copy(sunColor);

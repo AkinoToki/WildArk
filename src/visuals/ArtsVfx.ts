@@ -1,11 +1,12 @@
 import * as THREE from 'three';
+import { ArtsPlumes, Plume } from './ArtsPlumes';
 import { PHASE_CONFIGS } from '../arts/EnergyCircuit';
 import type { PlayerController } from '../player/PlayerController';
 import rules from '../../data/chemistry_rules.json';
 import type { PhysicsWorld, SandboxBody } from '../physics/PhysicsWorld';
 
-/** All drifting embers, growing leaves and refracting ice splinters share one
- * dynamic draw. Rings are instanced separately, so empty scenes cost no draws. */
+/** Solid leaves, staff glints and ice splinters share a dynamic draw.
+ * Orbit ribbons and the translucent plumes each have their own batch. */
 class EffectsBatch extends THREE.InstancedMesh {
   private pose = new THREE.Object3D();
   private tint = new THREE.Color();
@@ -84,6 +85,9 @@ function orbit() {
 export class ArtsVfx {
   private motes = new EffectsBatch(new THREE.OctahedronGeometry(1), 1024);
   private rings = new EffectsBatch(orbit(), 72, true);
+  private readonly plumes: ArtsPlumes;
+  private high = true;
+  private readonly tangent = new THREE.Vector3();
   private clock = 0;
   private p = new THREE.Vector3();
   private readonly focus = new THREE.Vector3();
@@ -98,7 +102,10 @@ export class ArtsVfx {
     this.world = physics.world;
     this.rings.visible = this.motes.visible = false;
     physics.scene.add(this.motes, this.rings);
+    this.plumes = new ArtsPlumes(physics.scene);
   }
+
+  setQuality(high: boolean) { this.high = high; }
 
   private age(key: object): number {
     const time = this.born.get(key);
@@ -122,6 +129,7 @@ export class ArtsVfx {
         pulse.strength = ratio || before + .55;
       }
       if (!body.state.isStasis) continue;
+      if (body.stasisCage) this.plumes.bindCage(body.stasisCage);
       const compression = 1 - THREE.MathUtils.smoothstep(body.state.stasisTimer, 0, .32);
       const angle = this.clock * 1.65 + compression * 1.2;
       const r = 1.5 + .06 * Math.sin(angle * 2) - compression * .57;
@@ -147,31 +155,26 @@ export class ArtsVfx {
   }
 
   private growth(): void {
-    for (const ladder of this.physics.ladders) {
-      const growth = 1 - (1 - Math.min(1, this.age(ladder) * 2.3 + .095)) ** 2;
-      ladder.mesh.scale.y = growth;
-      const { normal, basePos, height } = ladder;
-      for (let i = 0; i < 22; i++) {
-        const side = i % 2 ? -1 : 1, shift = side * .562;
-        const progress = (i + .5) / 22;
-        if (progress > growth) break;
-        const size = Math.min(1, 12 * (growth - progress));
-        this.p.copy(basePos).addScaledVector(normal, .18);
-        this.p.x += normal.z * shift;
-        this.p.z -= normal.x * shift;
-        this.p.y += height * progress;
-        this.motes.emit(this.p, .1 * size, .247 * size, .055 * size, i % 3 ? MINT : 0x54de74,
-          .92, 0, ladder.mesh.rotation.y, -side * (.74 + .18 * Math.sin(this.clock * 3 + i)));
+    // The mesh carries the leaves. Concentrate the spores on new growth,
+    // and keep the traveling highlights on the actual slack arc.
+    for (const {mesh,height} of this.physics.ladders) {
+      if (mesh.growth >= 1) continue;
+      for (let i=0;i<(this.high ? 16 : 6);i++) {
+        const step = i*.007;
+        this.p.set((i%2 ? -.46 : .46)+.14*Math.sin(i+this.clock*4),
+          height*(mesh.growth-step),.26).applyQuaternion(mesh.quaternion).add(mesh.position);
+        this.plumes.emit(Plume.Spore,this.p,THREE.Object3D.DEFAULT_UP,.28,1,MINT,
+          Math.min(1,8*(1-mesh.growth))*(1-5*step));
       }
     }
-    for (const tether of this.physics.tethers) {
-      const growth = Math.min(1, this.age(tether) * 3.4);
-      for (let i = 0; i < 16; i++) {
-        const phase = (i + this.clock * 3) % 16 / 16;
-        if (phase > growth) continue;
-        this.p.lerpVectors(tether.a.mesh.position, tether.b.mesh.position, phase);
-        this.p.y += .124 * Math.sin(phase * 35 + this.clock);
-        this.motes.emit(this.p, .069, .158, .061, MINT, 1.64, 0, 0, i);
+    for (const {mesh} of this.physics.tethers) {
+      if (!mesh.visible) continue;
+      const count = this.high ? 14 : 6;
+      for (let i=0;i<count;i++) {
+        const u = (i/count+this.clock*.23)%1;
+        if (u>mesh.growth) continue;
+        mesh.sample(u,this.p).y += .12*Math.sin(9*u+i);
+        this.plumes.emit(Plume.Spore,this.p,THREE.Object3D.DEFAULT_UP,.16,1,MINT,.7*Math.sin(Math.PI*u));
       }
     }
   }
@@ -183,18 +186,30 @@ export class ArtsVfx {
       const fade = Math.min(1, age * 8 + .1, patch.remainingSec * 2);
       const { position, radius, hasUpdraft } = patch;
       if (patch.kind === 'burning_zone') {
-        const count = hasUpdraft ? 45 : 13;
+        const count = this.high ? (hasUpdraft ? 36 : 15) : (hasUpdraft ? 15 : 6);
         for (let i = 0; i < count; ++i) {
           const u = (i * .618 + age * (.69 + i % 4 * .064)) % 1;
-          const angle = i * 2.4 + u * 3.72, r = radius * (.38 + .42 * (i % 3) / 2) * (1 - u * .44);
-          const size = Math.sin(Math.PI * u) * fade;
-          this.p.set(Math.cos(angle) * r, .115 + u * (hasUpdraft ? rules.sandbox.updraftHeight * .75 : 1.85),
-            Math.sin(angle) * r).add(position);
-          this.motes.emit(this.p, .058 * size, (hasUpdraft ? .42 : .196) * size, .058 * size,
-            i % 4 ? 0xff7431 : 0xffdb79, 2.7, .36 * Math.cos(angle), 0, .36 * Math.sin(angle));
+          const angle = i * 2.4 + u * 3.72, span = radius * (.21 + .63 * ((i * .373) % 1));
+          const r = span * (1 - u * .44), x = Math.cos(angle), z = Math.sin(angle);
+          const flame = i % 3 === 0;
+          const rise = flame ? 1.12 + .61*(i%5)/4 : hasUpdraft ? rules.sandbox.updraftHeight * .75 : 2.8;
+          const alpha = Math.sin(Math.PI * u) * fade;
+          this.p.set(x * r, .115 + u * rise, z * r).add(position);
+          if (flame) {
+            this.tangent.set(-.24*z, 1, .24*x);
+            this.plumes.emit(Plume.Flame, this.p, this.tangent, .36+.09*(i%4)/3, 2.1, 0xff7431, .88*alpha, u, i*.317);
+          } else {
+            // Differentiate the shrinking helix with respect to u. The
+            // streaks turn inward with the flow instead of pointing up.
+            this.tangent.set(-3.72*z*r-.44*x*span, rise, 3.72*x*r-.44*z*span);
+            this.plumes.emit(Plume.Spark, this.p, this.tangent, .102, 2.5+2*u,
+              i % 4 ? 0xff7431 : 0xffdb79, alpha);
+          }
         }
       } else if (patch.kind === 'ice_slide') {
-        for (let i = 0; i < 22; ++i) {
+        this.p.copy(patch.mesh.position).addScaledVector(patch.normal,.062);
+        this.plumes.emit(Plume.Frost, this.p, patch.normal, radius, 1, 0xadf4ff, .78*fade, 1-fade);
+        for (let i = 0; i < (this.high ? 22 : 9); ++i) {
           const a = i * 2.4, r = radius * (.48 + i % 7 * .079);
           const s = (.09 + .07 * Math.sin(age * 3.5 + i)) * fade;
           this.p.set(Math.cos(a) * r, .121, Math.sin(a) * r).applyQuaternion(patch.mesh.quaternion).add(position);
@@ -222,9 +237,22 @@ export class ArtsVfx {
       const alpha = life / maxLife, size = Math.sqrt(alpha);
       const ice = rgb.b > rgb.r * 1.3 && rgb.b > rgb.g;
       const spark = rgb.r > rgb.b * 1.6;
-      const spin = height > .8 ? 0 : (1 - alpha) * 6 + i++;
-      this.motes.emit(position, width * size * .455, height * size * (ice ? 1.38 : .86), width * size * .386,
-        ice && i % 3 === 1 ? 0xb6f7ff : rgb, spark ? 3.1 : 1.91, spin, spin * .65, spin * .38);
+      // Width and initial lifetime stay fixed when the particle pool
+      // compacts, unlike an array index. Use them to vary the silhouettes.
+      if (spark) {
+        const streak = 2.5 + Math.min(2, velocity.length()*.2);
+        this.plumes.emit(Plume.Spark, position, velocity, width*.83*size, streak, rgb, size);
+        if (this.high && rgb.g < .36 && width > .22) {
+          this.plumes.emit(Plume.Flame, position, velocity, width*1.68, 1.45, rgb, .72*size,
+            1-alpha, maxLife*11);
+        }
+      } else if (rgb.g > rgb.b*1.18 && rgb.g > rgb.r*1.6) {
+        this.plumes.emit(Plume.Spore, position, velocity, width*1.33*size, 1, rgb, size);
+      } else {
+        const spin = (1 - alpha) * 6 + i++;
+        this.motes.emit(position, width * size * .455, height * size * (ice ? 1.38 : .86), width * size * .386,
+          ice && i % 3 === 1 ? 0xb6f7ff : rgb, 1.91, spin, spin * .65, spin * .38);
+      }
     }
   }
 
@@ -268,12 +296,14 @@ export class ArtsVfx {
       for (const pulse of this.pulses) pulse.age = 1;
     }
     this.motes.count = this.rings.count = 0;
+    this.plumes.begin(this.clock);
     if (player) this.gather(player);
     this.kinetic(dt);
     this.growth();
     this.impact.set(Infinity, Infinity, Infinity);
-    this.bursts(dt);
     this.fields();
+    this.bursts(dt);
+    this.plumes.flush();
     this.motes.flush();
     this.rings.flush();
   }

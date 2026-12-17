@@ -69,7 +69,7 @@ export class CastFlash {
         this.a.set(r * Math.cos(u), r * Math.sin(u), z).applyQuaternion(frame).add(origin);
         this.b.set(s * Math.cos(v), s * Math.sin(v), end).applyQuaternion(frame).add(origin);
         const size = this.axis.subVectors(this.b, this.a).length();
-        if (size < .0001) return;
+        if (size < .0001 || width <= 0) return;
         this.pose.position.lerpVectors(this.a, this.b, .5);
         this.pose.quaternion.setFromUnitVectors(forward, this.axis.normalize());
         this.pose.scale.set(width * fade, width * fade, size * .5);
@@ -82,7 +82,7 @@ export class CastFlash {
       // then the remaining coloured brushwork follows the point of impact.
       const flash = Math.max(0,1-cast.age/(charged ? .079 : .053));
       const withdraw = 1-(1-t)**2;
-      stroke(withdraw*length, 0, 0, length, 0, 0, .044+.026*flash, colour);
+      stroke(withdraw*length, 0, 0, length, 0, 0, phase === 'bio' ? .036*flash : .044+.026*flash, colour);
       if (flash > 0) stroke(0,0,0,length,0,0,.032*flash,edge);
       const rays = charged ? 8 : 4;
       for (let i = 0; flash > 0 && i < rays; i++) {
@@ -119,11 +119,16 @@ export class CastFlash {
             stroke(z, .27 * radius, angle, z + step * .71, 0, 0, .053, i % 2 ? edge : colour);
           }
         } else {
-          // A pair of growing tendrils winding around the trace.
+          // Asymmetric shoots cross the ray, splitting towards the hit.
+          // Fade the straight guide early to show the bends against the sky.
           for (let side = 0; side < 2; side++) {
-            const a = u * tau * 1.25 + t * 2 + side * Math.PI;
-            stroke(z, radius * .21, a, z + step, spread * Math.sin(Math.PI * (u + delta)) * .21,
-              a + delta * tau * 1.25, .045, side ? edge : colour);
+            const bend = side ? 6.2 : -8.3, a = u*bend + t*2 + side*Math.PI;
+            const width = side ? .22 : .36;
+            const tip = spread * Math.sin(Math.PI*(u+delta))*width;
+            stroke(z,radius*width,a,z+step,tip,a+delta*bend,.059-.04*u,side ? edge : colour);
+            if (i%4 === side+1) {
+              stroke(z,radius*width,a,z+.61*step,tip+.22*radius,a-.67,.04,edge);
+            }
           }
         }
       }

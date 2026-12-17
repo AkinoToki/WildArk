@@ -1,76 +1,27 @@
-import { cloudLight } from './CloudLight';
+import { boughs } from './Boughs';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { reflectInLake } from './LakeReflection';
-import { highlandWind } from './HighlandWind';
-import { meadowWave } from './MeadowShade';
 import { fieldWeather } from './WeatherGround';
 
-// The red channel holds the ink wash and the green channel marks the dry,
-// lit ridges. Broad strokes retain their shape when the canopy recedes.
-function sprayMap(): THREE.CanvasTexture {
-  const sheet = document.createElement('canvas');
-  sheet.width = sheet.height = 256;
-  const ctx = sheet.getContext('2d')!;
-  let seed = 719;
-  const rand = () => (seed = seed * 16807 % 2147483647) / 2147483647;
-  function brush(x: number, y: number, width: number, height: number, angle: number,
-    wash: number, catchlight = 0, raggedness = .21) {
-    const cos = Math.cos(angle), sin = Math.sin(angle);
-    ctx.fillStyle = `rgb(${Math.round(wash * 255)},${Math.round(catchlight * 255)},0)`;
-    ctx.beginPath();
-    for (let i = 0; i < 28; i++) {
-      const a = i * Math.PI / 14;
-      const r = 1 - rand() * raggedness;
-      const u = width * Math.cos(a) * r;
-      const v = height * Math.sin(a) * r * (.87 + .16 * Math.cos(a + .65));
-      const px = x + u * cos - v * sin, py = y + u * sin + v * cos;
-      if (i === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
-    }
-    ctx.closePath();
-    ctx.fill();
-  }
-  brush(116, 139, 108, 68, -.18, .14);
-  brush(143, 96, 104, 52, -.22, .37);
-  brush(149, 159, 90, 55, -.26, .22);
-  brush(91, 107, 75, 51, -.1, .28);
-  brush(170, 119, 76, 42, -.29, .33);
-  brush(101, 170, 81, 39, -.08, .11);
-
-  // Break the outline with short transverse marks and carry a few of those
-  // marks into the body. Keep the lowest washes quiet.
-  for (let i = 0; i < 68; i++) {
-    const a = i * 2.4;
-    const r = .72 + .27 * rand();
-    const x = 127 + 94 * Math.cos(a) * r;
-    const y = 126 + 82 * Math.sin(a) * r - .21 * (x - 127);
-    const wash = .16 + .21 * rand() + .22 * Math.max(0, -Math.sin(a));
-    brush(x, y, 8 + 13 * rand(), 2.2 + 7.5 * rand(), -.38 + .42 * rand(), wash, 0, .38);
-  }
-  for (let i = 0; i < 17; i++) {
-    const x = 41 + 172 * rand();
-    const y = 74 + 36 * rand() - .24 * (x - 127);
-    brush(x, y, 6 + 16 * rand(), 1.2 + 3.2 * rand(), -.47 + .47 * rand(),
-      .52 + .19 * rand(), .37 + .49 * rand(), .43);
-  }
-  return new THREE.CanvasTexture(sheet);
-}
-
 /** Wind-pruned trees rooted on the far side of the retaining wall.
- * Only two draws. No solid trunks in the playable meadow. */
-export function createWindbreak(light: Record<string, THREE.IUniform>): THREE.Group {
+ * Wood, canopy and loose leaves each take one draw. No solid trunks in the playable meadow. */
+export function createWindbreak(light: Record<string, THREE.IUniform>, atlas?: THREE.Texture): THREE.Group {
   const group = new THREE.Group();
+  group.name = 'Windbreak';
   let seed = 317;
   const rand = () => (seed = seed * 16807 % 2147483647) / 2147483647;
   const branches: THREE.BufferGeometry[] = [];
   const crowns: number[] = [], sizes: number[] = [];
   function limb(points: THREE.Vector3[], radius: number, tip: number, segments: number) {
     const curve = new THREE.CatmullRomCurve3(points);
-    const sides = 5;
+    const sides = segments > 6 ? 9 : 5;
     const geometry = new THREE.TubeGeometry(curve, segments, 1, sides, false);
     const position = geometry.attributes.position;
     const offset = new THREE.Vector3();
+    const grain = new THREE.BufferAttribute(new Float32Array(position.count*3),3);
+    const bark = new THREE.Color(0x302b31), lichen = new THREE.Color(0x757246);
+    const tone = new THREE.Color();
     for (let i = 0; i <= segments; i++) {
       const t = i / segments;
       const center = curve.getPointAt(t);
@@ -81,17 +32,22 @@ export function createWindbreak(light: Record<string, THREE.IUniform>): THREE.Gr
         const twist = .94 + .12 * Math.cos(4 * Math.PI * j / sides + 4 * t);
         offset.multiplyScalar(taper * twist).add(center);
         position.setXYZ(index, offset.x, offset.y, offset.z);
+        const moss = Math.max(0, Math.cos(j/sides*2*Math.PI+t*3.2)*.54+offset.y*.013);
+        tone.copy(bark).lerp(lichen, moss*moss).multiplyScalar(.91+.27*Math.sin(j*3.7+t*5));
+        grain.setXYZ(index,tone.r,tone.g,tone.b);
       }
     }
+    geometry.setAttribute('color',grain);
+    geometry.computeVertexNormals();
     branches.push(geometry);
   }
   function cluster(x: number, y: number, z: number, width: number, lift: number, sprays = 5) {
     for (let i = 0; i < sprays; i++) {
-      const angle = i * 2.4;
-      const side = i === 0 ? 0 : .32;
-      crowns.push(x + side * width * Math.cos(angle), y + (i === 0 ? .09 : -.04*rand()) * width,
+      const angle = i * 2.4 + x * .96 - z*.34;
+      const side = i === 0 ? 0 : .35;
+      crowns.push(x + side * width * Math.cos(angle), y + (i === 0 ? .098 : -.11*rand()) * width,
         z + side * width * Math.sin(angle));
-      sizes.push(width*(.71+rand()*.35), angle + rand(), lift*(.82 + rand()*.3), rand());
+      sizes.push(width*(.71+rand()*.35), angle + rand()*3.1, lift*(.82 + rand()*.3), rand());
     }
   }
   function tree(x: number, z: number, h: number, lean: number) {
@@ -108,9 +64,19 @@ export function createWindbreak(light: Record<string, THREE.IUniform>): THREE.Gr
         for (const sign of [-1,1]) {
           const tip = fork.clone().add(new THREE.Vector3(.46*Math.cos(a+.54*sign)*spread,
             h*(.015+.12*rand()),.53*Math.sin(a+.54*sign)*spread));
-          const twigEnd = fork.clone().lerp(tip,.84);
+          const twigEnd = fork.clone().lerp(tip,.97);
           limb([fork, fork.clone().lerp(tip,.48).add(new THREE.Vector3(0,-h*.022,0)), twigEnd], h*.013, h*.0025, 2);
-          cluster(tip.x,tip.y,tip.z,h*(.21+.13*rand()),.31 + .09*i);
+          const size = h*(.22+.13*rand());
+          cluster(tip.x,tip.y,tip.z,size,.31 + .09*i);
+          // A crooked runner under the main branch catches the light on
+          // smaller, more widely spaced leaves near the open edge.
+          if (sign < 0 && j !== 1) {
+            const spur = twigEnd.clone().add(new THREE.Vector3(size*.63*Math.cos(a-1.2),
+              -size*.27, size*.61*Math.sin(a-1.2)));
+            limb([fork.clone().lerp(tip,.38),twigEnd.clone().lerp(spur,.45),spur],h*.007,h*.001,3);
+            crowns.push(spur.x,spur.y,spur.z,spur.x,spur.y,spur.z);
+            sizes.push(.54*size,a+.8,.47,.44,.41*size,a-.5,.53,.64);
+          }
         }
       }
     }
@@ -132,77 +98,13 @@ export function createWindbreak(light: Record<string, THREE.IUniform>): THREE.Gr
         z+(Math.abs(z)>48 ? 0 : offset),size,.31+.26*rand(),4);
     }
   }
-  const wood = new THREE.Mesh(mergeGeometries(branches)!,new THREE.MeshLambertMaterial({color:0x343235}));
+  // A younger tree has taken root just above the cut in the north wall.
+  tree(-23.6,-50.4,3.95,.63);
+  const wood = new THREE.Mesh(mergeGeometries(branches)!,new THREE.MeshLambertMaterial({vertexColors:true,emissive:0x090c14}));
   for (const b of branches) b.dispose();
   wood.castShadow = wood.receiveShadow = true;
-  const geo = new THREE.InstancedBufferGeometry();
-  geo.setAttribute('position',new THREE.Float32BufferAttribute([-1,-1,0,1,-1,0,-1,1,0,1,1,0],3));
-  geo.setIndex([0,1,2,2,1,3]);
-  geo.setAttribute('root',new THREE.InstancedBufferAttribute(new Float32Array(crowns),3));
-  geo.setAttribute('spray',new THREE.InstancedBufferAttribute(new Float32Array(sizes),4));
-  geo.instanceCount = sizes.length/4;
-  geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(),91);
-  const mat = new THREE.ShaderMaterial({
-    side: THREE.DoubleSide, uniforms: {...light, uBrush:{value:sprayMap()}, uFieldWeather:fieldWeather},
-    vertexShader: `
-      ${cloudLight}
-      uniform sampler2D uPigment;
-      varying float vGap;
-      attribute vec3 root;
-      attribute vec4 spray;
-      uniform float uTime;
-      varying vec2 vUv;
-      varying vec3 vSeed;
-      varying vec3 vAxis;
-      ${highlandWind}
-      ${meadowWave}
-      void main() {
-        float a = spray.y;
-        vec3 face = normalize(vec3(cameraPosition.x-root.x,.001,cameraPosition.z-root.z));
-        vec3 right = vec3(face.z,.10*sin(a)-.03,-face.x) + face * .44*cos(a);
-        vec3 rise = vec3(0.,.43+.16*spray.w,0.) + face * .18*sin(a);
-        float sway = .017*sin(dot(root.xz,vec2(.48,-.31)) - uTime*1.69) + .005*sin(a+uTime*4.4);
-        vec2 front = windFront(root.xz);
-        sway += uFieldWeather.x * (.065 + .098 * front.x + .045 * front.y);
-        vec3 p = root + .60*spray.x*(position.x*right+position.y*rise + sway*(1.+position.y)*vec3(.77,.1,-.65));
-        vUv = vec2(position.x * mix(-1.,1.,step(.38,spray.w)), position.y) * .5+.5;
-        vSeed = vec3(spray.zw, distance(cameraPosition,root));
-        vAxis = right;
-        vGap = cloudVisibility(uPigment,root);
-        gl_Position = projectionMatrix*viewMatrix*vec4(p,1.);
-      }`,
-    fragmentShader: `
-      varying vec2 vUv;
-      varying vec3 vSeed;
-      varying vec3 vAxis;
-      uniform sampler2D uBrush;
-      varying float vGap;
-      uniform vec4 uFieldWeather;
-      uniform vec3 uHorizon,uSunDir,uSunColor;
-      uniform float uNight;
-      void main() {
-        vec4 stamp = texture2D(uBrush,vUv);
-        if(stamp.a<.42) discard;
-        float sun = vUv.y + dot(vAxis,uSunDir)*(vUv.x-.5)*.43;
-        float wash = smoothstep(.12,.62,stamp.r*.78 + sun*.15 + vSeed.x*.15 + vSeed.y*.14);
-        vec3 slate = vec3(.011,.041,.046);
-        vec3 olive = vec3(.085,.133,.062)*mix(vec3(1.),uSunColor,.21);
-        vec3 leaf = mix(slate,olive,wash);
-        float catchlight = smoothstep(.06,.67,stamp.g) * smoothstep(.46,.98,sun*.51 + vSeed.x*.46 + vSeed.y*.44);
-        leaf = mix(leaf,vec3(.49,.57,.196)*mix(vec3(1.),uSunColor,.42),catchlight*.81);
-        // Transmitted light breaks across the tips of each painted spray.
-        float edge = smoothstep(.7,.98,sun) * (1.-smoothstep(.52,.97,stamp.a));
-        leaf += vec3(.40,.48,.096)*uSunColor * edge;
-        leaf *= mix(vec3(.38,.49,.65),vec3(1.10,1.08,1.),vGap);
-        leaf = mix(leaf,vec3(.009,.018,.029)+wash*vec3(.008,.013,.014)+catchlight*.025,uNight);
-        leaf *= mix(vec3(1.),vec3(.75,.82,.92),uFieldWeather.y*(1.-catchlight));
-        vec3 air = uHorizon*vec3(.42,.52,.59);
-        gl_FragColor = vec4(mix(leaf, air, smoothstep(28.,125.,vSeed.z)*.33),1.);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }`,
-  });
-  group.add(wood,new THREE.Mesh(geo,mat));
+  wood.name = 'Windbreak · timber';
+  group.add(wood,boughs(crowns,sizes,light,atlas));
   reflectInLake(group);
   group.add(windblownLeaves(light));
   return group;
@@ -213,16 +115,19 @@ export function createWindbreak(light: Record<string, THREE.IUniform>): THREE.Gr
 function windblownLeaves(light: Record<string, THREE.IUniform>): THREE.Mesh {
   const geometry = new THREE.InstancedBufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute([
-    -.113,0,0, -.023,.035,.041, .095,0,0, -.023,.032,-.041, -.02,-.011,0,
+    -.145,.02,0, -.094,.008,0, -.063,.016,.032, -.026,.023,.043, .045,.014,.021,
+    .111,-.003,.002,  .048,.018,-.019, -.036,.032,-.039, -.067,.024,-.033,
+    -.045,0,0, .035,.005,0, -.093,.012,-.005,
   ],3));
-  geometry.setIndex([0,1,4,1,2,4,2,3,4,3,0,4]);
-  geometry.instanceCount = 74;
-  geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(-26,6,-8),40);
+  geometry.setIndex([0,1,11,1,2,9,2,3,9,3,4,10,3,10,9,4,5,10,
+    5,6,10,6,7,10,7,9,10,7,8,9,8,1,9]);
+  geometry.instanceCount = 92;
+  geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(-26,6,-16),44);
   return new THREE.Mesh(geometry, new THREE.ShaderMaterial({
     uniforms: {...light, uFieldWeather:fieldWeather}, side: THREE.DoubleSide, forceSinglePass: true,
     vertexShader: `
       uniform vec4 uFieldWeather;
-      varying float lightness;
+      varying vec2 vFold;
       void main(){
         float id = float(gl_InstanceID);
         float seed = fract(id * .618);
@@ -231,21 +136,30 @@ function windblownLeaves(light: Record<string, THREE.IUniform>): THREE.Mesh {
         float a = 3.7*driftTime + 2.*id;
         float yaw = .83*driftTime+seed*9.;
         vec3 p = position;
+        p.y += .023*sin(4.*a)*smoothstep(.02,.12,p.x);
         p.yz = mat2(cos(a),sin(a),-sin(a),cos(a))*p.yz;
         p.xz = mat2(cos(yaw),sin(yaw),-sin(yaw),cos(yaw))*p.xz;
         vec3 root = vec3(-41.+17.*seed, .34, 13.-fract(.419*id)*29.);
         root += vec3(19.*t, (1.-t)*(3.+6.*seed), -12.*t);
         root += vec3(sin(a*.42),.49*sin(a*.59),1.7*cos(yaw));
-        lightness = .5+.48*cos(a);
+        // A few smaller leaves escape down the valley behind the traveller.
+        if (id >= 74.) {
+          root = vec3(-38.+12.*seed+15.*t, 1.+(1.-t)*(2.+4.*seed), -32.-12.*t-4.*seed);
+          root += vec3(sin(a*.44),.54*cos(a*.42),1.3*cos(yaw));
+        }
+        float fold = .56+.23*cos(a)+.19*sign(position.z)*sin(a+.6);
+        vFold = vec2(fold+.5*position.x,seed);
         float scale = smoothstep(0.,.13,t)*(1.-smoothstep(.76,1.,t));
+        scale *= (.54+.59*seed)*(id<74.?1.:.62);
         gl_Position = projectionMatrix*viewMatrix*vec4(root+scale*p,1.);
       }`,
     fragmentShader: `
-      varying float lightness;
+      varying vec2 vFold;
       uniform vec3 uSunColor;
       uniform float uNight;
       void main(){
-        vec3 leaf = mix(vec3(.028,.051,.035),vec3(.49,.50,.24),lightness);
+        vec3 light = mix(vec3(.35,.56,.17),vec3(.87,.61,.20),smoothstep(.69,.99,vFold.y));
+        vec3 leaf = mix(vec3(.012,.053,.046),light,vFold.x*vFold.x);
         gl_FragColor = vec4(leaf*uSunColor*(1.-.9*uNight),1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

@@ -1,13 +1,13 @@
 import { Group, PerspectiveCamera } from 'three';
 import { describe, expect, it } from 'vitest';
 import { meadowHeight } from '../src/physics/MeadowReactions';
-import { frameVista, titleFrame, vistas } from '../src/visuals/VistaCamera';
+import { frameVista, titleShots, vistas } from '../src/visuals/VistaCamera';
 
 describe('highland compositions', () => {
   it.each([.45, .75, 1, 1.35, 16/9, 2.35])('keeps the traveller in frame at aspect %f', aspect => {
     const camera = new PerspectiveCamera(60,aspect,.1,320);
     const subject = new Group();
-    for (const shot of [titleFrame, ...vistas.map(v=>v.near)]) {
+    for (const shot of [...Object.values(titleShots), ...vistas.map(v=>v.near)]) {
       for (const time of [0,21.5,64.5]) {
         frameVista(camera,subject,shot,time);
         camera.updateMatrixWorld();
@@ -20,6 +20,27 @@ describe('highland compositions', () => {
           expect(Math.abs(projected.y)).toBeLessThan(.87);
           expect(Math.abs(projected.x)).toBeLessThan(.67);
           expect(projected.z).toBeLessThan(1);
+        }
+      }
+    }
+  });
+
+  it('keeps all preview actors clear of the desktop menu and portrait buttons during drift', () => {
+    expect(new Set(Object.values(titleShots).map(s => s.position.join(','))).size).toBe(3);
+    const subject = new Group();
+    for (const aspect of [16/9, .46, 1]) {
+      const camera = new PerspectiveCamera(60, aspect, .1, 320);
+      for (const shot of Object.values(titleShots)) {
+        for (const time of [0, 21.5, 64.5]) {
+          frameVista(camera,subject,shot,time);
+          camera.updateMatrixWorld();
+          const p = subject.position.clone().project(camera);
+          if (aspect > 1) {
+            expect((p.x+1)/2).toBeGreaterThan(.54);
+            expect((p.x+1)/2).toBeLessThan(.73);
+          } else {
+            expect((1-p.y)/2).toBeLessThan(.65);
+          }
         }
       }
     }

@@ -116,7 +116,7 @@ export class ArtsCaster {
       return;
     }
     if (!player.energy.trySpend(player.activePhase, 't1')) {
-      player.onCastEffect?.('该相位技力（SP）不足！请切换相位或采集源石簇', player.activePhase);
+      player.onCastEffect?.(`技力不足　点涂需要 ${player.energy.getCost(player.activePhase,'t1')} SP`, player.activePhase);
       return;
     }
     player.heavyCast = false;
@@ -190,7 +190,7 @@ export class ArtsCaster {
   private castTier2(): void {
     const player = this.player;
     if (!player.energy.trySpend(player.activePhase, 't2')) {
-      player.onCastEffect?.('高阶重构技力（12 SP）不足！', player.activePhase);
+      player.onCastEffect?.(`技力不足　蓄力需要 ${player.energy.getCost(player.activePhase,'t2')} SP`, player.activePhase);
       return;
     }
     player.heavyCast = true;

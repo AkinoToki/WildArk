@@ -3,8 +3,9 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import type { WeatherState } from '../core/Weather';
 import type { PhysicsWorld, SandboxBody } from '../physics/PhysicsWorld';
 import { meadowHeight } from '../physics/MeadowReactions';
+import { rainRoof, rainWidth as WIDTH } from './WeatherGround';
 
-const GRID = 256, WIDTH = 100, DX = WIDTH/GRID;
+const GRID = 256, DX = WIDTH/GRID;
 const MAX_DROPS = 5100;
 
 // One nearest-filtered height sample per particle. The field is generated
@@ -198,6 +199,7 @@ export class RainField {
     this.batch.visible = count>0;
     if (!count) return;
     this.cover.sync(this.physics);
+    rainRoof.value = this.cover.texture;
     camera.getWorldPosition(this.eye);
     const u = this.batch.material.uniforms;
     const time = u.uTime.value += Math.min(.08,dt);

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { finishSurface } from './SurfaceFinish';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { getBrushField } from './BrushField';
 
@@ -173,6 +174,7 @@ function stoneMesh(geometry: THREE.BufferGeometry, rolling: boolean) {
       #endif
     `);
   };
+  finishSurface(paint, 'slate');
   const mesh = new THREE.Mesh(geometry, paint);
   mesh.name = rolling ? 'Range boulder' : 'Fractured slate';
   mesh.castShadow = mesh.receiveShadow = true;

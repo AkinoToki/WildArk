@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { LivingShoots, shootLifetime } from './LivingShoots';
+import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import type { ImpactEvent } from '../core/ImpactEvent';
 
 const TAU = 2 * Math.PI;
@@ -151,7 +153,7 @@ class Paint {
   }
 }
 
-const castLifetime = { thermal: .78, kinetic: .3, cryo: 1.05, bio: 1.12 };
+const castLifetime = { thermal: .78, kinetic: .3, cryo: 1.05, bio: shootLifetime };
 const lifetime = {
   explosion: 2.2, land: .85, shatter: 1.05, release: .49, charge: .3, melee: .3,
   reflect: .3, returnHit: .3, hurt: .25, reflex: .3,
@@ -163,6 +165,7 @@ type Mark = ImpactEvent & { age: number, real: number, duration: number, seed: n
 export class ImpactArt {
   private readonly paint: Paint;
   private readonly mist: Paint;
+  private readonly shoots: LivingShoots;
   private readonly marks: Mark[] = [];
   private readonly a = new THREE.Vector3();
   private readonly b = new THREE.Vector3();
@@ -173,7 +176,8 @@ export class ImpactArt {
   private seed = 0;
   private high = true;
 
-  constructor(scene: THREE.Scene) {
+  constructor(scene: THREE.Scene, physics?: PhysicsWorld) {
+    this.shoots = new LivingShoots(scene,physics);
     this.paint = new Paint(scene, false);
     this.mist = new Paint(scene, true);
   }
@@ -182,12 +186,14 @@ export class ImpactArt {
 
   reset() {
     this.marks.length = this.seed = 0;
+    this.shoots.reset();
     this.paint.flush();
     this.mist.flush();
   }
 
   emit(event: ImpactEvent) {
     const { kind, phase } = event;
+    this.shoots.emit(event);
     const duration = kind === 'cast' ? castLifetime[phase] : lifetime[kind];
     const direction = event.direction?.clone().normalize();
     // Newest contacts get the first budget for marks and vertices during a chain.
@@ -199,6 +205,7 @@ export class ImpactArt {
   }
 
   update(dt: number, realDt: number) {
+    this.shoots.update(dt,this.high);
     for (let i = this.marks.length - 1; i >= 0; --i) {
       const mark = this.marks[i];
       mark.age += dt;
@@ -220,7 +227,7 @@ export class ImpactArt {
         this.needles(m, Math.min(3.4, r));
         this.drift(m, Math.min(3.4, r), 'frost');
       } else if (m.kind === 'cast' && m.phase === 'bio') {
-        this.sprout(m, Math.min(3.7, r));
+        this.leafFlurry(m, Math.min(2.1, r));
       } else if (m.kind === 'cast' && m.phase === 'thermal') {
         this.flame(m, Math.min(1.9, r));
       } else {
@@ -370,48 +377,25 @@ export class ImpactArt {
     }
   }
 
-  private sprout(m: Mark, radius: number) {
-    const { a, b, u } = this;
-    const n = this.high ? 6 : 4;
-    for (let i = 0; i < n; ++i) {
-      const t = unit((m.age - .13 * (i * .347 % 1)) / .98);
-      if (!t) continue;
-      const angle = m.seed + i * 2.4;
-      const fade = 1 - THREE.MathUtils.smoothstep(t, .37, 1);
-      a.copy(m.position);
-      let width = .089;
-      for (let j = 1; j <= 10; ++j) {
-        const f = j * .1;
-        const growth = unit((ease(t * 1.38) - f + .1) * 10);
-        if (!growth) break;
-        const theta = angle + sin(f * 5 - .5 * t) * .27;
-        const r = radius * f * (.62 + .38 * (i % 2));
-        const lift = .24 + f ** 3 * (i % 3 + 1) * (.42 + t * .24);
-        b.set(r * cos(theta), lift, r * sin(theta)).add(m.position);
-        b.lerp(a, 1 - growth);
-        this.v.set(-sin(theta), .49, cos(theta));
-        if (j === 1) u.copy(this.v);
-        const next = .09 * (1 - .91 * f);
-        this.paint.strip(a, b, u, width, next, j < 7 ? 0x0d9859 : jade,
-          1.45, fade, j < 6 ? 0x0d9859 : j < 10 ? jade : 0xedff91, this.v);
-        width = next;
-        u.copy(this.v);
-        if ((j === 5 || j === 8 || j === 10) && t > f * .33) {
-          // Open the blades after the stem has passed. Their ridge catches
-          // the light, and the tip curls back as the growth recedes.
-          const size = ease((t - f * .33) * 4.4) * growth * fade;
-          const side = j === 8 ? -1 : 1;
-          this.axis.copy(b).addScaledVector(u, side * .45 * size);
-          this.axis.y += (.48 - .23 * side + .15 * sin(7 * t + i)) * size;
-          this.v.lerpVectors(b, this.axis, .43);
-          this.v.y -= .079 * size;
-          const normal = a.set(cos(theta), .56, sin(theta));
-          this.paint.fold(b, this.v, this.axis, normal, .18 * size, 0x04805c,
-            j === 10 ? 0xc3ed44 : 0x78e250, 0xf1ffab, fade);
-          this.paint.strip(b, this.axis, normal, .027 * size, 0, 0xebffae, 2.35, fade);
-        }
-        a.copy(b);
-      }
+  // Loose blades lift off just after the growing tips pass the contact.
+  // Keep the air around a target clear once the binding has taken hold.
+  private leafFlurry(m: Mark, radius: number) {
+    const { a, b, u, v } = this;
+    const n = this.high ? 9 : 5;
+    for (let i = 0; i < n; i++) {
+      const s = i*.618 % 1;
+      const t = (m.age - .12*s)/(.42+.37*s);
+      if (t <= 0 || t >= 1) continue;
+      const angle = m.seed + i*2.4 + 1.84*t;
+      const reach = radius * (.18+.24*s) * ease(t*1.64);
+      const size = (.11+.061*s)*ease(7*t)*(1-t*t);
+      const x = cos(angle), z = sin(angle);
+      a.set(x*reach,t*(1.52+1.35*s-1.61*t),z*reach).add(m.position);
+      b.set(-z,.68-.91*t,x).multiplyScalar(size).add(a);
+      v.copy(a).lerp(b,.46);
+      v.y += .17*size;
+      u.set(x,sin(11*t+i),z);
+      this.paint.fold(a,v,b,u,.28*size,0x20865e,i%2 ? 0x82d04f : jade,0xf2ff93,1-t*t);
     }
   }
 

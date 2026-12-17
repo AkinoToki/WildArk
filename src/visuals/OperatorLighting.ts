@@ -1,6 +1,13 @@
+import type { FieldLights } from './FieldLights';
 import { cloudLight, cloudUniforms } from './CloudLight';
 import { getBrushField } from './BrushField';
 import * as THREE from 'three';
+
+export interface OperatorLights {
+  sun: THREE.DirectionalLight;
+  flash: THREE.PointLight;
+  lights?: FieldLights;
+}
 
 /** The imported atlas includes shadows and facial highlights. Modulate that
  * painting with broad light shapes, keeping the original skinned draw call. */
@@ -9,6 +16,7 @@ export function lightOperator(
   sun: THREE.DirectionalLight,
   flash: THREE.PointLight,
   getHit?: () => number,
+  lights?: FieldLights,
 ): void {
   const uniforms = {
     ...cloudUniforms,
@@ -21,10 +29,22 @@ export function lightOperator(
     waTexel: { value: 1 / sun.shadow.mapSize.x },
     waFlash: { value: flash.position },
     waSpill: { value: new THREE.Color() },
+    waFieldPos: { value: lights?.field.position ?? new THREE.Vector3() },
+    waWellPos: { value: lights?.well.position ?? new THREE.Vector3() },
+    waField: { value: new THREE.Vector4(0,0,0,1) },
+    waWell: { value: new THREE.Vector4(0,0,0,1) },
+  };
+  const pack = (v: THREE.Vector4, light: THREE.PointLight) => {
+    const {r,g,b} = light.color, k = light.intensity * .125;
+    v.set(r*k,g*k,b*k,1 / (light.distance * light.distance));
   };
   // The first shadow map may be allocated after the GLB finishes loading.
   atlas.onBeforeRender = () => {
     uniforms.waHit.value = getHit?.() ?? 0;
+    if (lights) {
+      pack(uniforms.waField.value,lights.field);
+      pack(uniforms.waWell.value,lights.well);
+    }
     uniforms.waShadow.value = sun.shadow.map?.texture ?? null;
     uniforms.waSpill.value.copy(flash.color).multiplyScalar(flash.intensity * .13);
   };
@@ -43,6 +63,14 @@ export function lightOperator(
       uniform sampler2D waCloudField;
       uniform float waHit;
       uniform vec3 waDirect, waTint, waFlash, waSpill;
+      uniform vec3 waFieldPos, waWellPos;
+      uniform vec4 waField, waWell;
+      vec3 localRim(vec3 d, vec4 glow, vec3 n, float edge) {
+        float r2 = dot(d,d);
+        float fade = max(0.,1.-r2*glow.a);
+        float lit = smoothstep(-.22,.79,dot(d,n)*inversesqrt(.01+r2));
+        return glow.rgb * fade*fade * (.07 + lit*(.25+.74*edge))/(2.8+r2);
+      }
       uniform mat4 waMatrix;
       uniform sampler2D waShadow;
       uniform float waTexel;
@@ -70,21 +98,25 @@ export function lightOperator(
       float edge = 1.-smoothstep(.12,.54,facing);
       float rim = edge * smoothstep(-.28,.55,lambert) * (.20+.8*visibility);
       // Preserve the daylight atlas and give the night silhouette a cooler edge.
-      vec3 fill = mix(vec3(.76,.84,.98),vec3(.58,.68,.84),moon);
+      vec3 fill = mix(vec3(.76,.84,.98),vec3(.48,.58,.76),moon);
       vec3 key = mix(fill,vec3(1.31,1.25,1.12),band);
       outgoingLight *= key * mix(vec3(1.),vec3(.85,.92,1.),shade);
       outgoingLight += waTint * rim * (.17+.26*edge) + vec3(.014,.033,.06)*edge;
-      outgoingLight += vec3(.025,.12,.17) * moon * rim;
+      outgoingLight += vec3(.047,.20,.30) * moon * rim;
       // Backlit figures pick up the sky on their outline, while their
       // painted clothing stays readable in the shadow facing the camera.
       float back = smoothstep(.18,.80,-dot(L,V))*(1.-moon);
       outgoingLight *= mix(vec3(1.), vec3(.29,.35,.46), back*(1.-.8*band));
-      outgoingLight += waTint*back*.24*edge*visibility;
+      // A trace of reflected cool sky on the unlit edge separates
+      // dark cloth from the grass, even within a passing cloud shadow.
+      outgoingLight += waTint*back*edge*(.075+.23*visibility);
       // A short, local accent on the side facing an arts impact.
       vec3 delta = waFlash - waWorld;
       float r2 = dot(delta,delta);
       float wrap = smoothstep(-.22,.82,dot(delta, normalWS)*inversesqrt(.01+r2));
       outgoingLight += waSpill * (wrap*.36+edge*.13)/(1.8+r2);
+      outgoingLight += localRim(waFieldPos-waWorld,waField,normalWS,edge)
+                     + localRim(waWellPos-waWorld,waWell,normalWS,edge);
       outgoingLight += vec3(1.55,.18,.06) * waHit * (.34+.85*edge);
       #include <opaque_fragment>
     `);

@@ -1,16 +1,12 @@
 .wa-codex-tab {
   display: flex; gap: 4px; align-items: center; cursor: pointer; pointer-events: auto;
   font: inherit; color: inherit; background: none; border: 0; white-space: nowrap;
-  margin: -4px auto -4px -3px; padding: 4px 3px;
+  padding:3px 0; text-shadow:inherit;
 }
 .wa-codex-tab kbd, .wa-codex button kbd {
   display: inline-block; padding-inline: 4px;
   color: #fff; background: #243849; font: 800 11px/15px var(--font-mono);
 }
-.wa-codex-tab:hover, .wa-codex-tab:focus-visible { background: #b6eff1; }
-.wa-codex-tab #wa-core-status.resonant { font-size: 10px; letter-spacing: -.2px; }
-.wa-status .wa-codex-tab #wa-combos { margin: 0; }
-
 /* Native modality keeps both the canvas and the HUD controls inert. */
 #app:has(> .wa-codex[open]) :is(.wa-hud,.wa-reflex,.wa-wheel,.wa-relock,.wa-float-num) {
   display: none;

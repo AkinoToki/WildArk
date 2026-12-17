@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { astraScale, type AstraClip } from '../combat/AstraBrain';
-import { lightOperator } from './OperatorLighting';
+import { lightOperator, type OperatorLights } from './OperatorLighting';
 
 export type { AstraClip };
 const clips: AstraClip[] = ['Idle', 'Walk', 'Run', 'Strafe_L', 'Strafe_R', 'Boss_Flare'];
@@ -17,7 +17,7 @@ export class AstraRig {
   private hit = 0;
 
   constructor({ scene, animations }: Pick<GLTF, 'scene' | 'animations'>,
-    lighting?: { sun: THREE.DirectionalLight; flash: THREE.PointLight }) {
+    lighting?: OperatorLights) {
     const skin = scene.getObjectByName('WA_Astra');
     if (!(skin instanceof THREE.SkinnedMesh) || !(skin.material instanceof THREE.MeshBasicMaterial)) {
       throw new Error('Expected the unlit skinned Web Astra');
@@ -36,7 +36,7 @@ export class AstraRig {
 
     this.atlas = skin.material;
     this.atlas.toneMapped = false;
-    if (lighting) lightOperator(this.atlas, lighting.sun, lighting.flash, () => this.hit);
+    if (lighting) lightOperator(this.atlas, lighting.sun, lighting.flash, () => this.hit, lighting.lights);
     skin.castShadow = true;
     skin.frustumCulled = false; // The bind bounds exclude the open arms and pendants.
     this.root.name = 'Astra';

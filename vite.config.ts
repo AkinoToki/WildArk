@@ -9,13 +9,20 @@ export default defineConfig(({ mode }) => ({
   build: {
     target: 'es2022',
     sourcemap: false,
-    assetsInlineLimit: (file) => mode === 'offline' && file.endsWith('.webp') ? true : undefined,
+    assetsInlineLimit: (file) => {
+      if (!file.endsWith('.webp')) return;
+      if (mode === 'offline') return true;
+      if (file.includes('/assets/vfx/')) return false;
+    },
     // The file:// packer needs a single module. Pages reuses both engine
     // chunks across releases that only change the game.
-    rollupOptions: mode === 'offline' ? {} : {
+    rollupOptions: mode === 'offline' ? { output: { inlineDynamicImports: true } } : {
       output: {
         manualChunks(id) {
+          if (id.endsWith('/LICENSE?raw')) return 'license-text';
           if (id.endsWith('/three/build/three.core.js')) return 'three-core';
+          // The boss gauge and its CSS follow the rig, not the title preview.
+          if (id.endsWith('/ui/AstraGauge.ts') || id.endsWith('/ui/astra.css')) return;
           if (id.includes('/src/ui/')) return 'hud';
           if (id.includes('/node_modules/three/')) return 'three';
           if (id.includes('/node_modules/@dimforge/rapier3d-compat/')) return 'rapier';

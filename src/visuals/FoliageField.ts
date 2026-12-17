@@ -194,8 +194,8 @@ export class FoliageField {
           vec3 illumination = mix(fill, sunlight, pigment.x);
           float tip = smoothstep(.06,.96,h);
           vec3 rootColor = meadowTurf(pigment) * .69;
-          vec3 shadyTips = mix(vec3(.009,.018,.028),vec3(.031,.061,.060),pigment.y);
-          vec3 sunnyTips = mix(vec3(.225,.33,.13),vec3(.70,.79,.33),pigment.y);
+          vec3 shadyTips = mix(vec3(.010,.023,.034),vec3(.040,.078,.068),pigment.y);
+          vec3 sunnyTips = mix(vec3(.20,.34,.14),vec3(.87,.86,.34),pigment.y);
           vec3 leaves = mix(rootColor, mix(shadyTips, sunnyTips, pigment.x), tip);
           // Keep the brightest stroke on the shoulder of the wave. Flattened
           // leaves lose the highlight, preserving a legible track behind props.
@@ -205,6 +205,10 @@ export class FoliageField {
           float edge = tip * (.17 * rim + .12 * pigment.w + .4 * sheen) * (1. - .92 * shadow);
           edge += gust * .57 * tip * sheen * (1. - shadow);
           tint += mix(vec3(.029,.061,.048), vec3(.69,.61,.26), pigment.x) * uSun * edge;
+          // Only raised, backlit tips turn pale straw. Preserve cool roots,
+          // and let real shadows, wetness and chemistry modify this wash.
+          float straw = smoothstep(.44,.80,pigment.y+.23*pigment.w);
+          tint += vec3(.63,.47,.18)*straw*tip*tip*rim*pigment.x*uSun*(1.-shadow);
           float moon = waDeck.w;
           vec3 twilight = vec3(.010,.022,.033) + (tip + .51*edge) * vec3(.016,.041,.058);
           tint = mix(tint, twilight * (1. - .42 * shadow), moon * .97);
@@ -282,6 +286,9 @@ export class FoliageField {
       const x = (rand() - .5) * 87, z = (rand() - .5) * 87;
       if (isGrass(x, z, waterBounds)) drifts.push([x, z]);
     }
+    // Reserve a few existing flower drifts for the two vista foregrounds.
+    // Keep the seeded grass distribution and the total instance budget stable.
+    drifts.splice(-4, 4, [-17.3, -41.1], [-21.4, -40.8], [-23.8, -39.1], [-36.8, -6.5]);
     for (const flower of [false, true]) {
       const count = flower ? drifts.length * 11 : 15200;
       const geometry = tuft(flower);

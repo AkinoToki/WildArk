@@ -15,6 +15,8 @@ export interface InputSnapshot {
   mouseDX: number;
   mouseDY: number;
   tabHeld: boolean;
+  /** Locked cursor displacement, also sampled once on release. */
+  tabMotion?: { x: number; y: number };
   lockOnPressed: boolean;
   ridePressed: boolean;
   rollPressed: boolean;
@@ -44,6 +46,7 @@ export class InputManager {
   private pairedUntil = -Infinity;
   private mouseDX = 0;
   private mouseDY = 0;
+  private tabMotion?: InputSnapshot['tabMotion'];
   private mmbPressed = false;
   private pointerLocked = false;
   private firstLockedMove = false;
@@ -56,6 +59,11 @@ export class InputManager {
   private previewQueued = false;
 
   public queueDefeatPreview(): void { this.previewQueued = true; }
+
+  public cancelWheel(): void {
+    this.keysDown.delete('Tab');
+    this.tabMotion = undefined;
+  }
 
   public clearHeldInputs(): void {
     this.keysDown.clear();
@@ -93,6 +101,7 @@ export class InputManager {
   }
 
   private clearMouse(): void {
+    this.tabMotion = undefined;
     this.lmbHeld = this.lmbPressed = this.lmbReleased = this.aimedRelease = false;
     this.rmbHeld = this.mmbPressed = false;
     this.mouseDX = this.mouseDY = this.lmbHoldTime = 0;
@@ -112,12 +121,17 @@ export class InputManager {
           e.preventDefault();
         }
       }
+      if (e.code === 'Tab') {
+        if (e.repeat || this.keysDown.has('Tab')) return;
+        if (this.pointerLocked) this.tabMotion = { x: 0, y: 0 };
+      }
       if (!this.keysDown.has(e.code)) {
         this.keysPressed.add(e.code);
       }
       this.keysDown.add(e.code);
 
       if (e.code === 'Escape') {
+        this.cancelWheel();
         this.onEscapePressed?.();
       }
     });
@@ -131,7 +145,10 @@ export class InputManager {
     document.addEventListener('pointerlockchange', () => {
       this.pointerLocked = document.pointerLockElement === this.canvas;
       this.firstLockedMove = this.pointerLocked;
-      if (!this.pointerLocked) this.clearMouse();
+      if (!this.pointerLocked) {
+        this.cancelWheel();
+        this.clearMouse();
+      }
       this.lockChangedAt = performance.now();
       this.mouseDX = this.mouseDY = 0;
       this.onPointerLockChange?.(this.pointerLocked);
@@ -143,12 +160,24 @@ export class InputManager {
         const settling = this.firstLockedMove || performance.now() - this.lockChangedAt < 90;
         this.firstLockedMove = false;
         if (settling && Math.hypot(e.movementX, e.movementY) > 100) return;
+        // Keep wheel movement out of look deltas even when Tab goes up
+        // before the next frame. A bounded cursor makes reversal practical.
+        if (this.keysDown.has('Tab')) {
+          if (this.tabMotion) {
+            const x = this.tabMotion.x + e.movementX, y = this.tabMotion.y + e.movementY;
+            const scale = Math.max(1, Math.hypot(x, y) / 80);
+            this.tabMotion.x = x / scale;
+            this.tabMotion.y = y / scale;
+          }
+          return;
+        }
         this.mouseDX += e.movementX;
         this.mouseDY += e.movementY;
       }
     });
 
     this.canvas.addEventListener('mousedown', (e) => {
+      if (this.keysDown.has('Tab')) { e.preventDefault(); return; }
       if (e.button === 0) {
         if (!this.pointerLocked) {
           this.requestLock();
@@ -171,7 +200,7 @@ export class InputManager {
         this.aimedRelease = this.rmbHeld || performance.now() <= this.pairedUntil;
         this.pairedUntil = -Infinity;
         this.lmbHeld = false;
-        this.lmbReleased = true;
+        this.lmbReleased = !this.keysDown.has('Tab');
       } else if (e.button === 2) {
         if (this.rmbHeld && this.lmbHeld) this.pairedUntil = performance.now() + AIM_RELEASE_GRACE_MS;
         this.rmbHeld = false;
@@ -200,6 +229,8 @@ export class InputManager {
     else if (this.keysPressed.has('Digit3')) selectSlot = 3;
     else if (this.keysPressed.has('Digit4')) selectSlot = 4;
 
+    // Keyboard choices win until the next fresh Tab press.
+    if (selectSlot || this.keysPressed.has('KeyE') || this.keysPressed.has('Backspace')) this.tabMotion = undefined;
     const snap: InputSnapshot = {
       moveX,
       moveZ,
@@ -214,6 +245,7 @@ export class InputManager {
       mouseDX: this.mouseDX,
       mouseDY: this.mouseDY,
       tabHeld: this.keysDown.has('Tab'),
+      tabMotion: this.tabMotion && { ...this.tabMotion },
       lockOnPressed: this.keysPressed.has('KeyQ') || this.mmbPressed,
       ridePressed: this.keysPressed.has('KeyR'),
       rollPressed: this.keysPressed.has('KeyV'),
@@ -232,6 +264,7 @@ export class InputManager {
     };
 
     // Reset per-frame edge states
+    if (!snap.tabHeld) this.tabMotion = undefined;
     this.previewQueued = false;
     this.keysPressed.clear();
     this.lmbPressed = false;

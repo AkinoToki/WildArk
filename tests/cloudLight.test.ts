@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { getBrushField } from '../src/visuals/BrushField';
 import { StructureLight } from '../src/visuals/CloudLight';
 import { shadeGround } from '../src/visuals/MeadowShade';
-import { weatherSurface } from '../src/visuals/Weathering';
+import { fieldHorizon } from '../src/visuals/WeatherGround';
+import { SurfacePaint, weatherSurface } from '../src/visuals/Weathering';
 
 describe('moving sunlight on painted surfaces', () => {
   it('keeps facade paint and shares the meadow clock across arena rebuilds', () => {
@@ -23,6 +24,19 @@ describe('moving sunlight on painted surfaces', () => {
     expect(shader.uniforms.waCloudTime).toBe(clock);
     // Three unrolls this loop. Don't shade the rim light and local flashes.
     expect(shader.fragmentShader).toMatch(/#if UNROLLED_LOOP_INDEX == 0\s+vec2 waXZ/);
+  });
+
+  it('keeps the rock fill linked to the changing horizon on both surface pipelines', () => {
+    const sky = new StructureLight({ value: 0 }, new THREE.Vector3(0, 1, 0));
+    for (const mat of [new THREE.MeshLambertMaterial(), new THREE.MeshStandardMaterial()]) {
+      weatherSurface(mat, SurfacePaint.Slate);
+      sky.apply(new THREE.Mesh(new THREE.BoxGeometry(), mat));
+      const template = mat instanceof THREE.MeshLambertMaterial ? THREE.ShaderLib.lambert : THREE.ShaderLib.standard;
+      const shader = { ...template, uniforms: {} } as THREE.WebGLProgramParametersWithUniforms;
+      mat.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
+      expect(shader.uniforms.waRockSky).toBe(fieldHorizon);
+      expect(shader.fragmentShader).toMatch(/vec3 totalEmissiveRadiance[\s\S]*totalEmissiveRadiance \+= waRockSky/);
+    }
   });
 
   it('leaves ground shading, transparent layers and light sources alone', () => {

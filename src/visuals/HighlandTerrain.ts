@@ -1,3 +1,4 @@
+import { finishSurface } from './SurfaceFinish';
 import { highlandWind } from './HighlandWind';
 import { fieldWeather } from './WeatherGround';
 import RAPIER from '@dimforge/rapier3d-compat';
@@ -190,6 +191,7 @@ export function addLandscape(group: THREE.Group, mats: ProceduralMaterialSet, ti
   const path = road(mats);
   shadeGround(mats.meadowGround, time, { reactions, lean });
   shadeGround(path.material, time);
+  finishSurface(path.material,'paving');
   group.add(buildHighlandRim(), path);
   wayfinding(group, mats, time);
 

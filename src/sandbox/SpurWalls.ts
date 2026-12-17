@@ -59,6 +59,7 @@ export function buildSpurWalls(physics: PhysicsWorld): void {
     const center = anchor.clone().applyQuaternion(rotation).add(new THREE.Vector3(x,0,z));
     templates[i] ??= buildShell(wall,anchor,i);
     const mesh = templates[i].clone();
+    mesh.customDepthMaterial = templates[i].customDepthMaterial;
     mesh.name = '旧线引道 · 护坡残墙';
     if (i < 2) reflectInLake(mesh);
     const body = physics.addStaticBox(center,new THREE.Vector3(width,top,depth).multiplyScalar(.5),

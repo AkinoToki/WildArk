@@ -6,7 +6,7 @@ import { RabbitMotion } from './RabbitMotion';
 import { SlopeStance } from './SlopeStance';
 import { StaffArc } from './StaffArc';
 import { FlightWake } from './FlightWake';
-import { lightOperator } from './OperatorLighting';
+import { lightOperator, type OperatorLights } from './OperatorLighting';
 
 const { PI, sin, cos } = Math;
 const { smoothstep, lerp } = THREE.MathUtils;
@@ -66,7 +66,7 @@ export class RabbitRig {
   private time = 0;
 
   constructor(private readonly player: PlayerController, asset: Pick<GLTF,'scene'|'animations'>,
-    lighting?: { sun: THREE.DirectionalLight; flash: THREE.PointLight }) {
+    lighting?: OperatorLights) {
     const {scene, animations} = asset;
     const skin = scene.getObjectByName('WA_Rabbit');
     const clip = THREE.AnimationClip.findByName(animations,'Defeated_WildArk');
@@ -79,7 +79,7 @@ export class RabbitRig {
     this.skin = skin;
     this.atlas = skin.material;
     this.atlas.toneMapped = false;
-    if (lighting) lightOperator(this.atlas, lighting.sun, lighting.flash, () => player.damage.flash);
+    if (lighting) lightOperator(this.atlas, lighting.sun, lighting.flash, () => player.damage.flash, lighting.lights);
     this.points = supports(skin.geometry);
     skin.castShadow = true;
     // The bind-pose bounding sphere does not include the tucked or airborne poses.

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { finishSurface } from '../visuals/SurfaceFinish';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import { meadowHeight } from '../physics/MeadowReactions';
 import type { ProceduralMaterialSet } from '../visuals/ProceduralMaterials';
@@ -26,9 +27,11 @@ export function buildClimbingRuins(physics: PhysicsWorld, mats: ProceduralMateri
   let meshes = templates.get(mats);
   if (!meshes) {
     const details = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
-    const rock = new THREE.MeshLambertMaterial({ vertexColors: true });
+    const rock = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .87 });
     weatherSurface(rock, SurfacePaint.MossySlate);
+    finishSurface(rock, 'slate');
     const shell = concreteFinish(mats.concretePanel);
+    finishSurface(shell, 'concrete');
     meshes = blocks.map((block, i) => {
       const geometry = block.kind === 'rock' ? splitRock(block) : castConcrete(block);
       const mesh = new THREE.Mesh(geometry, block.kind === 'rock' ? rock : shell);

@@ -1,11 +1,26 @@
-import { Vista } from './Vista';
-import { readLandmark } from './Compass';
+import { experimentCount, type FieldRecords } from '../core/FieldRecords';
+import { TitleDesk, type Destination } from './TitleDesk';
+import { Vista, vistaNavigation } from './Vista';
+import { compassLane, compassX, readLandmark } from './Compass';
 import * as THREE from 'three';
-import { PHASE_CONFIGS, PHASE_ORDER } from '../arts/EnergyCircuit';
+import { PhaseDisplay } from './PhaseDisplay';
+import { PHASE_CONFIGS, type EnergyCircuit } from '../arts/EnergyCircuit';
 import type { PhaseId } from '../arts/types';
 import type { PlayerHudState } from '../player/PlayerController';
 import type { CompassLandmark } from '../sandbox/SandboxArena';
 import type { TimeOfDayMode } from '../visuals/AtmosphereController';
+
+const bearings = ['N','NE','E','SE','S','SW','W','NW'];
+const movement = {grounded:'地面', crouching:'蹲行', rolling:'翻滚', airborne:'滞空',
+  gliding:'滑翔', climbing:'攀爬', riding:'御杖', dodging:'闪避'};
+
+export function actionHint(state: Pick<PlayerHudState,'hp'|'locomotion'|'pendingTetherLabel'|'lockedTargetLabel'>) {
+  if (state.hp === 0) return '演练中断　Backspace 重置全图';
+  if (state.locomotion === 'defeated') return '';
+  if (state.locomotion === 'climbing') return 'W S 上下　A D 横移　Space 蹬跳　C 松手';
+  if (state.pendingTetherLabel) return `已锚定 ${state.pendingTetherLabel}　对第二个物体蓄力施术`;
+  return state.lockedTargetLabel ? `${state.lockedTargetLabel}　Space 闪避　Q 解除` : '';
+}
 
 interface FloatingLabel {
   el: HTMLDivElement;
@@ -20,7 +35,11 @@ export class PrtsHud {
   private hpRowEl!: HTMLDivElement;
   private locoEl!: HTMLSpanElement;
   private comboCountEl!: HTMLSpanElement;
-  private paletteEls = new Map<PhaseId, { card: HTMLDivElement; fill: HTMLDivElement; pct: HTMLSpanElement }>();
+  private readonly phases: PhaseDisplay;
+  private hpValue!: HTMLElement;
+  private heading!: HTMLElement;
+  private ticks!: HTMLElement;
+  private compassWidth = 0;
   private chargeCircleEl!: SVGCircleElement;
   private castTag!: HTMLSpanElement;
   private focusPin!: HTMLDivElement;
@@ -30,12 +49,9 @@ export class PrtsHud {
   private lockBannerEl!: HTMLDivElement;
   private feedEl!: HTMLDivElement;
   private hintsEl!: HTMLDivElement;
-  private wheelEl!: HTMLDivElement;
-  private wheelItems = new Map<PhaseId, HTMLDivElement>();
   private reflexEl!: HTMLDivElement;
   private relockEl!: HTMLDivElement;
   private timeBtns = new Map<TimeOfDayMode, HTMLButtonElement>();
-  private giBtn!: HTMLButtonElement;
   private muteBtn!: HTMLButtonElement;
 
   public discoveredCombos = new Set<string>();
@@ -43,18 +59,26 @@ export class PrtsHud {
   private toasts: { el: HTMLDivElement; life: number }[] = [];
 
   readonly vista: Vista;
-  public onCloudDetail?: (fine: boolean) => void;
   public onPreviewDefeat?: () => void;
   private previewButton!: HTMLButtonElement;
-  public onStartClick?: (destination: 'lake' | 'field' | 'astra') => void;
+  public onStartClick?: (destination: Destination) => void;
   public onSelectPhaseFromWheel?: (phase: PhaseId) => void;
   public onTimeModeChange?: (mode: TimeOfDayMode) => void;
-  public onToggleGiIbl?: () => boolean;
   public onToggleMute?: () => boolean;
 
-  constructor(container: HTMLElement) {
+  readonly desk: TitleDesk;
+
+  constructor(container: HTMLElement, private readonly records: FieldRecords, prices: EnergyCircuit) {
     this.root = container;
     this.mountDom();
+    this.phases = new PhaseDisplay(container,prices,id => this.onSelectPhaseFromWheel?.(id));
+    this.desk = new TitleDesk(container,records, id => {
+      this.hideTitle();
+      this.previewButton.hidden = !this.hasClip;
+      this.onStartClick?.(id);
+    });
+    this.discoveredCombos = new Set(records.discovered);
+    this.comboCountEl.textContent = `${this.records.snapshot.discoveries}/${experimentCount}`;
     this.vista = new Vista(container);
   }
 
@@ -62,43 +86,7 @@ export class PrtsHud {
     const hudWrap = document.createElement('div');
     hudWrap.innerHTML = `
       <div class="wa-title" id="wa-title">
-        <div class="wa-station">
-          <svg width="38" height="32" viewBox="0 0 38 32" aria-hidden="true">
-            <path fill="currentColor" d="M0 30 14 4l4 7L8 30zm11 0L26 2l12 28h-8l-5-13-7 13z"/>
-            <path fill="#facc15" d="M21 30l4-7 3 7z"/>
-          </svg>
-          <span>PRTS <b>/</b> FIELD LAB</span>
-        </div>
-        <div class="wa-title-panel">
-          <div class="wa-kicker">泰拉高原　/　旧城遗址</div>
-          <h1 class="wa-logo">WILD<span>ARK</span></h1>
-          <div class="wa-destinations">
-          <button class="wa-deploy-btn" id="wa-deploy-btn" disabled>正在载入干员 <span>LOADING</span>
-            <svg width="25" height="16" viewBox="0 0 25 16" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
-              <path d="M0 8h22m-7-7 7 7-7 7"/>
-            </svg>
-          </button>
-          <button class="wa-deploy-btn wa-lake-btn" id="wa-lake-btn" disabled>
-            <svg width="20" height="22" viewBox="0 0 20 22" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-              <path d="M10 1v3M5 8l5-4 5 4H5Zm2 1-1 7m7-7 1 7M2 18l4-1 4 1 4-1 4 1M1 12l3-1m12 0 3 1"/>
-            </svg>
-            寒湖复航 <span>Z-02</span>
-          </button>
-          <button class="wa-deploy-btn wa-astra-btn" id="wa-astra-btn" disabled>
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <path d="M12 0 15 9 24 12 15 15 12 24 9 15 0 12 9 9Z"/>
-              <path d="M20 0 21 3 24 4 21 5 20 8 19 5 16 4 19 3Z"/>
-            </svg>
-            首领挑战 <span>ASTRA</span>
-          </button>
-          </div>
-          <div class="wa-disclaimer">明日方舟非官方同人作品　·　免费非营利</div>
-        </div>
-        <div class="wa-shortcuts"><span><kbd>T</kbd> 时段　 <kbd>Y</kbd> 天气　 <kbd>H</kbd> 操作　 </span><button id="wa-vista"><kbd>P</kbd> 观景</button></div>
-        <nav aria-label="观景">
-          <button aria-label="上一景">←</button><b aria-live="polite"></b><button aria-label="下一景">→</button>
-          <button title="轻点画面恢复">净屏</button><button>V 纯景</button><button>Esc 返回</button>
-        </nav>
+        ${vistaNavigation}
       </div>
 
       <div class="wa-reflex" id="wa-reflex">
@@ -106,35 +94,34 @@ export class PrtsHud {
       </div>
 
       <div class="wa-hud" id="wa-hud">
-        <div class="wa-card wa-compass">
-          <div class="wa-compass-caret"></div>
+        <div class="wa-compass">
+          <div class="wa-ticks"></div><div class="wa-compass-caret"></div>
           <div class="wa-compass-strip" id="wa-compass-strip"></div>
         </div>
 
         <div class="wa-env-bar">
-          <button class="wa-env-btn active" data-time="day">白昼</button>
-          <button class="wa-env-btn" data-time="dusk">黄昏</button>
-          <button class="wa-env-btn" data-time="night">星夜</button>
+          <button class="wa-env-btn active" data-time="day" title="白昼"><span>白昼</span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="5"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/></svg></button>
+          <button class="wa-env-btn" data-time="dusk" title="黄昏"><span>黄昏</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 16h22M5 20h14M6 16a6 6 0 1 1 12 0M3 7l2 2m14 0 2-2M12 3v4"/></svg></button>
+          <button class="wa-env-btn" data-time="night" title="星夜"><span>星夜</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 14A9 9 0 1 1 10 3a8 8 0 0 0 11 11ZM17 3v6m-3-3h6"/></svg></button>
           <button class="wa-env-btn" id="wa-gi-btn" aria-pressed="false" title="湖面实时倒影、环境反射、体积光与柔光（独立显卡推荐）">GI+</button>
-          <button class="wa-env-btn" id="wa-fx" aria-expanded="false" aria-controls="wa-fx-panel" title="云层、战斗特效与镜头动效" aria-label="云层、战斗特效与镜头动效">FX</button>
-          <div class="wa-fx-panel" id="wa-fx-panel" hidden>
-            <label>特效密度<select id="wa-density"><option value="1">精细</option><option value="0">轻量</option></select></label>
-            <label>云层细节<select id="wa-cloud-detail"><option value="1">精细</option><option value="0">轻量</option></select></label>
-            <label>镜头动效<select id="wa-motion"><option value="1">标准</option><option value="0.4">轻微</option><option value="0">关闭</option></select></label>
-            <button type="button" id="wa-preview-defeat" hidden>预览倒地动作</button>
-          </div>
+          <button class="wa-env-btn" id="wa-fx" aria-expanded="false" aria-controls="wa-fx-panel" aria-haspopup="dialog" title="画质设置 [G]" aria-keyshortcuts="G"><span>画质 G</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 7h5m4 0h11M2 17h11m4 0h5"/><circle cx="9" cy="7" r="2.5"/><circle cx="15" cy="17" r="2.5"/></svg></button>
+          <button type="button" id="wa-preview-defeat" hidden>预览倒地动作</button>
           <button class="wa-env-btn" id="wa-mute-btn" title="音效开关 [M]"></button>
         </div>
 
-        <div class="wa-card wa-status">
-          <div class="wa-op-header">
-            <span>OP // PRISM-01</span>
-            <span id="wa-loco" style="color:#0284c7">GROUNDED</span>
+        <div class="wa-status">
+          <div class="wa-vitals">
+            <svg viewBox="0 0 48 48" aria-hidden="true">
+              <path fill="currentColor" d="M4 2l11 7 8 16h2l7-19 10-5-8 23 5 8-2 9-13 6-14-6-2-9 5-8Z"/>
+              <path fill="#182025" d="M13 31l9 3-3 3h-4zm22 0-9 3 3 3h4zM10 10l6 11h2l-3-8zM37 8l-6 13h-2l3-10z"/>
+            </svg>
+            <div><div class="wa-op-header"><strong>PRISM<span>01</span></strong><span id="wa-loco"></span><b></b></div>
+              <div class="wa-hp-row" id="wa-hp-row" role="meter" aria-label="生命值" aria-valuemin="0"></div>
+            </div>
           </div>
-          <div class="wa-hp-row" id="wa-hp-row"></div>
           <div class="wa-meta-row">
-            <span id="wa-core-status">PRTS 物理反应发现</span>
-            <span id="wa-combos">0 项</span>
+            <span id="wa-core-status">实验手册</span>
+            <span id="wa-combos"></span>
           </div>
         </div>
 
@@ -152,7 +139,7 @@ export class PrtsHud {
 
         <div class="wa-feed" id="wa-feed"></div>
 
-        <div class="wa-card wa-hints hidden" id="wa-hints">
+        <div class="wa-hints hidden" id="wa-hints">
           <div class="wa-hints-title">
             <span>PRTS 操控速查</span>
             <span>[H] 隐藏</span>
@@ -164,7 +151,7 @@ export class PrtsHud {
           <div class="wa-hint-row"><span>切相 / 四相轮盘</span><span class="wa-kbd">1–4 / Tab</span></div>
           <div class="wa-hint-row"><span>锁定 / 御杖 / 交互</span><span class="wa-kbd">Q / R / F</span></div>
           <div class="wa-hint-row"><span>昼夜 / 天气 / 音效</span><span class="wa-kbd">T / Y / M</span></div>
-          <div class="wa-hint-row"><span>实验手册</span><span class="wa-kbd">J</span></div>
+          <div class="wa-hint-row"><span>实验手册 / 画质</span><span class="wa-kbd">J / G</span></div>
           <div class="wa-hint-row"><span>再战 / 重置全图</span><span class="wa-kbd">N / Backspace</span></div>
           <div class="wa-field-tip">瞄准时点按左键施放 T1，蓄满后松开施放 T2。<br>1 熔燃　2 凝霜　3 重力　4 生息</div>
         </div>
@@ -172,11 +159,15 @@ export class PrtsHud {
         <div class="wa-palette" id="wa-palette"></div>
       </div>
 
-      <div class="wa-wheel" id="wa-wheel">
-        <div class="wa-wheel-grid" id="wa-wheel-grid"></div>
+      <div class="wa-wheel" id="wa-wheel" role="group" aria-label="四相切换">
+        <div class="wa-wheel-body">
+          <header>四相切换 <small>PHASE SELECT</small><span>慢速　0.2×</span></header>
+          <div class="wa-wheel-grid" id="wa-wheel-grid"></div>
+          <footer>1–4 选相　·　E 轮换　·　锁定视角后移向四角，松开 Tab 确认</footer>
+        </div>
       </div>
 
-      <div class="wa-card wa-relock" id="wa-relock">点击画面锁定视角 · 按 Esc 释放鼠标</div>
+      <div class="wa-relock" id="wa-relock">点击画面锁定视角 · 按 Esc 释放鼠标</div>
     `;
 
     this.root.appendChild(hudWrap);
@@ -194,10 +185,12 @@ export class PrtsHud {
     this.lockBannerEl = hudWrap.querySelector('#wa-lock-banner')!;
     this.feedEl = hudWrap.querySelector('#wa-feed')!;
     this.hintsEl = hudWrap.querySelector('#wa-hints')!;
-    this.wheelEl = hudWrap.querySelector('#wa-wheel')!;
+    this.hpValue = hudWrap.querySelector('.wa-op-header b')!;
+    this.heading = hudWrap.querySelector('.wa-compass-caret')!;
+    this.ticks = hudWrap.querySelector('.wa-ticks')!;
+    new ResizeObserver(([entry]) => { this.compassWidth = entry.contentRect.width; }).observe(this.compassStripEl);
     this.reflexEl = hudWrap.querySelector('#wa-reflex')!;
     this.relockEl = hudWrap.querySelector('#wa-relock')!;
-    this.giBtn = hudWrap.querySelector('#wa-gi-btn')!;
     this.muteBtn = hudWrap.querySelector('#wa-mute-btn')!;
     this.previewButton = hudWrap.querySelector('#wa-preview-defeat')!;
     this.previewButton.addEventListener('click', () => {
@@ -215,13 +208,6 @@ export class PrtsHud {
       });
     });
 
-    this.giBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const enabled = this.onToggleGiIbl?.() ?? false;
-      this.giBtn.classList.toggle('active', enabled);
-      this.giBtn.setAttribute('aria-pressed', String(enabled));
-    });
-
     this.setMuteVisual(false);
     this.setTimeModeVisual('day');
     this.muteBtn.addEventListener('click', (e) => {
@@ -229,57 +215,6 @@ export class PrtsHud {
       const enabled = this.onToggleMute?.() ?? true;
       this.setMuteVisual(!enabled);
     });
-
-    for (const id of ['wa-deploy-btn', 'wa-lake-btn', 'wa-astra-btn']) {
-      hudWrap.querySelector('#'+id)!.addEventListener('click', () => {
-        this.hideTitle();
-        this.previewButton.hidden = !this.hasClip;
-        this.onStartClick?.(id === 'wa-astra-btn' ? 'astra' : id === 'wa-lake-btn' ? 'lake' : 'field');
-      });
-    }
-
-    // Build 4 SP jars
-    const paletteEl = hudWrap.querySelector('#wa-palette')!;
-    const wheelGrid = hudWrap.querySelector('#wa-wheel-grid')!;
-
-    for (const id of PHASE_ORDER) {
-      const cfg = PHASE_CONFIGS[id];
-      const jar = document.createElement('div');
-      jar.className = 'wa-jar';
-      jar.innerHTML = `
-        <div class="wa-jar-top">
-          <span>[${cfg.slot}]</span>
-          <span class="wa-jar-pct">100%</span>
-        </div>
-        <div class="wa-jar-bar-bg">
-          <div class="wa-jar-fill" style="height:100%; background:${cfg.colorHex}"></div>
-        </div>
-        <div class="wa-jar-name">${cfg.name}</div>
-      `;
-      paletteEl.appendChild(jar);
-      this.paletteEls.set(id, {
-        card: jar,
-        fill: jar.querySelector('.wa-jar-fill')!,
-        pct: jar.querySelector('.wa-jar-pct')!,
-      });
-
-      const wItem = document.createElement('div');
-      wItem.className = 'wa-card wa-wheel-item';
-      wItem.style.borderTop = `6px solid ${cfg.colorHex}`;
-      wItem.innerHTML = `
-        <div style="font-family:var(--font-mono);font-size:11px;font-weight:800;color:#475569">${cfg.code} · KEY ${cfg.slot}</div>
-        <div style="font-size:18px;font-weight:900;margin:2px 0 6px">${cfg.name} ${cfg.enName}</div>
-        <div style="font-size:12px;color:#334155;line-height:1.4">
-          <b>T1 点涂:</b> ${cfg.t1.desc ?? ''}<br/>
-          <b>T2 蓄力:</b> ${cfg.t2.desc ?? ''}
-        </div>
-      `;
-      wItem.addEventListener('click', () => {
-        this.onSelectPhaseFromWheel?.(id);
-      });
-      wheelGrid.appendChild(wItem);
-      this.wheelItems.set(id, wItem);
-    }
   }
 
   public hideTitle(): void {
@@ -301,34 +236,6 @@ export class PrtsHud {
     }
   }
 
-  public setupFeedback(apply: (high: boolean, motion: number) => void): void {
-    const button = this.root.querySelector<HTMLButtonElement>('#wa-fx')!;
-    const panel = this.root.querySelector<HTMLElement>('#wa-fx-panel')!;
-    const density = this.root.querySelector<HTMLSelectElement>('#wa-density')!;
-    const motion = this.root.querySelector<HTMLSelectElement>('#wa-motion')!;
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) motion.value = '0';
-    if (navigator.hardwareConcurrency <= 4) density.value = '0';
-    const toggle = (open: boolean) => {
-      button.setAttribute('aria-expanded', String(open));
-      button.classList.toggle('active', open);
-      panel.hidden = !open;
-    };
-    const refresh = () => apply(density.value === '1', Number(motion.value));
-    button.addEventListener('click', () => toggle(panel.hidden));
-    const clouds = panel.querySelector<HTMLSelectElement>('#wa-cloud-detail')!;
-    panel.addEventListener('change', e => {
-      if (e.target === clouds) this.onCloudDetail?.(clouds.value === '1');
-      else refresh();
-    });
-    document.addEventListener('pointerdown', e => {
-      if (!panel.hidden && e.target !== button && !panel.contains(e.target as Node)) toggle(false);
-    });
-    document.addEventListener('keydown', e => {
-      if (e.key === 'Escape' && !panel.hidden) toggle(false);
-    });
-    refresh();
-  }
-
   public setMuteVisual(muted: boolean): void {
     this.muteBtn.classList.toggle('muted', muted);
     this.muteBtn.setAttribute('aria-label', muted ? '打开音效' : '关闭音效');
@@ -339,10 +246,7 @@ export class PrtsHud {
   }
 
   public setWheelOpen(open: boolean, activePhase: PhaseId): void {
-    this.wheelEl.classList.toggle('open', open);
-    for (const [id, el] of this.wheelItems) {
-      el.classList.toggle('active', id === activePhase);
-    }
+    this.phases.show(open,activePhase);
   }
 
   public setRelockPrompt(visible: boolean): void {
@@ -358,10 +262,11 @@ export class PrtsHud {
   public pushLog(msg: string, phase?: PhaseId, comboId?: string): void {
     if (comboId && !this.discoveredCombos.has(comboId)) {
       this.discoveredCombos.add(comboId);
-      this.comboCountEl.textContent = `${this.discoveredCombos.size} 项`;
+      this.records.unlock(comboId);
+      this.comboCountEl.textContent = `${this.records.snapshot.discoveries}/${experimentCount}`;
     }
     const el = document.createElement('div');
-    el.className = 'wa-card wa-toast';
+    el.className = 'wa-toast';
     const color = phase ? PHASE_CONFIGS[phase].colorHex : '#0ea5e9';
     el.style.borderLeftColor = color;
     el.textContent = comboId ? `★ ${msg}` : msg;
@@ -386,12 +291,7 @@ export class PrtsHud {
   private hasClip = false;
   public enableDeploy(hasClip: boolean): void {
     this.hasClip = hasClip;
-    const button = this.titleEl.querySelector<HTMLButtonElement>('#wa-deploy-btn')!;
-    button.firstChild!.textContent = '进入沙盒演练 ';
-    button.querySelector('span')!.textContent = 'DEPLOY';
-    button.disabled = false;
-    this.titleEl.querySelector<HTMLButtonElement>('#wa-lake-btn')!.disabled = false;
-    this.titleEl.querySelector<HTMLButtonElement>('#wa-astra-btn')!.disabled = false;
+    this.desk.complete();
     this.previewButton.hidden = !hasClip || this.isTitleVisible();
   }
 
@@ -401,8 +301,14 @@ export class PrtsHud {
     landmarks: CompassLandmark[],
     camera: THREE.PerspectiveCamera
   ): void {
-    const phaseCfg = PHASE_CONFIGS[state.phase];
-    document.documentElement.style.setProperty('--phase-color', phaseCfg.colorHex);
+    this.phases.update(state);
+    const health = state.hp + ' / ' + state.maxHp;
+    if (health !== this.hpValue.textContent) {
+      this.hpValue.textContent = health;
+      this.hpRowEl.setAttribute('aria-valuemax',String(state.maxHp));
+      this.hpRowEl.setAttribute('aria-valuenow',String(state.hp));
+      this.hpRowEl.classList.toggle('critical',state.hp === 1);
+    }
 
     // HP cells
     if (this.hpRowEl.children.length !== state.maxHp) {
@@ -422,35 +328,16 @@ export class PrtsHud {
     if (this.previewButton.textContent !== previewLabel) this.previewButton.textContent = previewLabel;
     const disabled = !preview && state.locomotion !== 'grounded';
     if (this.previewButton.disabled !== disabled) this.previewButton.disabled = disabled;
-    const badge = state.hasCore ? `◆ 谐振 · T2 ${state.t2Cost} SP　反应` : 'PRTS 物理反应发现';
+    const badge = state.hasCore ? `谐振 T2 ${state.t2Cost} SP` : '实验手册';
     if (this.coreStatus.textContent !== badge) this.coreStatus.textContent = badge;
     this.coreStatus.classList.toggle('resonant',state.hasCore);
     this.hitVeil.style.opacity = String(state.hitFlash);
     this.hpRowEl.classList.toggle('hurt', state.hitFlash > .08);
 
     // Locomotion badge
-    const locoMap: Record<PlayerHudState['locomotion'], string> = {
-      grounded: 'GROUNDED',
-      crouching: 'CROUCH · 蹲行',
-      rolling: 'ROLL · 翻滚',
-      airborne: 'AIRBORNE',
-      gliding: 'GLIDING · 滑翔',
-      climbing: 'CLIMB · 攀爬',
-      riding: 'SKIMMER · 御杖飞行',
-      dodging: 'DODGE',
-      defeated: state.hp > 0 ? 'PREVIEW · FX 退出' : 'DEFEATED · Backspace 重置',
-    };
-    const loco = locoMap[state.locomotion];
+    const loco = state.locomotion === 'defeated' ? (state.hp > 0 ? '预览 · G' : '倒地')
+      : movement[state.locomotion];
     if (this.locoEl.textContent !== loco) this.locoEl.textContent = loco;
-
-    // SP Jars
-    for (const id of PHASE_ORDER) {
-      const entry = this.paletteEls.get(id)!;
-      const val = Math.round(state.sp[id]);
-      entry.fill.style.height = `${val}%`;
-      if (entry.pct.textContent !== `${val}%`) entry.pct.textContent = `${val}%`;
-      entry.card.classList.toggle('active', id === state.phase);
-    }
 
     this.chargeCircleEl.parentElement!.parentElement!.classList.toggle('aiming', state.aiming || state.chargeRatio > 0);
     this.chargeCircleEl.classList.toggle('ready', state.highArtReady);
@@ -466,7 +353,7 @@ export class PrtsHud {
       this.castTag.classList.toggle('low', !affordable);
     }
 
-    this.focusPin.hidden = true;
+    let targetVisible = false;
     if (state.lockPoint && state.hp > 0) {
       const at = this.marker.copy(state.lockPoint);
       at.y += 1.24;
@@ -475,28 +362,15 @@ export class PrtsHud {
         this.focusPin.style.left = `${(at.x+1)*50}%`;
         this.focusPin.style.top = `${(1-at.y)*50}%`;
         this.focusPin.style.setProperty('--hp', String(state.targetHealth));
-        this.focusPin.hidden = false;
+        targetVisible = true;
       }
     }
 
-    // Lock-on or pending tether prompt
-    this.lockBannerEl.classList.toggle('climbing', state.locomotion === 'climbing');
+    this.focusPin.hidden = !targetVisible;
+    const banner = actionHint(state);
     this.lockBannerEl.classList.toggle('down', state.hp === 0);
-    if (state.hp === 0) {
-      this.lockBannerEl.textContent = '演练中断　Backspace 重置全图';
-      this.lockBannerEl.classList.add('on');
-    } else if (state.locomotion === 'climbing') {
-      this.lockBannerEl.textContent = 'W S 上下　A D 横移　Space 蹬跳　C 松手';
-      this.lockBannerEl.classList.add('on');
-    } else if (state.pendingTetherLabel) {
-      this.lockBannerEl.textContent = `已锚定 ${state.pendingTetherLabel}　对第二个物体蓄力施术`;
-      this.lockBannerEl.classList.add('on');
-    } else if (state.lockedTargetLabel) {
-      this.lockBannerEl.textContent = `${state.lockedTargetLabel}　Space 闪避　Q 解除`;
-      this.lockBannerEl.classList.add('on');
-    } else {
-      this.lockBannerEl.classList.remove('on');
-    }
+    this.lockBannerEl.classList.toggle('on', !!banner);
+    if (this.lockBannerEl.textContent !== banner) this.lockBannerEl.textContent = banner;
 
     // Tactical Reflex overlay
     this.reflexEl.classList.toggle('on', state.tacticalReflexTimer > 0);
@@ -536,11 +410,15 @@ export class PrtsHud {
   private readonly marks = new Map<string, HTMLDivElement>();
 
   private renderCompass(playerPos: THREE.Vector3, yawDeg: number, landmarks: CompassLandmark[], collected: boolean): void {
-    const width = Math.max(this.compassStripEl.clientWidth, 1);
-    const project = (bearing: number) => {
-      const diff = THREE.MathUtils.euclideanModulo(bearing - yawDeg + 180, 360) - 180;
-      return Math.abs(diff) > 70 ? -1 : 50 + diff * (100 - 7700 / width) / 140;
-    };
+    const width = this.compassWidth;
+    if (width <= 88) return;
+    const heading = bearings[Math.round(yawDeg/45) % 8] + ' ' + String(Math.round(yawDeg) % 360).padStart(3,'0')+'°';
+    if (this.heading.textContent !== heading) this.heading.textContent = heading;
+    const ticks = this.ticks;
+    const step = (width - 88) / 28;
+    ticks.style.setProperty('--step',step + 'px');
+    ticks.style.backgroundPositionX = `calc(50% + ${step * (.5 - yawDeg % 5 / 5)}px)`;
+    const project = (bearing: number) => compassX(bearing,yawDeg,width);
     const mark = (key: string, x: number, label: string, top: number, color?: string) => {
       let el = this.marks.get(key);
       if (!el) {
@@ -562,13 +440,13 @@ export class PrtsHud {
       el.style.top = top + 'px';
       if (el.lastElementChild!.textContent !== label) el.lastElementChild!.textContent = label;
     };
-    ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'].forEach((label, i) => {
-      mark(label, project(i * 45), label, 33);
+    bearings.forEach((label, i) => {
+      const x = project(i * 45);
+      mark(label, Math.abs(x - 50) * width < 4600 ? -1 : x, label, 0);
     });
 
     // Two label lanes for shared bearings (notably SKY and Z-01 at spawn).
     const occupied: number[][] = [[], []];
-    const spacing = 100 * 74 / width;
     for (const lm of landmarks) {
       const reading = readLandmark(lm,playerPos,yawDeg,collected);
       if (!reading) {
@@ -577,9 +455,8 @@ export class PrtsHud {
         continue;
       }
       const x = project(reading.bearing);
-      const lane = occupied.findIndex(row => row.every(other => Math.abs(other - x) >= spacing));
-      if (lane >= 0 && x >= 0 && x <= 100) occupied[lane].push(x);
-      mark(lm.id, lane < 0 ? -1 : x, reading.label, 4 + lane * 14, lm.color);
+      const lane = compassLane(occupied,x,width);
+      mark(lm.id, lane < 0 ? -1 : x, reading.label, 25 + lane * 15, lm.color);
     }
   }
 }

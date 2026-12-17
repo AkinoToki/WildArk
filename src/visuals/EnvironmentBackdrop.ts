@@ -1,5 +1,7 @@
+import { canopyLight } from './CanopyLight';
 import { treeline } from './Treeline';
 import { cloudLight, cloudUniforms, moveClouds, setCloudLight } from './CloudLight';
+import skyRadiance from './SkyRadiance.glsl?raw';
 import cloudscape from './Cloudscape.glsl?raw';
 import { DRY, type WeatherState } from '../core/Weather';
 import { createWindbreak } from './Windbreak';
@@ -98,7 +100,7 @@ const skyUniforms = `
 // The same weather vector is shared with ValleyAir.glsl, which is also
 // compiled by the separate skyline material.
 const weatherUniforms = skyUniforms + cloudLight + 'uniform vec4 uWeather;\n';
-const skyFragment = weatherUniforms + cloudscape;
+const skyFragment = weatherUniforms + skyRadiance + cloudscape;
 
 const ridgesFragment = skyUniforms + cloudLight + valleyAir + `
   varying vec3 vWorld;
@@ -169,7 +171,27 @@ const mistFragment = weatherUniforms + `
 // Thin banks of low drifting haze separate the cliff foot from the
 // meadow. Fade by travel length, so flying through a shell has no hard cut.
 const valleyFragment = weatherUniforms + `
+  #include <packing>
+  uniform sampler2D uSunDepth;
+  uniform mat4 uWorldToSun;
+  uniform float uHazeShadow;
   varying vec3 vWorld;
+
+  float sunWindow(vec3 p) {
+    float z = unpackRGBAToDepth(texture2D(uSunDepth,p.xy));
+    return smoothstep(p.z-.015,p.z+.002,z);
+  }
+  // The piers cut the light in the vapour too. Approximate the visible
+  // portion of a thin bank with three taps through the sun's shadow map.
+  float pierLight(vec3 ray) {
+    if (uHazeShadow <= 0.) return 1.;
+    vec3 p = (uWorldToSun * vec4(vWorld,1.)).xyz;
+    vec3 edge = abs(p*2.-1.);
+    float fade = smoothstep(.82,.98,max(edge.x,max(edge.y,edge.z)));
+    vec3 stepSun = mat3(uWorldToSun) * ray * 1.3;
+    float vis = .5*sunWindow(p) + .25*(sunWindow(p+stepSun)+sunWindow(p-stepSun));
+    return mix(1.,vis,(1.-fade)*.78*uHazeShadow);
+  }
   void main() {
     vec3 v = vWorld - cameraPosition;
     vec3 dir = normalize(v);
@@ -189,18 +211,26 @@ const valleyFragment = weatherUniforms + `
     vec2 cut = cloudColumn(vWorld) - cloudDrift();
     // A projected sample makes the vapour follow the moving breaks
     // above the ravine as the sun moves, independent of camera heading.
-    float slit = smoothstep(.30,.68,textureLod(uNoise,cut/54.,2.).r);
-    float shaft = beam * (.73+.27*light) * slit * (1.-uNight) * (1.-.85*uWeather.x);
+    float slit = smoothstep(.41,.70,textureLod(uNoise,cut/54.,2.).r);
+    float windowLight = pierLight(dir);
+    float shaft = beam * windowLight * (.29+.71*slit) * (1.-uNight) * (1.-.85*uWeather.x);
     mist += uSunColor * (.32+.96*phase) * shaft;
-    float alpha = fog * (.14 + .21 * phase) + shaft * (.093 + .28*phase);
+    float alpha = fog * (.12 + .18 * phase) + shaft * (.105 + .38*phase);
     vec2 band = vWorld.xz*.027 - uTime*vec2(.006,-.003);
     float drift = texture2D(uNoise,band).r;
     float bank = smoothstep(1.,4.,vWorld.y) * (1.-smoothstep(5.,15.,vWorld.y+6.*(drift-.5)));
     float backlit = smoothstep(.23,.92,dot(dir,uSunDir));
     float glade = (1.-uNight)*backlit*(1.-.75*uWeather.x);
-    float low = bank * (.21+.48*density);
-    float rim = shaft * .42*backlit;
-    mist += uSunColor * glade * (.41+.75*light);
+    float low = bank * (.17+.31*density);
+    float rim = shaft * .31*backlit;
+    // The sun window travels with the clouds. A second, narrower stroke
+    // catches the suspended mist along one edge of the same gap.
+    float streak = smoothstep(.42,.93,slit) * backlit * shaft * (1.-uDusk);
+    mist += vec3(.80,.58,.27)*streak;
+    alpha += .17*streak;
+    mist += uSunColor * glade * (.28+.72*light) * windowLight;
+    mist *= mix(vec3(.51,.62,.79),vec3(1.),windowLight);
+    alpha *= mix(.56,1.,windowLight);
     alpha += glade * (low + rim) * smoothstep(40.,62.,length(vWorld.xz));
     // A broken blanket of cooler mist lies below the moving sun shafts.
     // Keep the cloud tops distinct so tall structures emerge in silhouette.
@@ -270,15 +300,20 @@ function cliffSwifts(uniforms: Record<string, THREE.IUniform>): THREE.Mesh {
 }
 
 export class EnvironmentBackdrop {
+  private readonly shafts: ReturnType<typeof canopyLight>;
   private readonly slopes = buildEscarpments();
   treeline(spring: THREE.BufferGeometry) {
     return treeline(this.slopes, spring, this.uniforms, skyUniforms + cloudLight + valleyAir);
   }
   readonly skyline: SkylineReflection;
+  // Shared by reference, so a weather transition or a temporary dry PMREM
+  // capture never leaves the visible lake on a different sky.
+  readonly optics = new THREE.Vector4(0,0,1,0);
   readonly reflectionScene = new THREE.Scene();
   private readonly uniforms = {
     ...cloudUniforms,
     uFine: { value: true },
+    uSkyOptics: { value: this.optics },
     uNoise: { value: cloudNoise() },
     uPigment: { value: getBrushField() },
     uTime: { value: 0 },
@@ -293,7 +328,7 @@ export class EnvironmentBackdrop {
     uCloud: { value: new THREE.Color() },
   };
 
-  constructor(scene: THREE.Scene) {
+  constructor(scene: THREE.Scene, sun: THREE.DirectionalLight) {
     this.skyline = addRuinedSkyline(scene, this.uniforms);
     const sky = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 12), new THREE.ShaderMaterial({
       uniforms: this.uniforms,
@@ -352,9 +387,21 @@ export class EnvironmentBackdrop {
       side: THREE.BackSide, transparent: true, depthWrite: false,
     });
     const valley = new THREE.ShaderMaterial({
-      uniforms: this.uniforms, vertexShader, fragmentShader: valleyFragment,
+      uniforms: { ...this.uniforms, uSunDepth:{ value:null }, uWorldToSun:{ value:sun.shadow.matrix },
+        uHazeShadow:{ value:0 } },
+      vertexShader, fragmentShader: valleyFragment,
       side: THREE.BackSide, transparent: true, depthWrite: false,
     });
+    // Three allocates this target lazily during the first shadow pass.
+    valley.onBeforeRender = () => {
+      const map = sun.shadow.map?.texture;
+      valley.uniforms.uSunDepth.value = map ?? null;
+      valley.uniforms.uHazeShadow.value = map && this.uniforms.uFine.value
+        ? (1 - this.uniforms.uNight.value) * (1 - this.uniforms.uWeather.value.x) : 0;
+    };
+    this.shafts = canopyLight(valley.uniforms);
+    this.shafts.material.onBeforeRender = valley.onBeforeRender;
+    scene.add(this.shafts);
     for (const radius of [151, 85, 64, 45]) {
       const height = radius > 80 ? 72 : 24;
       const bank = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, height, 64, 1, true), radius > 80 ? mist : valley);
@@ -365,7 +412,15 @@ export class EnvironmentBackdrop {
     }
   }
 
-  setCloudDetail(fine: boolean) { this.uniforms.uFine.value = fine; }
+  private updateShafts() {
+    const u = this.uniforms;
+    this.shafts.visible = u.uFine.value && u.uNight.value < .90 && u.uWeather.value.x < .99;
+  }
+
+  setCloudDetail(fine: boolean) {
+    this.uniforms.uFine.value = fine;
+    this.updateShafts();
+  }
 
   setLight(p: SkyPalette, weather: Readonly<WeatherState> = DRY): void {
     const u = this.uniforms;
@@ -378,7 +433,13 @@ export class EnvironmentBackdrop {
     u.uCloud.value.copy(p.cloudTint);
     u.uDusk.value = p.dusk;
     u.uNight.value = p.night;
+    const clear = (1-weather.rain) * (1-.33*weather.mist);
+    // The wet field outlasts a shower. A bow needs returning sunlight as
+    // well as droplets, so both steady rain and a dry bank suppress it.
+    const bow = THREE.MathUtils.smoothstep(weather.wet - weather.rain, .05, .72) * clear * (1-p.night) ** 3;
+    this.optics.set(p.dusk, p.night, clear, bow);
     u.uWeather.value.set(weather.rain, weather.mist, weather.wind, u.uWeather.value.w);
+    this.updateShafts();
   }
 
   update(seconds: number): void {

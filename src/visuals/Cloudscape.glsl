@@ -31,7 +31,11 @@ vec3 cloudscape(vec3 ray, vec3 sky, float halo) {
   float lod = clamp(1.-ray.y*1.8,0.,1.)*2.6;
   vec2 offset = slope * thickness;
   vec3 mass = columns(center,offset*.714);
-  if (max(mass.x,max(mass.y,mass.z))<.31) return sky;
+  // Empty columns still see the same air. A mass cutoff must never
+  // stamp the contour of the noise tile into the clear sky.
+  vec3 veil = uHorizon*(.11+.73*halo)*exp(-4.*elevation)
+            * (1.-uNight)*(1.-rain)*smoothstep(.045,.14,elevation);
+  if (max(mass.x,max(mass.y,mass.z))<.31) return sky + veil;
   vec2 lit = center + uSunDir.xz*5.;
   vec3 sideMass = uFine ? columns(lit,offset*.714) : vec3(cloudMass(uPigment,lit));
   vec2 curl = center/47. + uTime*.0016;
@@ -44,7 +48,7 @@ vec3 cloudscape(vec3 ray, vec3 sky, float halo) {
   vec3 light = vec3(0.);
   float transmission = 1.;
   vec3 ceiling = mix(uHorizon,uZenith,.70);
-  vec3 ambient = mix(ceiling*vec3(.35,.39,.47) + uGround*.074, vec3(.161,.099,.139), uDusk);
+  vec3 ambient = mix(ceiling*vec3(.25,.32,.44) + uGround*.074, vec3(.132,.084,.144), uDusk);
   vec3 bright = uCloud * (1.39 + .39*day) + uSunColor*(.26 + .35*uDusk);
   float depth = (3.05 + 1.25*rain)*stride / (.45 + .55*elevation);
   for (int i=0; i<10; i++) {
@@ -60,12 +64,15 @@ vec3 cloudscape(vec3 ray, vec3 sky, float halo) {
     // Soft filtering keeps tiny edge breakup out of the large shadow shapes.
     float side = sampleBank(sideMass,h) - profile(h + sun*.56) + (billow-.5)*.09;
     float key = smoothstep(-.065,.19,rho-side+.074*h);
+    key = mix(key,smoothstep(.05,.91,key),.46*day);
     float thin = (1.-smoothstep(.49,.65,rho));
     float silver = thin * (.17+.83*key) + .22*key*key;
     vec3 bounce = mix(ambient,ceiling,.16+.16*h);
     vec3 source = mix(bounce,bright, (.032 + .89*key + .03*h)*(1.-.53*rain));
-    source += uSunColor * silver * (.24 + .73*halo + .33*uDusk) * (1.-.72*rain);
+    source += uSunColor * silver * (.24 + .73*halo + .33*uDusk + .38*day*key) * (1.-.72*rain);
     source = mix(source, (.46*uCloud+.31*ceiling)*(.62+.55*key)+uSunColor*.47*silver*halo, uNight);
+    // Forward scattering catches the translucent rims of the bank.
+    source += vec3(1.,.85,.59)*halo*thin*thin*(.42*day+.64*uDusk)*(1.-rain);
     float absorb = 1.-exp(-density*depth);
     light += transmission * absorb * source;
     transmission *= 1.-absorb;
@@ -73,28 +80,66 @@ vec3 cloudscape(vec3 ray, vec3 sky, float halo) {
   float air = smoothstep(.065,.33,ray.y) * (1.-.16*uWeather.y-.026*day*(1.-rain));
   vec3 vapor = light + sky*transmission;
   // Sunlit vapour between the eye and the cloud softens distant gaps.
-  vec3 veil = uHorizon*(.27+.82*halo)*exp(-4.*elevation);
-  return mix(sky,vapor,air) + veil*(1.-uNight)*(1.-rain);
+  return mix(sky,vapor,air) + veil;
+}
+
+// Squared chord length is stable at the centre of the disc. Keep the
+// angular size on every FOV, including the planar reflection camera.
+vec3 luminary(vec3 ray, float mu) {
+  float r2 = max(0.,1.-mu)/.00039;
+  float aa = clamp(fwidth(r2),.035,.7);
+  float disc = 1.-smoothstep(1.-aa,1.+aa,r2);
+  float limb = sqrt(max(0.,1.-r2));
+  vec3 solar = vec3(4.8,4.1,3.15)*mix(vec3(.53,.40,.28),vec3(1.),limb);
+  vec3 lunar = vec3(.85,1.18,1.57)*(.72+.28*limb);
+  if (r2 < 2. && uNight > .001) {
+    // Fixed celestial coordinates keep the maria still as the viewer turns.
+    vec2 p = (ray.xy - uSunDir.xy)*13.;
+    float basin = textureLod(uNoise,p,.4).r;
+    lunar *= .63+.53*smoothstep(.28,.63,basin);
+  }
+  vec3 light = mix(solar,lunar,uNight)*disc;
+  if (uFine) {
+    // Soft inner corona and a thin, spectrally split halo near 22 degrees.
+    vec3 corona = vec3(1.,.77,.52)*exp(-abs(r2-3.85)*.64)
+                + vec3(.56,.79,1.)*exp(-abs(r2-2.66)*.9);
+    vec3 arc = (vec3(mu)-vec3(.930,.927,.923))*vec3(114.,101.,90.);
+    vec3 ring = exp(-arc*arc);
+    float crystal = .36+.55*uWeather.y+.26*uWeather.z;
+    light += corona*mix(.12,.032,uNight)
+           + ring*mix(vec3(.125,.139,.15),vec3(.031,.052,.08),uNight)*crystal;
+  }
+  return light*uSkyOptics.z;
+}
+
+vec3 afterShower(vec3 sky, float mu, vec3 ray) {
+  float spray = uSkyOptics.w;
+  if (spray < .001 || mu > -.66 || ray.y <= .015) return sky;
+  // Red on the outside of the antisolar cone, violet on the inside.
+  vec3 delta = (vec3(-mu)-vec3(.7385,.749,.7615))*94.;
+  vec3 spectrum = exp(-delta*delta);
+  float outer = smoothstep(.665,.705,-mu)*(1.-smoothstep(.719,.745,-mu));
+  vec2 uv = vec2(dot(ray.xz,vec2(-uSunDir.z,uSunDir.x)),ray.y);
+  float gaps = textureLod(uNoise,uv*.46+.0017*uTime,2.).r;
+  return sky + spray*smoothstep(.015,.16,ray.y)*(.35+.6*gaps)*
+         (.46*spectrum + .086*spectrum.bgr - .072*outer*sky);
 }
 
 void main() {
   vec3 ray = normalize(vRay);
   float elevation = max(ray.y,0.);
-  float mu = clamp(dot(ray,uSunDir),0.,1.);
-  float halo = pow(mu,17.);
-  float core = smoothstep(.99949,.99970,mu);
-  vec3 sky = mix(uHorizon,uZenith,1.-exp(-3.7*elevation));
+  float mu = clamp(dot(ray,uSunDir),-1.,1.);
+  float halo = pow(max(0.,mu),17.);
+  vec3 sky = skyRadiance(elevation,mu,uHorizon,uZenith,uSunColor);
   sky = mix(sky,uGround,smoothstep(.0,.42,-ray.y));
-  sky += mix(vec3(.53,.18,.071),vec3(1.2,.59,.15),halo) * uDusk * exp(-abs(elevation-.21)*6.);
-  sky += uSunColor*(.061*halo+1.19*pow(mu,155.))*(1.-.90*uNight)*(1.-.86*uWeather.x);
   if (uNight>0.) {
     float arc = dot(ray,vec3(.67,.53,.52))+.14;
     float dust = texture2D(uNoise,ray.xy*.81+ray.z*.25).r;
-    sky += uNight * (vec3(.025,.051,.10)*exp(-49.*arc*arc)*smoothstep(.08,.49,elevation)*dust
-                  + vec3(.048,.13,.23)*(pow(mu,137.)+pow(mu,770.)));
+    sky += uNight * vec3(.025,.051,.10)*exp(-49.*arc*arc)*smoothstep(.08,.49,elevation)*dust;
   }
-  sky += mix(vec3(4.,3.4,2.3),vec3(.72,1.,1.65),uNight)*core*(1.-.985*uWeather.x);
-  gl_FragColor = vec4(cloudscape(ray,sky,halo),1.);
+  sky += luminary(ray,mu);
+  sky = cloudscape(ray,sky,halo);
+  gl_FragColor = vec4(afterShower(sky,mu,ray),1.);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }

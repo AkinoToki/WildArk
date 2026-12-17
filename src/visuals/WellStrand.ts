@@ -1,3 +1,4 @@
+import { VineCord } from './VineCord';
 import * as THREE from 'three';
 
 const segments = 48;
@@ -11,10 +12,17 @@ export class WellStrand {
   private readonly tint: THREE.Color;
   private readonly glint: THREE.Color;
   private readonly mesh: THREE.Mesh;
+  private readonly root = new THREE.Vector3();
+  private readonly waist = new THREE.Vector3();
 
   constructor(kind: 'vine' | 'fire') {
-    this.tint = new THREE.Color(kind === 'vine' ? 0x079462 : 0xff5013);
-    this.glint = new THREE.Color(kind === 'vine' ? 0x89ffe4 : 0xffdc72).multiplyScalar(1.6);
+    this.tint = new THREE.Color(0xff5013);
+    this.glint = new THREE.Color(0xffdc72).multiplyScalar(1.6);
+    if (kind === 'vine') {
+      this.mesh = new VineCord();
+      this.mesh.name = 'Astra · Ground tether';
+      return;
+    }
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', this.points.setUsage(THREE.DynamicDrawUsage));
     geometry.setAttribute('color', this.colors.setUsage(THREE.DynamicDrawUsage));
@@ -27,7 +35,7 @@ export class WellStrand {
     this.mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
       vertexColors: true, side: THREE.DoubleSide, toneMapped: false
     }));
-    this.mesh.name = kind === 'vine' ? 'Astra · Ground tether' : 'Astra · Fire spiral';
+    this.mesh.name = 'Astra · Fire spiral';
     this.mesh.frustumCulled = false;
   }
 
@@ -52,16 +60,11 @@ export class WellStrand {
   hide() { this.mesh.removeFromParent(); }
 
   tether(scene: THREE.Scene, root: THREE.Vector3, feet: THREE.Vector3, time: number, taut: boolean) {
-    const dx = feet.x - root.x, dz = feet.z - root.z;
-    const angle = Math.atan2(-dx, dz);
-    for (let i = 0; i <= segments; i++) {
-      const u = i / segments;
-      const y = root.y + .1 + (feet.y + .85 - root.y)*u;
-      const pulse = (.5 + .5*Math.cos(20*u - 11*time)) ** 5;
-      this.section(i, root.x + dx*u, y - (taut ? 0 : .23)*Math.sin(Math.PI*u), root.z + dz*u,
-        angle, .035 + .03*pulse + .16*(1-u)**20, taut ? .45 + .55*pulse : .18*pulse);
-    }
-    this.show(scene);
+    if (!(this.mesh instanceof VineCord)) return;
+    this.root.copy(root).y += .1;
+    this.waist.copy(feet).y += .85;
+    this.mesh.follow(this.root,this.waist,taut ? 0 : .55,time);
+    if (!this.mesh.parent) scene.add(this.mesh);
   }
 
   spiral(scene: THREE.Scene, source: THREE.Vector3, center: THREE.Vector3, time: number) {
