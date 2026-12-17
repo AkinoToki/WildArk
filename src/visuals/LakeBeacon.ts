@@ -152,8 +152,10 @@ function mist(light: LakeLight) {
     uniforms:{...light}, transparent:true, depthWrite:false, side:THREE.DoubleSide, forceSinglePass:true,
     vertexShader:`
       varying vec3 basin;
+      varying vec2 eye;
       void main(){
         basin = vec3(position.xz,uv.y);
+        eye = cameraPosition.xz-(modelMatrix*vec4(position,1.)).xz;
         gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
       }`,
     fragmentShader:`
@@ -161,6 +163,7 @@ function mist(light: LakeLight) {
       uniform vec3 uHaze;
       uniform sampler2D uPigment;
       varying vec3 basin;
+      varying vec2 eye;
       void main(){
         vec2 gust = basin.xy*.052 + vec2(-.015,.009)*uTime;
         vec2 up = vec2(.13,.17)*basin.z;
@@ -169,6 +172,10 @@ function mist(light: LakeLight) {
         float h = basin.z - .13*patchy;
         float fog = 1.-smoothstep(.03,.34+.36*patchy,abs(h-.15-.1*detail));
         fog *= smoothstep(.0,.14,basin.z)*smoothstep(.19,.71,patchy+.1*detail);
+        // The two faces meet at the grazing silhouette. Fade both with
+        // the chord length through the ellipse, also fading at eye contact.
+        vec2 n = normalize(basin.xy*vec2(1.,.756));
+        fog *= smoothstep(.08,.64,abs(dot(n,eye))/max(3.,length(eye)));
         fog *= 1.-smoothstep(.0,.4,uRestored-.026*length(basin.xy));
         gl_FragColor = vec4(uHaze*1.28,.32*fog);
         #include <tonemapping_fragment>

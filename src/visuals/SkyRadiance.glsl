@@ -9,9 +9,11 @@ vec3 skyRadiance(float h, float mu, vec3 horizon, vec3 zenith, vec3 sun) {
   float forward = max(0.,mu);
   // A longer optical path lifts the low sky. Deep blue returns more quickly
   // off the solar axis, where the pale forward scatter falls away.
-  vec3 high = zenith * mix(vec3(1.),vec3(.46,.76,1.08),day*clearAir);
-  float path = exp(-h*(3.76+2.45*day*clearAir));
+  vec3 high = zenith * mix(vec3(1.),vec3(.30,.763,1.15),day*clearAir);
+  float path = exp(-h*(3.76+3.72*day*clearAir));
   vec3 col = mix(high,horizon,path);
+  // Thin blue air above the valley, a narrow parchment glow near the horizon.
+  col += vec3(.19,.073,.006)*day*clearAir*path;
   float haze = exp(-6.5*(1.-mu));
   col += sun * haze * (.14*day + .033*night) * (.36+.64*clearAir);
 

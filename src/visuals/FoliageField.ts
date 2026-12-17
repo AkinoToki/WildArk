@@ -3,7 +3,7 @@ import { highlandWind } from './HighlandWind';
 import { advanceGroundWeather, fieldWeather } from './WeatherGround';
 import * as THREE from 'three';
 import { isGrass, meadowHeight, roadX, type MeadowReactions } from '../physics/MeadowReactions';
-import { meadowGrowth, meadowReactions, meadowShade, meadowWave } from './MeadowShade';
+import { meadowAspect, meadowGrowth, meadowReactions, meadowShade, meadowWave } from './MeadowShade';
 import { MeadowWind } from './MeadowWind';
 import { getBrushField } from './BrushField';
 import { addLandscape } from './HighlandTerrain';
@@ -136,6 +136,7 @@ export class FoliageField {
         varying vec3 maskUV;
         ${highlandWind}
         ${meadowWave}
+        ${meadowAspect}
         ${meadowShade}
         ${meadowReactions}
         #include <common>
@@ -194,8 +195,8 @@ export class FoliageField {
           vec3 illumination = mix(fill, sunlight, pigment.x);
           float tip = smoothstep(.06,.96,h);
           vec3 rootColor = meadowTurf(pigment) * .69;
-          vec3 shadyTips = mix(vec3(.010,.023,.034),vec3(.040,.078,.068),pigment.y);
-          vec3 sunnyTips = mix(vec3(.20,.34,.14),vec3(.87,.86,.34),pigment.y);
+          vec3 shadyTips = mix(vec3(.015,.036,.054),vec3(.038,.104,.110),pigment.y);
+          vec3 sunnyTips = mix(vec3(.17,.35,.14),vec3(.88,.92,.31),pigment.y);
           vec3 leaves = mix(rootColor, mix(shadyTips, sunnyTips, pigment.x), tip);
           // Keep the brightest stroke on the shoulder of the wave. Flattened
           // leaves lose the highlight, preserving a legible track behind props.
@@ -209,6 +210,10 @@ export class FoliageField {
           // and let real shadows, wetness and chemistry modify this wash.
           float straw = smoothstep(.44,.80,pigment.y+.23*pigment.w);
           tint += vec3(.63,.47,.18)*straw*tip*tip*rim*pigment.x*uSun*(1.-shadow);
+          // The two sheared foot axes recover the same slope at any card
+          // yaw. Sunlit crests catch gold, lee slopes keep their blue fill.
+          vec3 bank = normalize(cross(instanceMatrix[2].xyz, instanceMatrix[0].xyz));
+          tint *= 1. + vec3(.78,.52,-.11) * bankLight(bank,waDeck) * pigment.x;
           float moon = waDeck.w;
           vec3 twilight = vec3(.010,.022,.033) + (tip + .51*edge) * vec3(.016,.041,.058);
           tint = mix(tint, twilight * (1. - .42 * shadow), moon * .97);
@@ -239,7 +244,7 @@ export class FoliageField {
               glow += pointLights[i].color * edge * edge * (.08 + .28 * tip) / (1. + d2);
             }
           #endif
-          vec3 transformedNormal = mat3(viewMatrix) * vec3(0., 1., 0.);
+          vec3 transformedNormal = mat3(viewMatrix) * bank;
           #include <shadowmap_vertex>
           gl_Position = projectionMatrix * mvPosition;
           #include <fog_vertex>

@@ -13,7 +13,8 @@ float sampleBank(vec3 bank, float h) {
 }
 
 float profile(float h) {
-  return h*h*(h<0. ? .31 : .14);
+  // A shallow base with room for rounded towers at the top.
+  return h*h*(h<0. ? .46 : .235);
 }
 
 vec3 cloudscape(vec3 ray, vec3 sky, float halo) {
@@ -27,29 +28,42 @@ vec3 cloudscape(vec3 ray, vec3 sky, float halo) {
   vec2 center = cameraPosition.xz + (waCloudHeight-cameraPosition.y)*slope - cloudDrift();
   // At grazing angles blend to a thinner, low frequency silhouette.
   // This limits the distance between consecutive density samples.
-  float thickness = min(10., elevation * 15.);
+  float thickness = min(16., elevation * 26.);
   float lod = clamp(1.-ray.y*1.8,0.,1.)*2.6;
   vec2 offset = slope * thickness;
+  // Shear the upper lobes downwind. Keep the centre column exactly
+  // where the shadow and water shaders expect it.
+  offset -= vec2(3.2,-2.4);
   vec3 mass = columns(center,offset*.714);
   // Empty columns still see the same air. A mass cutoff must never
   // stamp the contour of the noise tile into the clear sky.
   vec3 veil = uHorizon*(.11+.73*halo)*exp(-4.*elevation)
             * (1.-uNight)*(1.-rain)*smoothstep(.045,.14,elevation);
+  // A higher, faster veil of ice crystals shows through the gaps.
+  // Sample on the wind axes, never in screen space.
+  if (uFine && uSkyOptics.z > .01) {
+    vec2 upper = cameraPosition.xz + (154.-cameraPosition.y)*slope - 1.73*cloudDrift();
+    vec2 uv = mat2(.8,.6,-.6,.8)*upper*vec2(.00135,.008);
+    float filaments = textureLod(uNoise,uv,lod).r;
+    float cirrus = textureLod(uNoise,uv*vec2(.57,.33)+filaments*.09,lod).r;
+    sky += uCloud * smoothstep(.49,.85,.65*cirrus+.35*filaments)
+         * (.15+.21*halo)*uSkyOptics.z*smoothstep(.15,.48,elevation);
+  }
   if (max(mass.x,max(mass.y,mass.z))<.31) return sky + veil;
-  vec2 lit = center + uSunDir.xz*5.;
+  vec2 lit = center + uSunDir.xz*8.;
   vec3 sideMass = uFine ? columns(lit,offset*.714) : vec3(cloudMass(uPigment,lit));
   vec2 curl = center/47. + uTime*.0016;
   float billow = textureLod(uNoise,curl,lod).r;
   vec2 uv = mat2(.6,.8,-.8,.6)*center/16.;
   float edge = textureLod(uNoise,uv+billow*.12-uTime*.002,lod).r-.5;
-  float detail = .070*edge + .018*(billow-.5);
+  float detail = .052*edge + .018*(billow-.5);
   int steps = uFine ? 10 : 5;
   float stride = 2./float(steps);
   vec3 light = vec3(0.);
   float transmission = 1.;
   vec3 ceiling = mix(uHorizon,uZenith,.70);
-  vec3 ambient = mix(ceiling*vec3(.25,.32,.44) + uGround*.074, vec3(.132,.084,.144), uDusk);
-  vec3 bright = uCloud * (1.39 + .39*day) + uSunColor*(.26 + .35*uDusk);
+  vec3 ambient = mix(ceiling*vec3(.157,.215,.358) + uGround*.073, vec3(.132,.084,.144), uDusk);
+  vec3 bright = uCloud * (1.39 + .62*day) + uSunColor*(.26 + .35*uDusk);
   float depth = (3.05 + 1.25*rain)*stride / (.45 + .55*elevation);
   for (int i=0; i<10; i++) {
     if (i>=steps || transmission<.018) break;
@@ -57,22 +71,27 @@ vec3 cloudscape(vec3 ray, vec3 sky, float halo) {
     float base = sampleBank(mass,h) - profile(h);
     if (base<.34) continue;
     float tuft = uFine ? textureLod(uNoise,curl + h * (offset*.67+vec2(1.65,-.4))/47.,1.65+lod*.68).r : billow;
-    float rho = base + detail + .197*(tuft-.5);
-    float density = smoothstep(.47,.639,rho);
+    float rho = base + detail + .169*(tuft-.5);
+    float density = smoothstep(.48,.615,rho);
     if (density < .002) continue;
     // Light the view-facing surface from the density difference toward the sun.
     // Soft filtering keeps tiny edge breakup out of the large shadow shapes.
     float side = sampleBank(sideMass,h) - profile(h + sun*.56) + (billow-.5)*.09;
-    float key = smoothstep(-.065,.19,rho-side+.074*h);
+    // Beer attenuation through the sunward lobe distinguishes a dense,
+    // cool underside from a sunlit crest even at equal local densities.
+    float openSun = exp(-9.*max(0.,side-.485));
+    float key = smoothstep(-.085,.18,rho-side+.106*h);
     key = mix(key,smoothstep(.05,.91,key),.46*day);
+    key = mix(key, (.12+.88*key)*openSun, .57*(1.-rain)*day);
     float thin = (1.-smoothstep(.49,.65,rho));
     float silver = thin * (.17+.83*key) + .22*key*key;
     vec3 bounce = mix(ambient,ceiling,.16+.16*h);
+    bounce += vec3(.18,.125,.101)*day*openSun*max(0.,-h);
     vec3 source = mix(bounce,bright, (.032 + .89*key + .03*h)*(1.-.53*rain));
-    source += uSunColor * silver * (.24 + .73*halo + .33*uDusk + .38*day*key) * (1.-.72*rain);
+    source += uSunColor * silver * (.24 + .94*halo + .33*uDusk + day*(.42*key+.48*openSun)) * (1.-.72*rain);
     source = mix(source, (.46*uCloud+.31*ceiling)*(.62+.55*key)+uSunColor*.47*silver*halo, uNight);
     // Forward scattering catches the translucent rims of the bank.
-    source += vec3(1.,.85,.59)*halo*thin*thin*(.42*day+.64*uDusk)*(1.-rain);
+    source += vec3(1.,.85,.59)*halo*thin*thin*(.72*day+.64*uDusk)*(1.-rain);
     float absorb = 1.-exp(-density*depth);
     light += transmission * absorb * source;
     transmission *= 1.-absorb;

@@ -25,10 +25,12 @@ const pairs = [
     near:{position:[-9,.80,-41], target:[-28.56,5.53,-45.16], fov:55, traveller:[-14.71,-40.61,.98]},
     far:{position:[-8,1.45,-40], target:[-43,15,-52], fov:59} },
   { name:'寒湖映天',
-    near:{position:[-39,.90,-3], target:[-42.65,5,-21], fov:54, traveller:[-41.5,-9.1,-.45]},
+    // Hold the broken roofline above the waterfall and leave open water
+    // on the right without looking through the pump housing.
+    near:{position:[-37.93,1.23,-3.4], target:[-44.57,6.23,-21.44], fov:62, traveller:[-41.5,-9.1,-.45]},
     // Aim up the open inlet. The former sightline landed behind the pump
     // wheel and hid both the shallow shelf and the far reflection.
-    far:{position:[-30.7,1.63,-4.91], target:[-42.3,3.52,-22], fov:62} },
+    far:{position:[-32.22,1.36,-4.68], target:[-42.5,4.99,-23], fov:65} },
   { name:'远山云海',
     near:{position:[-17,.82,-31], target:[-29.6,6,-46], fov:58, traveller:[-23.3,-34,.45]},
     far:{position:[20,22,-10], target:[-17,35,-31], fov:54} },

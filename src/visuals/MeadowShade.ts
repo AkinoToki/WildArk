@@ -19,6 +19,16 @@ export function meadowGrowth(x: number, z: number): number {
   return near * (1 - t) + far * t;
 }
 
+// Extra exposure relative to the level field. The projected sun used by
+// the cloud shadows is already scaled by 1 / sun.y. Limit it at sunset.
+// Both the terrain and the card bases face up in world space.
+export const meadowAspect = `
+  float bankLight(vec3 n, vec4 deck) {
+    float facing = dot(n.xz, deck.xy) + n.y - 1.;
+    return clamp(facing, -.83, .64) * (1.-deck.z) * (1.-deck.w);
+  }
+`;
+
 // A curved front and its softer wake travel down the valley. Evaluate on the
 // ground grid too, so the moving light continues through gaps in the grass.
 export const meadowWave = `
@@ -51,12 +61,14 @@ export const meadowShade = `
     float lane = -world.z + 2.3*sin(world.x*.41) + 10.*arch + 3.*(strokes.r-.5);
     float shoulder = smoothstep(37.,45.,lane);
     light *= 1.-.92*shoulder;
-    float seed = smoothstep(.38,.68,strokes.r+.18*(strokes.b-.5));
-    return vec4(light, mix(strokes.g, seed,.33), strokes.ba);
+    // Let the broad wash connect tufts. Only the last third of this
+    // colour mix comes from individual slant-cut strokes.
+    float seed = smoothstep(.35,.70,strokes.r+.07*(strokes.b-.5));
+    return vec4(light, mix(strokes.g, seed,.68), strokes.ba);
   }
   vec3 meadowTurf(vec4 pigment) {
-    vec3 shade = mix(vec3(.012,.028,.037),vec3(.035,.062,.058), pigment.y);
-    vec3 light = mix(vec3(.107,.215,.099),vec3(.45,.49,.158), pigment.y);
+    vec3 shade = mix(vec3(.013,.040,.055),vec3(.031,.081,.092), pigment.y);
+    vec3 light = mix(vec3(.093,.220,.096),vec3(.46,.535,.151), pigment.y);
     return mix(shade, light, pigment.x);
   }
 `;
@@ -115,12 +127,12 @@ export function shadeGround(mat: Material, time: IUniform<number>, field?: { rea
       shader.uniforms.uLean = { value: field.lean };
     }
     shader.uniforms.uPigment = { value: getBrushField() };
-    const wave = field ? 'varying vec2 sweep;\n' : '';
-    shader.vertexShader = (field ? highlandWind + meadowWave + wave : '') +
+    const wave = field ? 'varying vec3 sweep;\n' : '';
+    shader.vertexShader = (field ? highlandWind + meadowWave + meadowAspect + 'uniform vec4 waDeck;\n' + wave : '') +
       'varying vec3 meadowWorld;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
       #include <begin_vertex>
       meadowWorld = (modelMatrix * vec4(position, 1.)).xyz;
-      ${field ? 'sweep = windFront(meadowWorld.xz);' : ''}
+      ${field ? 'sweep = vec3(windFront(meadowWorld.xz), bankLight(normal,waDeck));' : ''}
     `);
     shader.fragmentShader = rainAccess + meadowShade + (field ? meadowReactions + wave : '') +
       'varying vec3 meadowWorld; uniform float uWindTime; uniform vec4 uFieldWeather; uniform vec3 uFieldHorizon;\n' +
@@ -130,6 +142,8 @@ export function shadeGround(mat: Material, time: IUniform<number>, field?: { rea
         vec4 pigment = meadowPigment(meadowWorld);
         diffuseColor.rgb *= meadowTurf(pigment) * (.88 + .21 * pigment.z + .045 * sweep.y);
         diffuseColor.rgb += vec3(.080, .060, .012) * pigment.x * (sweep.x + .38 * pigment.w);
+        // Lambert already responds to the bank normal. Bias only its hue.
+        diffuseColor.rgb *= 1. + vec3(.32,.08,-.24) * sweep.z * pigment.x;
         diffuseColor.rgb *= 1. + uFieldWeather.x * (.11 * sweep.y - .31 * sweep.x);
         vec3 nightTurf = vec3(.063,.111,.135) * (.72 + .36*pigment.x + .16*pigment.y + .14*sweep.x);
         diffuseColor.rgb = mix(diffuseColor.rgb, nightTurf, waDeck.w);

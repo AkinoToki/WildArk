@@ -165,6 +165,29 @@ function makeSpray(surface: THREE.ShaderMaterial, bounds: WaterBounds): THREE.Me
   return spray;
 }
 
+// Keep the gravel colour on the same XZ grid as the waves. Wave height
+// never changes the footprint and no tessellated second floor is needed.
+// Normalized bytes encode linear colours, just for the refracted component.
+function sediment(grid: THREE.PlaneGeometry, shore: THREE.BufferAttribute) {
+  const p = grid.getAttribute('position');
+  const colors = new THREE.BufferAttribute(new Uint8Array(p.count*3),3,true);
+  const peat = new THREE.Color(0x254747), jade = new THREE.Color(0x38aca1);
+  const sand = new THREE.Color(0xfad68c), deep = new THREE.Color(0x205372);
+  const c = new THREE.Color();
+  for (let i=0; i<p.count; i++) {
+    const edge = shore.getX(i);
+    if (edge < 3.4) {
+      const x = p.getX(i), z = p.getZ(i);
+      const bar = .5+.5*Math.sin(x*1.3+z*.73+1.7*Math.sin(z*1.5-x*.64));
+      c.lerpColors(jade,sand,bar*bar)
+        .lerp(peat,1-THREE.MathUtils.smoothstep(edge,.1,.82))
+        .lerp(deep,THREE.MathUtils.smoothstep(edge,.75+bar,2.35+bar));
+    } else c.copy(deep);
+    colors.setXYZ(i,c.r,c.g,c.b);
+  }
+  return colors;
+}
+
 /** Optically deep glacial water over the sandbox's flat wading floor. */
 export class InteractiveWater {
   public readonly group = new THREE.Group();
@@ -191,7 +214,7 @@ export class InteractiveWater {
     // the shore shows through, without moving the ground or the collider.
     const bed = new THREE.Mesh(
       new THREE.PlaneGeometry(w, d),
-      new THREE.MeshStandardMaterial({ color: 0x739995, roughness: 0.85 })
+      new THREE.MeshStandardMaterial({ color: 0x538881, roughness: 0.85 })
     );
     bed.rotation.x = -Math.PI / 2;
     bed.position.set(cx, 0.008, cz);
@@ -203,8 +226,10 @@ export class InteractiveWater {
     // contacts per vertex; their cost stays bounded even at water level.
     const nx = Math.ceil(w*4), nz = Math.ceil(d*4);
     const geo = new THREE.PlaneGeometry(w, d, nx, nz);
-    geo.setAttribute('aShore', shoreDistanceGrid(w,d,nx,nz));
     geo.rotateX(-Math.PI / 2);
+    const shore = shoreDistanceGrid(w,d,nx,nz);
+    geo.setAttribute('aShore',shore);
+    geo.setAttribute('aBed',sediment(geo,shore));
     this.mat = new THREE.ShaderMaterial({
       transparent: true,
       uniforms: {
@@ -230,12 +255,14 @@ export class InteractiveWater {
       },
       vertexShader: `
         attribute float aShore;
+        attribute vec3 aBed;
         ${WAVE_GLSL}
         ${cloudLight}
         uniform sampler2D uCloudField;
         uniform float uMirrorWeight;
         uniform vec2 uIslandCenter;
         varying float vIceEdge, vShore;
+        varying vec3 vBed;
         varying vec3 vWorldPos;
         varying vec2 vSlope;
         varying float vRippleCrest;
@@ -260,6 +287,7 @@ export class InteractiveWater {
           float crest;
           wp.y += waveHeight(wp.xz, vSlope, crest, vIceEdge);
           vShore = aShore;
+          vBed = aBed;
           vWorldPos = wp.xyz;
           vOpening = cloudVisibility(uCloudField, wp.xyz);
           vRippleCrest = min(crest, 1.0);
@@ -311,6 +339,7 @@ export class InteractiveWater {
         uniform vec2 uIslandCenter;
 
         varying float vIceEdge, vShore;
+        varying vec3 vBed;
         varying vec3 vWorldPos;
         varying vec2 vSlope;
         varying float vRippleCrest;
@@ -408,6 +437,10 @@ export class InteractiveWater {
           float sunPatch = mix(1.,vOpening,light);
           float sparkle = mix(.20,1.25,sunPatch);
           vec3 water = mix(shallows, vec3(.013,.078,.132), depth) * tint;
+          // Let shallow sand show in gaps between reflected clouds. The
+          // glancing-angle reflection and the moving ice front stay on top.
+          float shelf = (1.-smoothstep(.65,3.28,vShore)) * liquid;
+          water = mix(water,vBed * tint * vec3(.81,1.,.86),shelf*(.31+.53*light));
           water += vec3(.002,.023,.025) * day * smoothstep(.36,.53,gust);
 
           water *= mix(vec3(.47,.62,.81),vec3(1.12,1.09,1.02),sunPatch);
@@ -415,6 +448,8 @@ export class InteractiveWater {
           // Two folded wave fronts form a moving net on the gravel. The
           // length of the underwater path separates jade shelves from deep blue.
           vec2 floorUV = p + slope*(.45+depth) + .065*uSunDir.xz*bed;
+          vec2 grain = texture2D(uCloudField,floorUV*vec2(.23,.34)).rg-.5;
+          water *= 1. + shelf * resolved * (.32*grain.x+.46*grain.y);
           vec2 fold = sin(floorUV*4.8 + warp.yx*1.57 + .41*crossWave);
           float caustic = 1.-smoothstep(.01,.25,abs(fold.x+fold.y+.27*warp.x));
           caustic *= (.53+.47*fold.x*fold.x) * resolved * liquid;
@@ -491,8 +526,11 @@ export class InteractiveWater {
           float line = edge-.18-agitation-.083*warp.y+.077*surge;
           float laceEdge = 1.-smoothstep(.012,.063+.024*wind,abs(line));
           float backwash = 1.-smoothstep(.012,.045,abs(line-.135-.048*crossWave.x));
-          float shoreFoam = (.59*laceEdge+.23*backwash)*liquid
-                          * smoothstep(-.54,.74,warp.y+.68*crossWave.x+brush.x+.38*wind);
+          // Fade the thin backwash first as the foam falls below a pixel.
+          // Leave contact and impact rings independent.
+          float shoreFoam = (.56*laceEdge+.24*backwash*resolved)*liquid
+                          * smoothstep(-.26,.89,warp.y+.68*crossWave.x+brush.x+.38*wind)
+                          * (.16+.84*resolved);
           float contact = 1.0 - smoothstep(0.05, 0.39, vBoxEdge + agitation * 1.5);
           float lace = smoothstep(-.75,1.,.77*crossWave.x+.62*warp.y+.47*capillary.y);
           float breaker = smoothstep(.36,.87,vRippleCrest + .17*lace + brush.y*.27);
@@ -502,7 +540,7 @@ export class InteractiveWater {
           col = mix(col, vec3(0.86, 0.98, 1.0) * tint, foam);
           col *= 1. + .45*min(drops,0.);
           col += vec3(.27,.44,.56) * tint * max(drops,0.);
-          float alpha = mix(.39,.98,clamp(depth+fresnel+foam+gold+reflection+.18*caustic,0.,1.));
+          float alpha = mix(.39,.98,clamp(depth+fresnel+foam+gold+reflection+.18*caustic+.38*shelf,0.,1.));
           if (vIceEdge < .26) {
             vec3 cell = crystals(p*1.46);
             float aa = clamp(.45*footprint,.009,.105);
@@ -516,7 +554,8 @@ export class InteractiveWater {
             col = mix(col,ice,frozen*.96);
             alpha = mix(alpha,.98,frozen);
           }
-          gl_FragColor = vec4(col, alpha);
+          // Keep wind crests from revealing the rectangular mesh on dry soil.
+          gl_FragColor = vec4(col, alpha * smoothstep(-.11,.025,vShore));
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }
