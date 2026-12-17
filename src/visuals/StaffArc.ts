@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { PHASE_CONFIGS } from '../arts/EnergyCircuit';
 import type { PhaseId } from '../arts/types';
-import type { RabbitMotion } from './RabbitMotion';
+import type { OperatorMotion } from './OperatorMotion';
 
 const steps = 32;
 const bands = [0, .47, .81, .91, 1, 1.13, 1.21];
@@ -38,7 +38,7 @@ export class StaffArc {
     parent.add(this.mesh);
   }
 
-  update(m: Pick<RabbitMotion,'strike'|'sweep'|'spin'>, staff: THREE.Group, socket: THREE.Object3D, phase: PhaseId) {
+  update(m: Pick<OperatorMotion,'strike'|'sweep'|'spin'>, staff: THREE.Group, socket: THREE.Object3D, phase: PhaseId) {
     const { strike, sweep, spin } = m;
     this.mesh.visible = staff.visible && strike > .08 && sweep > .005;
     if (!this.mesh.visible) return;

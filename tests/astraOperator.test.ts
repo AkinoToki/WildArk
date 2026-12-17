@@ -103,6 +103,42 @@ describe('playable Astra', () => {
     }
   });
 
+  it('matches the rabbit stance and keeps the right elbow bent around the staff', () => {
+    const base = player.group.getObjectByName('WA_Rabbit') as THREE.SkinnedMesh;
+    const bone = (name:string) => base.skeleton.getBoneByName('mixamorig'+name)!.getWorldPosition(new THREE.Vector3());
+    const span = bone('RightFoot').distanceTo(bone('LeftFoot'));
+    const hand = bone('RightHand'), chin = bone('Head');
+    astra.activate();
+    advance({},24);
+    const stance = point('RightFoot').distanceTo(point('LeftFoot'));
+    expect(Math.abs(stance-span)).toBeLessThan(.055);
+    expect(point('RightHand').distanceTo(hand)).toBeLessThan(.17);
+    expect(Math.abs(point('Head').y-chin.y)).toBeLessThan(.09);
+    const forearm = point('RightHand').sub(point('RightForeArm'));
+    const upper = point('RightForeArm').sub(point('RightArm'));
+    expect(upper.angleTo(forearm)).toBeGreaterThan(.65);
+    const shaft = new THREE.Vector3(0,1,0).applyQuaternion(player.staffGroup.quaternion);
+    expect(shaft.y).toBeGreaterThan(.92);
+  });
+
+  it('leads a stride with alternating knees and keeps the crystal hand near the grip', () => {
+    astra.activate();
+    let early = Infinity, late = -Infinity;
+    const grip = new THREE.Vector3(), axis = new THREE.Vector3();
+    for (let i=0;i<42;i++) {
+      advance({moveZ:-1});
+      const step = point('RightFoot').z-point('LeftFoot').z;
+      early = Math.min(early,step);
+      late = Math.max(late,step);
+      const staff = player.staffGroup;
+      staff.getWorldPosition(grip);
+      axis.set(0,1,0).applyQuaternion(staff.getWorldQuaternion(new THREE.Quaternion()));
+      expect(point('RightHand').sub(grip).cross(axis).length()).toBeLessThan(.065);
+    }
+    expect(early).toBeLessThan(-.18);
+    expect(late).toBeGreaterThan(.18);
+  });
+
   it('moves with the real controller and articulates both hands on charge, release and recovery', () => {
     astra.activate();
     advance({moveZ:-1},24);
@@ -151,6 +187,8 @@ describe('playable Astra', () => {
     advance({jumpPressed:true});
     advance({sprint:true},58);
     expect(player.hovering).toBe(true);
+    expect(point('RightLeg').y).toBeGreaterThan(point('LeftLeg').y+.055);
+    expect(point('RightFoot').y).toBeGreaterThan(point('LeftFoot').y+.04);
     expect(sigil.visible).toBe(true);
     const center = sigil.getWorldPosition(new THREE.Vector3());
     expect(center.y).toBeLessThan(point('LeftFoot').y);

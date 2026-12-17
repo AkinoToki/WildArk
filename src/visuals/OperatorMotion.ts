@@ -26,8 +26,10 @@ function joint(bone: THREE.Bone) {
 }
 
 type FindBone = (name: string) => THREE.Bone;
-function limb(find: FindBone, left: boolean) {
+function limb(find: FindBone, left: boolean, astra: boolean) {
   const side = left ? 'Left' : 'Right', suffix = left ? 'L' : 'R';
+  const panel = (part:string, level=1) => joint(find('WA_'+part+suffix+'_0'+level));
+  const front = astra ? 'Front' : 'F', back = astra ? 'Back' : 'B';
   const thigh = find(side+'UpLeg'), shin = find(side+'Leg'), ankle = find(side+'Foot');
   const hip = thigh.getWorldPosition(new THREE.Vector3());
   const knee = shin.getWorldPosition(new THREE.Vector3());
@@ -40,16 +42,19 @@ function limb(find: FindBone, left: boolean) {
     sign: left ? 1 : -1, upper, lower, upperAngle, lowerAngle,
     thigh: joint(thigh), shin: joint(shin), ankle: joint(ankle),
     shoulder: joint(find(side+'Shoulder')), arm: joint(find(side+'Arm')), elbow: joint(find(side+'ForeArm')), hand: joint(find(side+'Hand')),
-    ear: joint(find('WA_Ear_'+suffix+'_01')), tip: joint(find('WA_Ear_'+suffix+'_02')),
-    lock: joint(find('WA_Fringe_'+suffix+'_01')), end: joint(find('WA_Fringe_'+suffix+'_02')),
-    skirtFront: joint(find('WA_Skirt_F'+suffix+'_01')), skirtBack: joint(find('WA_Skirt_B'+suffix+'_01')),
-    coat: joint(find('WA_Coat_'+suffix+'_01')), lapel: joint(find('WA_Coat_F'+suffix+'_01')),
-    cuff: joint(find('WA_Coat_F'+suffix+'_02')),
+    ear: astra ? undefined : panel('Ear_'), tip: astra ? undefined : panel('Ear_',2),
+    lock: panel('Fringe_'), end: panel('Fringe_',2),
+    skirtFront: panel('Skirt_'+front), skirtBack: panel('Skirt_'+back),
+    coat: panel(astra ? 'Coat_Back' : 'Coat_'), lapel: panel('Coat_'+front), cuff: panel('Coat_'+front,2),
+    sides: astra ? {
+      front:panel('Skirt_SideF'), back:panel('Skirt_SideB'),
+      opening:panel('Coat_SideF'), hem:panel('Coat_SideB'),
+    } : undefined,
   };
 }
 
 /** Procedural tracks for the Web skin. Only the controller advances world space. */
-export class RabbitMotion {
+export class OperatorMotion {
   readonly palm: THREE.Bone;
   private readonly hips: THREE.Bone;
   private readonly restHip: THREE.Vector3;
@@ -96,10 +101,13 @@ export class RabbitMotion {
   fold = 0;
   bank = 0;
 
-  constructor(skeleton: THREE.Skeleton) {
+  hover = 0;
+  private fall = 0;
+
+  constructor(skeleton: THREE.Skeleton, readonly astra = false) {
     const find = (name: string) => {
       const bone = skeleton.getBoneByName(name.startsWith('WA_') ? name : 'mixamorig'+name);
-      if (!bone) throw new Error('Missing rabbit joint '+name);
+      if (!bone) throw new Error('Missing operator joint '+name);
       return bone;
     };
     this.hips = find('Hips');
@@ -109,17 +117,35 @@ export class RabbitMotion {
     this.neck = joint(find('Neck'));
     this.head = joint(find('Head'));
     this.palm = find('RightHand');
-    this.digits = ['Index','Middle','Ring','Pinky'].flatMap(name =>
+    this.digits = astra ? [] : ['Index','Middle','Ring','Pinky'].flatMap(name =>
       [.93,1.05,.65].map((angle,i) => {
         const bone = find('RightHand'+name+(i+1));
         const bind = bone.quaternion.clone();
         const across = new THREE.Vector3(1,0,0);
         return (curl: number) => bone.quaternion.setFromAxisAngle(across,curl*angle).premultiply(bind);
       }));
-    this.limbs = [limb(find,true),limb(find,false)];
-    this.tail = [1,2,3,4].map(n => joint(find('WA_Pony_C_0'+n)));
-    this.skirt = [joint(find('WA_Skirt_F_01')),joint(find('WA_Skirt_B_01'))];
-    this.coat = [joint(find('WA_Coat_B_01')),joint(find('WA_Coat_B_02'))];
+    this.limbs = [limb(find,true,astra),limb(find,false,astra)];
+    this.tail = astra ? [] : [1,2,3,4].map(n => joint(find('WA_Pony_C_0'+n)));
+    this.skirt = astra ? undefined : [joint(find('WA_Skirt_F_01')),joint(find('WA_Skirt_B_01'))];
+    this.coat = astra ? undefined : [joint(find('WA_Coat_B_01')),joint(find('WA_Coat_B_02'))];
+  }
+
+  // A returning operator may be crouched in the tunnel or already airborne.
+  // Snap to the current support state before the next animated frame.
+  resume(p: PlayerController) {
+    this.lastYaw = undefined;
+    this.running = this.drive = this.brake = this.look = this.bank = this.pivot = this.follow = 0;
+    this.impact = this.vertical = this.lastVy = this.strafe = this.fall = 0;
+    this.wasAirborne = false;
+    this.forward = 1;
+    this.crouch = +(p.locomotion === 'crouching' || p.locomotion === 'rolling');
+    this.jump = +(p.locomotion === 'airborne');
+    this.climb = +(p.locomotion === 'climbing');
+    this.ride = +(p.locomotion === 'riding');
+    this.glide = +(p.locomotion === 'gliding');
+    this.dash = +(p.locomotion === 'dodging');
+    this.hover = this.astra && p.hovering ? 1 : 0;
+    this.aim = p.chargeRatio;
   }
 
   update(p: PlayerController, dt: number) {
@@ -182,7 +208,7 @@ export class RabbitMotion {
     this.release = snap*(1-smoothstep(phase,.23,1))*clamp(1-this.climb-this.ride-this.glide-this.curl,0,1);
     const { strike, release, sweep, spin } = this;
     const windup = this.aim*(1-release);
-    const twist = strike*(spin ? .28 : lerp(-.38,.72,sweep))+.29*release-.14*windup;
+    const twist = strike*(spin ? .28 : lerp(-.38,.72,sweep))+.29*release-.14*windup+.16*this.hover;
     // Gliding caps the descent at 2.6 m/s. Settle the trailing wing and
     // make one softer contact, even if the pilot keeps moving forward.
     if (ground && this.wasAirborne && this.lastVy < -1) {
@@ -198,7 +224,9 @@ export class RabbitMotion {
     const rebound = ground ? this.impact*smoothstep(contact,.085,.22)*(1-smoothstep(contact,.22,.4)) : 0;
 
     const { stride, running: run, curl, climb, jump, glide, ride, dash } = this;
-    const fold = this.fold = Math.max(this.crouch,curl);
+    const hover = this.hover = this.astra ? damp(this.hover,+p.hovering,16,dt) : 0;
+    const kneel = this.fall = state === 'defeated' ? damp(this.fall,1,7,dt) : 0;
+    const fold = this.fold = Math.max(this.crouch,curl,kneel);
     const flight = glide + ride;
     // Feet settle before the folded sail and arms. Leaving toes pointed
     // during contact would lift the whole skin on the first planted frame.
@@ -218,7 +246,7 @@ export class RabbitMotion {
       + .111*fold + .056*load + .033*climb + .018*strike + .009*release + .017*Math.abs(drive)
       + .034*brake + .013*Math.abs(pivot);
     const lean = lerp(.032+.018*breath+.27*run*(1-.8*fold)+.58*fold+.4*dash+.18*jump+.38*flight+
-      .12*climb+.4*vault+.24*load-.08*rebound+.19*drive-.18*brake+.09*rise-.16*fall+airLean-.085*windup,1.23,curl);
+      .12*climb+.4*vault+.24*load-.08*rebound+.19*drive-.18*brake+.09*rise-.16*fall+airLean-.085*windup-.15*hover+.39*kneel,1.23,curl);
     // One delayed impulse shared by ear tips, fringe, coat and ponytail.
     this.follow = damp(this.follow,.1*run*sin(2*stride)+.14*drive+.18*rise-.2*load
       +.11*rebound-.21*brake+.12*strike+.14*release,14,dt);
@@ -236,7 +264,7 @@ export class RabbitMotion {
     this.chest(.42*lean+.12*strike-.10*push,.64*twist-.15*this.aim-.19*pivot+.15*look,
       -.11*run*this.strafe+.07*twist-bankRoll+.12*lateral);
     this.neck(-.24*lean,-.48*twist+.18*pivot+.26*look,-.027*rest*sin(t*1.36)+.48*bankRoll);
-    this.head(lerp(-.47*lean+.019*sin(t*2.94-.3)-.17*climb+.15*fold,.43,curl),
+    this.head(lerp(-.47*lean+.019*sin(t*2.94-.3)-.17*climb+.15*fold+.55*kneel,.43,curl),
       rest*(.104*sin(t*.92)+.026*sin(2*t))+.1*climb*this.strafe+.29*pivot+.49*look,.022*sin(t*2));
 
     const grasp = clamp(1-glide-climb-ride-curl,0,1);
@@ -257,13 +285,17 @@ export class RabbitMotion {
         ride*(-.8+.32*s)+.29*trailing+dash*(.62*s-.38),-1.76+.12*s,curl);
       const targetLower = lerp((knee-leg.lowerAngle+leg.upperAngle)*weight + jump*.88 + .17*rise-.42*fall +
         ride*(1.2-.17*s)+.45*trailing+.75*dash,2.15,curl);
-      const upper = -flex(-targetUpper,1.4);
-      const lower = flex(targetLower,1.82);
-      const side = .28*run*step*this.strafe + s*(.058*fold+.105*climb+.07*ride);
+      // The suspended foot trails the planted leg. Keep one knee soft and
+      // higher than the other, with pointed toes instead of parallel heels.
+      const suspended = hover*jump;
+      const floatKnee = .72-.54*s+.045*sin(2.5*t);
+      const upper = lerp(-flex(-targetUpper,1.4),-.03-.77*floatKnee,suspended);
+      const lower = lerp(flex(targetLower,1.82),floatKnee,suspended);
+      const side = .28*run*step*this.strafe + s*(.058*fold+.105*climb+.07*ride+(this.astra ? .092-.053*hover : 0));
       leg.thigh(upper,0,side);
       leg.shin(lower);
       // Level the soles on descent before support height is sampled again.
-      leg.ankle(lerp(-upper-lower+.36*run*lift,.25,Math.min(1,jump-fall+(ground ? 0 : glide)+ride+curl)),0,-side);
+      leg.ankle(.25*suspended+lerp(-upper-lower+.36*run*lift,.25,Math.min(1,jump-fall+(ground ? 0 : glide)+ride+curl)),0,-side);
       const forward = Math.max(0,-upper), behind = Math.max(0,upper);
       front = Math.max(front,forward);
       back = Math.max(back,behind);
@@ -273,6 +305,14 @@ export class RabbitMotion {
       leg.cuff(.13*run+.07*sin(4*t+s));
       leg.coat(.12*run+.25*flight+.067*sin(4.16*t+s),0,s*(.07+.13*fold));
 
+      if (leg.sides) {
+        const spread = s*(.065+.12*fold+.05*flight);
+        leg.sides.front(-.49*forward,0,spread);
+        leg.sides.back(.47*behind+.07*run,0,spread);
+        leg.sides.opening(-.38*forward+.035*sin(t*3+s),0,spread);
+        leg.sides.hem(.41*behind+.09*run+.095*hover+.23*sway,0,spread);
+      }
+
       // Keep the staff hand relatively quiet while the free arm counter-swings.
       const right = s < 0;
       const wave = run*s*sin(stride-.15)*(right ? .29 : .68)*this.forward;
@@ -281,28 +321,32 @@ export class RabbitMotion {
         - (right ? .14 : .39)*brake - .18*s*pivot;
       // Bring the shoulders forward to reach the .44 m wall standoff.
       // Set the hands on the lip first, then press down as the torso rises.
-      const plant = lerp(-1.45+.44*reach, -1.94 + .055*s,hook)+1.56*press;
+      const plant = lerp(-1.45+(this.astra ? .64 : .44)*reach, -1.94 + .055*s,hook)+1.56*press;
       leg.shoulder(0,-s*.50*climb,.10*s*climb);
-      leg.arm(lerp(lerp(arm,plant,climb),-1.89,curl),right ? .43*twist : 0,
-        s*(-.21-.025*climb+.19*brake+.82*glide+.22*ride+.14*fold+.36*strike+.31*fall+.14*load));
+      // Astra has narrower shoulders, longer forearms and a mitten grip.
+      // Keep the free hand cupped in front of the torso during a charge.
+      const gather = this.astra && !right ? Math.max(windup,.49*release) : 0;
+      const floatArm = hover*(right ? -.09 : .31);
+      leg.arm(lerp(lerp(arm-1.2*gather+floatArm,plant,climb),-1.89,curl),right ? .43*twist : -.24*gather,
+        s*((this.astra ? (right ? -.03 : -.13) : -.21)+hover*(right ? .035 : .34)-.025*climb+.19*brake+.82*glide+.22*ride+.14*fold+.36*strike+.31*fall+.14*load));
       const elbow = right ? -1.1-.23*this.aim+.45*strike+.4*release : -.31-.56*run-.32*strike;
       const pull = lerp(-.69-.22*reach,-.52,hook)-.31*press;
-      leg.elbow(lerp(lerp(elbow,pull,climb),-1.26,curl));
+      leg.elbow(lerp(lerp(elbow-.65*gather,pull,climb),-1.26,curl));
       leg.hand(lerp(right ? -.16 : .095,-.20-.47*press,climb));
       const flick = .14*Math.pow(Math.max(0,sin(t*2.7+.38*s)),18)*rest;
       const ear = -.33*run-.43*flight-.045*sin(t*3+s)-flick-1.8*fold-.42*curl-.28*climb;
-      leg.ear(ear,0,-s*(.041*sin(t*2.8+s)+.15*fold));
-      leg.tip(-.11*run+.075*sin(t*4.43+s)+flick-.4*fold-.3*curl-sway,0,.44*bankRoll+.16*pivot);
+      leg.ear?.(ear,0,-s*(.041*sin(t*2.8+s)+.15*fold));
+      leg.tip?.(-.11*run+.075*sin(t*4.43+s)+flick-.4*fold-.3*curl-sway,0,.44*bankRoll+.16*pivot);
       leg.lock(.12*run+.07*flight+.031*sin(t*4+s));
       leg.end(.09*sin(t*5+s)+.13*run+.58*sway);
     }
-    // In the palm's local frame +X points along the knuckles and +Z
+    // In the rabbit palm's local frame +X points along the knuckles and +Z
     // through the palm. Turn the thumb upwards while gripping the shaft.
-    this.palm.rotateY(-1.37*grasp);
-    this.skirt[0](-.53*front);
-    this.skirt[1](.69*back+.09*run);
-    this.coat[0](.7*back+.17*run+.25*flight+.047*sin(4*t));
-    this.coat[1](.1*run+.075*sin(4.2*t-.7)+.7*sway);
+    if (!this.astra) this.palm.rotateY(-1.37*grasp);
+    this.skirt?.[0](-.53*front);
+    this.skirt?.[1](.69*back+.09*run);
+    this.coat?.[0](.7*back+.17*run+.25*flight+.047*sin(4*t));
+    this.coat?.[1](.1*run+.075*sin(4.2*t-.7)+.7*sway);
     for (let i=0;i<this.tail.length;i++) {
       const wind = .055*sin(3.2*t-.83*i)+.105*run*cos(stride-1.14*i);
       this.tail[i](wind + (i===0 ? .38*run+.42*flight+.21*fold : .06*flight)+sway*(.57-.12*i),
