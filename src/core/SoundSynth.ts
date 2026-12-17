@@ -169,6 +169,17 @@ export class SoundSynth {
     this.layer(ctx, 'bandpass', 3600, 870, .52, .22 * gain, .14, .022);
   }
 
+  public playAstraPhase(phase: number): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    // Descend into the well, then invert the interval as the star ring opens.
+    const notes = phase === 2 ? [1175, 880, 587, 440] : [440, 659, 880, 1319];
+    notes.forEach((f, i) => {
+      this.layer(ctx, 'sine', f, f * .998, .88, .13, i * .115, .012);
+      this.layer(ctx, 'triangle', f * 2.01, f * 2, .28, .036, i * .115);
+    });
+  }
+
   public playSingularity(overload: boolean): void {
     const ctx = this.ensureContext();
     if (!ctx) return;

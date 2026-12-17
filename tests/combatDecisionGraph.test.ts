@@ -115,6 +115,8 @@ describe('Astra decisions', () => {
     expect(duel.sync(state, 0)).toBe(true);
     expect(duel.plan(target)).toBe('rain');
     expect(duel.release()).toBe('rain');
+    expect(duel.plan(target)).toBe('helix');
+    expect(duel.release()).toBe('helix');
     state.hp = 0;
     duel.sync(state, 0);
     expect(duel.plan(target)).toBeNull();

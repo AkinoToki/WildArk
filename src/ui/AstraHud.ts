@@ -4,6 +4,10 @@ import { astraLanding, type AstraEncounter } from '../combat/AstraEncounter';
 import type { PlayerController } from '../player/PlayerController';
 import './astra.css';
 
+const moves = {
+  pulse: '星矢', volley: '星矢齐射', well: '微型引力井',
+  horizon: '事件视界', rain: '奇点星陨', helix: '双螺旋斩波',
+};
 const phases = ['', 'I', 'II', 'III'];
 
 function text(el: HTMLElement, value: string) {
@@ -85,11 +89,14 @@ export class AstraHud {
       const interrupt = state.destroyed ? '挑战完成' : overloading ? '奇点过载' : stunned ? '伤害 ×1.6' :
         state.isFrozen ? '冻结' : state.isStasis ? '定影' : state.isBound ? '束缚' : '';
       const well = wellKind === 'major' ? '事件视界' : wellKind === 'minor' ? (phase === 3 ? '星陨' : '引力井') : '';
-      const action = encounter.casting ? '水晶展开' : state.resistsControl ? '控制抗性' : '首领挑战';
+      const move = encounter.telegraphedMove;
+      const action = move ? moves[move] : encounter.sweeping ? moves.helix : state.resistsControl ? '控制抗性' : '首领挑战';
       text(this.phase, phases[phase]);
       text(this.label, interrupt || well || action);
       const counter = player.activePhase === 'kinetic' ? '近战将晶簇击入黑洞' : '按 3 切换动能 · 近战将晶簇击入黑洞';
-      text(this.guide, well && !interrupt ? counter : '');
+      const hint = encounter.sweeping || move === 'helix' ? '跳过蓝色弧刃，或迎刃翻滚' :
+        well ? counter : move === 'rain' ? '远离脚下星阵' : move === 'volley' ? '侧闪或用斥力弹板反击' : '';
+      text(this.guide, interrupt ? '' : hint);
       const hp = state.hp + ' / ' + state.maxHp;
       if (hp !== this.health.textContent) {
         this.health.textContent = hp;

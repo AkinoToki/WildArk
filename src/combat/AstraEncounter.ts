@@ -1,3 +1,5 @@
+import { AstraHelix } from './AstraHelix';
+import { AstraRegalia } from '../visuals/AstraRegalia';
 import * as THREE from 'three';
 import { canCombatUnitAct } from '../arts/ChemistryEngine';
 import type { PhysicsWorld, SandboxBody } from '../physics/PhysicsWorld';
@@ -27,6 +29,10 @@ export class AstraEncounter {
   private readonly origin = new THREE.Vector3();
   private readonly shot = new THREE.Vector3();
   private flare?: AstraFlare;
+  private regalia?: AstraRegalia;
+  private helix?: AstraHelix;
+  private tempo = 1;
+  private announcedPhase = 1;
   private rig?: Pose;
   private loading?: Promise<void>;
   private requested = false;
@@ -48,6 +54,7 @@ export class AstraEncounter {
     this.root.add(this.feet);
   }
 
+  get sweeping() { return !!this.helix?.active; }
   get phase() { return this.duel.phase; }
   get poise() { return this.duel.poise; }
   get broken() { return this.duel.broken; }
@@ -71,6 +78,8 @@ export class AstraEncounter {
       this.flare = new AstraFlare();
       this.flare.root.scale.setScalar(poseScale);
       this.feet.add(rig.root, this.flare.root);
+      this.regalia = new AstraRegalia(rig.root);
+      this.helix = new AstraHelix(this.physics);
       this.rig = rig;
     }).catch(error => {
       console.warn('Astra could not load.', error);
@@ -85,6 +94,9 @@ export class AstraEncounter {
     this.failed = this.requested = false;
     this.flare?.update(0, false);
     this.rig?.reset();
+    this.regalia?.reset();
+    this.helix?.clear();
+    this.tempo = this.announcedPhase = 1;
     this.root.rotation.set(0, 0, 0);
     this.feet.rotation.set(0, 0, 0);
     this.brain.reset();
@@ -108,7 +120,7 @@ export class AstraEncounter {
     const transitioned = this.duel.sync(state, dt);
     const ready = this.canAct(player);
     if (transitioned || !ready) this.interrupt(player);
-    const channeling = this.wellKind === 'major' || (this.phase === 3 && !!this.wellKind);
+    const channeling = this.sweeping || this.wellKind === 'major' || (this.phase === 3 && !!this.wellKind);
     this.recovery = Math.max(0, this.recovery - dt);
     const wasCasting = this.brain.clip === 'Boss_Flare';
     const dx = player.position.x - this.brain.x, dz = player.position.z - this.brain.z;
@@ -120,9 +132,12 @@ export class AstraEncounter {
     const advancing = ready && !this.recovery && (!channeling || wasCasting);
     // Choose on the first wind-up tick only. A release commits the move, but
     // its height and animation still belong to this cast until the clip ends.
-    if (advancing && this.brain.willCast(dt)) this.castingMove = this.duel.plan(context);
+    if (advancing && this.brain.willCast(dt)) {
+      this.castingMove = this.duel.plan(context);
+      this.tempo = this.duel.tempo;
+    }
     const raising = this.castingMove === 'horizon';
-    this.brain.update(dt, state, player.position, advancing, 1, this.duel.stance(context, false));
+    this.brain.update(dt, state, player.position, advancing, this.tempo, this.duel.stance(context, false));
     const cast = this.brain.clip === 'Boss_Flare';
     if (!cast) this.castingMove = null;
     if (!wasCasting && cast) player.sound.playReady('cryo');
@@ -157,6 +172,7 @@ export class AstraEncounter {
   private interrupt(player: Actor) {
     this.brain.update(0, this.unit!.state, player.position, false);
     this.castingMove = null;
+    this.helix?.clear();
     this.gravity.clear(true);
   }
 
@@ -173,6 +189,9 @@ export class AstraEncounter {
         this.physics.spawnEnemyProjectile(this.origin, this.shot, {owner: this.unit!, style: 'astra'});
       }
       player.sound.playCast('cryo', true);
+    } else if (move === 'helix') {
+      this.helix!.start(this.root.position, this.shot.copy(this.brain.aim));
+      player.sound.playCast('kinetic', true);
     } else {
       this.gravity.spawn(move, move === 'horizon' ? center : this.shot.copy(this.brain.aim));
       player.sound.playSingularity(false);
@@ -184,7 +203,8 @@ export class AstraEncounter {
     const { state } = this.unit;
     // The Rapier tick can still interrupt the cast or cancel a ground wave.
     if (this.duel.sync(state, 0) || !this.canAct(player)) this.interrupt(player);
-    const aerial = this.phase === 3 && this.wellKind === 'minor';
+    const aerial = this.sweeping || (this.phase === 3 && this.wellKind === 'minor');
+    this.helix?.update(dt, player, highEffects);
     if (this.gravity.afterStep(dt, player, highEffects)) {
       const damage = this.duel.overload(state);
       this.physics.callbacks.onFloatingNumber(this.root.position.clone().setY(this.root.position.y + 1.5),
@@ -196,21 +216,27 @@ export class AstraEncounter {
       this.interrupt(player);
     }
     // The opening wind-up already includes .75 seconds of grounded idle.
-    if (aerial && !this.wellKind && this.canAct(player)) this.recovery = 1.75;
+    if (aerial && !this.sweeping && !this.wellKind && this.canAct(player)) this.recovery = 1.75;
     if (state.destroyed) {
       if (this.lastHp > 0) {
         this.lastHp = 0;
         this.flare.update(0, false);
-        this.physics.spawnBurst(this.root.position, 0x338aff, highEffects ? 48 : 12);
+        this.regalia?.defeat(this.physics.scene, this.root.position, highEffects);
         player.sound.playShatter();
       }
+      this.regalia?.tickDefeat(dt);
       if (player.lockedTarget === this.unit) player.lockedTarget = null;
       return;
+    }
+    if (this.phase !== this.announcedPhase && this.inRange(player.position) && player.hp > 0) {
+      this.announcedPhase = this.phase;
+      player.sound.playAstraPhase(this.phase);
     }
     this.flash = state.hp < this.lastHp ? 1 : Math.max(0, this.flash - dt * 6);
     this.lastHp = state.hp;
     this.flare.update(this.brain.flareTime, highEffects);
     this.rig.update(dt, this.brain.clip, this.flash, sun, this.brain.flareTime, this.brain.backing);
+    this.regalia?.update(dt, this.phase, this.brain.flareTime, !this.canAct(player), highEffects);
     if (this.brain.fired && this.canAct(player)) this.fire(player);
   }
 }

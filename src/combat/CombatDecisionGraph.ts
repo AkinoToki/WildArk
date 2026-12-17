@@ -64,13 +64,15 @@ export class CombatDecisionGraph<M extends string> {
     this.readyAt.clear();
   }
 
+  executions(id: M) { return this.counts.get(id) ?? 0; }
+
   private ready(id: M) { return this.elapsed + 1e-6 >= (this.readyAt.get(id) ?? 0); }
 
   private matches(ctx: CombatContext, id: M, mask?: Condition<M>): boolean {
     return !mask || (within(ctx.distance, mask.distance)
       && within(Math.abs(ctx.targetAngle ?? 0), mask.targetAngle)
       && within(ctx.selfHealth ?? 1, mask.selfHealth)
-      && within(this.counts.get(id) ?? 0, mask.skillExecutionCount)
+      && within(this.executions(id), mask.skillExecutionCount)
       && (mask.firstDecision === undefined || mask.firstDecision === (this.last === null))
       && (mask.cooldownReady === undefined || this.ready(mask.cooldownReady))
       && (!mask.tags || mask.tags.every(tag => ctx.tags?.includes(tag))));

@@ -2,7 +2,7 @@ import { canCombatUnitAct } from '../arts/ChemistryEngine';
 import { CombatDecisionGraph, combatStance, type MoveRule } from './CombatDecisionGraph';
 import type { SandboxEntityState } from '../arts/types';
 
-export type AstraMove = 'pulse' | 'well' | 'horizon' | 'rain' | 'volley';
+export type AstraMove = 'pulse' | 'well' | 'horizon' | 'rain' | 'volley' | 'helix';
 export const astraHp = 900;
 export const breakDuration = 4.5;
 export interface AstraContext {
@@ -40,6 +40,7 @@ const skills: Record<1 | 2 | 3, readonly Skill[]> = {
   2: [{ id: 'horizon', weight: 5, cooldown: 12, modifiers: [opener] }, volley, pulse],
   3: [
     { id: 'rain', weight: 6, cooldown: 9, modifiers: [opener] },
+    { id: 'helix', weight: 5, cooldown: 8, modifiers: [followUp] },
     volley, pulse,
   ],
 };
@@ -83,6 +84,14 @@ export class AstraDuel {
   }
 
   get next(): AstraMove { return this.preview().id; }
+
+  // Keep the opening lesson and phase introductions at the original tempo.
+  get tempo() {
+    const move = this.pending?.id;
+    if (move === 'volley') return 1.35;
+    if (move === 'horizon' && this.graph.executions(move)) return .85;
+    return 1;
+  }
 
   release(): AstraMove {
     const move = this.preview();

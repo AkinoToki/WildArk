@@ -356,3 +356,42 @@ describe('Astra move intent', () => {
     expect(astra.wellKind).toBeNull();
   });
 });
+
+describe('Astra · third phase', () => {
+  it('signals the new phase once and stops a real twin sweep on a release-frame bind', async () => {
+    const chime = vi.spyOn(player.sound,'playAstraPhase');
+    await astra.summon();
+    tick();
+    const unit = astra.unit!;
+    unit.state.hp = 270;
+    tick(270+150);
+    expect(chime).toHaveBeenCalledExactlyOnceWith(3);
+    expect(astra.wellKind).toBe('minor');
+    player.position.x += 10;
+    for (let i=0; i<620 && !astra.sweeping; i++) tick();
+    expect(astra.sweeping).toBe(true);
+    expect(world.scene.getObjectByName('Astra · Helix')).toBeDefined();
+    expect(unit.mesh.getObjectByName('Astra · Infinity')?.visible).toBe(true);
+    tick(48);
+    astra.beforeStep(dt,player);
+    world.step(dt,player.damage);
+    unit.state.isBound = true;
+    unit.state.boundTimer = 2;
+    astra.afterStep(dt,player,sun,true);
+    expect(astra.sweeping).toBe(false);
+    expect(unit.mesh.getObjectByName('Astra · Infinity')?.visible).toBe(false);
+    expect(world.scene.getObjectByName('Astra · Helix')).toBeUndefined();
+    expect(chime).toHaveBeenCalledTimes(1);
+  });
+
+  it('plays victory stars in world space exactly once and recycles them after the sky clears', async () => {
+    await astra.summon();
+    tick();
+    world.destroyBody(astra.unit!);
+    tick();
+    const stars = () => world.scene.children.filter(obj => obj.name === 'Astra · Stars');
+    expect(stars()).toHaveLength(1);
+    tick(159);
+    expect(stars()).toHaveLength(0);
+  });
+});
