@@ -41,7 +41,7 @@ export class PrtsHud {
   private floatingLabels: FloatingLabel[] = [];
   private toasts: { el: HTMLDivElement; life: number }[] = [];
 
-  public onStartClick?: (lake: boolean) => void;
+  public onStartClick?: (destination: 'lake' | 'field' | 'astra') => void;
   public onSelectPhaseFromWheel?: (phase: PhaseId) => void;
   public onTimeModeChange?: (mode: TimeOfDayMode) => void;
   public onToggleGiIbl?: () => boolean;
@@ -77,6 +77,13 @@ export class PrtsHud {
               <path d="M10 1v3M5 8l5-4 5 4H5Zm2 1-1 7m7-7 1 7M2 18l4-1 4 1 4-1 4 1M1 12l3-1m12 0 3 1"/>
             </svg>
             寒湖复航 <span>Z-02</span>
+          </button>
+          <button class="wa-deploy-btn wa-astra-btn" id="wa-astra-btn" disabled>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M12 0 15 9 24 12 15 15 12 24 9 15 0 12 9 9Z"/>
+              <path d="M20 0 21 3 24 4 21 5 20 8 19 5 16 4 19 3Z"/>
+            </svg>
+            首领挑战 <span>ASTRA</span>
           </button>
           </div>
           <div class="wa-disclaimer">明日方舟非官方同人作品　·　免费非营利</div>
@@ -211,10 +218,10 @@ export class PrtsHud {
       this.setMuteVisual(!enabled);
     });
 
-    for (const id of ['wa-deploy-btn', 'wa-lake-btn']) {
+    for (const id of ['wa-deploy-btn', 'wa-lake-btn', 'wa-astra-btn']) {
       hudWrap.querySelector('#'+id)!.addEventListener('click', () => {
         this.hideTitle();
-        this.onStartClick?.(id === 'wa-lake-btn');
+        this.onStartClick?.(id === 'wa-astra-btn' ? 'astra' : id === 'wa-lake-btn' ? 'lake' : 'field');
       });
     }
 
@@ -365,6 +372,7 @@ export class PrtsHud {
     button.querySelector('span')!.textContent = 'DEPLOY';
     button.disabled = false;
     this.titleEl.querySelector<HTMLButtonElement>('#wa-lake-btn')!.disabled = false;
+    this.titleEl.querySelector<HTMLButtonElement>('#wa-astra-btn')!.disabled = false;
     if (!hasClip) this.hintsEl.querySelector('#wa-clip-hint')?.remove();
   }
 

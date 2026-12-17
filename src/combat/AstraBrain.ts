@@ -1,0 +1,111 @@
+import { canCombatUnitAct } from '../arts/ChemistryEngine';
+import type { SandboxEntityState } from '../arts/types';
+import asset from '../assets/characters/wildark-astra/asset.json';
+
+export type AstraClip = 'Idle' | 'Walk' | 'Run' | 'Strafe_L' | 'Strafe_R' | 'Boss_Flare';
+
+const clips = Object.fromEntries(asset.clips.map(clip => [clip.name, clip]));
+export const astraHeight = 1.6;
+export const astraScale = astraHeight / asset.height_m;
+export const flareDuration = clips.Boss_Flare.duration_s;
+export const flareRelease = 1.65;
+const leash = 4.5;
+const opening = .75;
+// Between casts, settle briefly, sidestep for two strides and close at a run then a walk.
+const walk = clips.Walk.duration_s;
+const approach = walk + clips.Run.duration_s;
+const reposition = approach + 2 * clips.Strafe_L.duration_s;
+const recovery = reposition + .3;
+
+/** Uses world time. The rig and collision body follow the same planar position. */
+export class AstraBrain {
+  x: number;
+  z: number;
+  yaw = 0;
+  clip: AstraClip = 'Idle';
+  flareTime = 0;
+  fired = false;
+  private side = 1;
+  private movement: 'watch' | 'approach' | 'circle' = 'watch';
+  // Negative while repositioning, non-negative during the one-shot animation.
+  private clock = -opening;
+
+  constructor(private readonly homeX: number, private readonly homeZ: number) {
+    this.x = homeX;
+    this.z = homeZ;
+  }
+
+  reset(): void {
+    this.x = this.homeX;
+    this.z = this.homeZ;
+    this.yaw = 0;
+    this.side = 1;
+    this.cancel();
+  }
+
+  private cancel(): void {
+    this.clip = 'Idle';
+    this.movement = 'watch';
+    this.clock = -opening;
+    this.flareTime = 0;
+    this.fired = false;
+  }
+
+  update(dt: number, state: SandboxEntityState, player: { x: number; y: number; z: number }, active: boolean): void {
+    if (!active || !canCombatUnitAct(state)) {
+      this.cancel();
+      return;
+    }
+
+    this.fired = false;
+    if (dt <= 0) return;
+    const dx = player.x - this.x, dz = player.z - this.z;
+    const distance = Math.hypot(dx, dz);
+    if (distance > .001) this.yaw = Math.atan2(dx, dz);
+
+    const before = this.clock;
+    this.clock += dt;
+    if (this.clock < 0) {
+      this.move(dt, distance);
+      return;
+    }
+    this.clip = 'Boss_Flare';
+    this.flareTime = this.clock;
+    this.fired = before < flareRelease && this.clock >= flareRelease;
+    if (this.clock >= flareDuration) {
+      this.clock -= flareDuration + recovery;
+      this.side *= -1;
+      this.movement = 'approach';
+      this.clip = 'Idle';
+      this.flareTime = 0;
+    }
+  }
+
+  private move(dt: number, distance: number): void {
+    if (this.movement === 'watch' || this.clock < -reposition || distance < 1) {
+      this.clip = 'Idle';
+      return;
+    }
+    let x = this.x - this.homeX, z = this.z - this.homeZ;
+    let fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
+    const atEdge = Math.hypot(x, z) > 3.6 && x * fx + z * fz > 0;
+    // Once close, finish circling for this cycle. Rechecking an exact distance
+    // every frame would alternate walking and strafing along the boundary.
+    if (distance < 3.5 || atEdge) this.movement = 'circle';
+    if (this.clock < -approach || this.movement === 'circle') {
+      // A +Z-facing rig has local left along +X. Turn back before a sideways step
+      // runs directly out of the arena and leaves the feet sliding in place.
+      if ((x * fz - z * fx) * this.side > 3.5) this.side *= -1;
+      this.clip = this.side > 0 ? 'Strafe_L' : 'Strafe_R';
+      [fx, fz] = [fz * this.side, -fx * this.side];
+    } else {
+      this.clip = this.clock < -walk || distance > 8 ? 'Run' : 'Walk';
+    }
+    const step = dt * astraScale * clips[this.clip].reference_speed_m_s;
+    x += fx * step;
+    z += fz * step;
+    const limit = leash / Math.max(leash, Math.hypot(x, z));
+    this.x = this.homeX + x * limit;
+    this.z = this.homeZ + z * limit;
+  }
+}

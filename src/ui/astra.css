@@ -1,0 +1,37 @@
+.wa-deploy-btn.wa-astra-btn {
+  background: #123eae; color: #fff; border-color: var(--ink); gap: 10px;
+}
+.wa-astra-btn svg { margin-left: 0; color: #c2edff; }
+.wa-astra-btn span { color: #aee9ff; }
+.wa-astra-btn:enabled:hover { background: #1559de; }
+.wa-astra-active .wa-compass { visibility: hidden; }
+.wa-astra-bar:not([hidden]) {
+  position: absolute; top: 14px; left: 50%; transform: translateX(-50%);
+  width: clamp(270px, calc(100vw - 840px), 490px); height: 52px;
+  background: linear-gradient(110deg, #02143aed, #102251eb);
+  color: #fff; border-left: 3px solid #7de8ff;
+  clip-path: polygon(0 0,100% 0,100% calc(100% - 11px),calc(100% - 11px) 100%,0 100%);
+  display: grid; grid-template-columns: 34px 1fr; gap: 10px; padding: 8px 17px 8px 9px;
+  align-items: center;
+}
+.wa-astra-info { display: flex; align-items: baseline; gap: 10px; }
+.wa-astra-info b { font: 900 15px var(--font-ui); letter-spacing: .17em; }
+.wa-astra-info span { color: #b3e6ff; font: 600 11px var(--font-ui); }
+.wa-astra-info strong { margin-left: auto; font: 700 11px var(--font-mono); }
+.wa-astra-track { margin-top: 5px; background: #4e6291; height: 6px; }
+.wa-astra-track i {
+  display: block; height: 100%; transform-origin: left;
+  background: linear-gradient(90deg,#1559ec,#41bbff 80%,#bcf6ff);
+}
+.wa-astra-tip {
+  position:absolute; left:50%; bottom:27%; transform:translateX(-50%); white-space:nowrap;
+  background:#06163de8; border-left:3px solid #80dcff; padding:6px 12px;
+  font: 700 13px var(--font-ui); color:#eef9ff;
+}
+@media (max-width: 1110px) {
+  .wa-astra-bar:not([hidden]) { top: 104px; width: min(78vw, 366px); }
+  .wa-shortcuts { display:none; }
+}
+@media (max-width: 490px) {
+  .wa-astra-bar:not([hidden]) { top: 126px; width: 92vw; }
+}

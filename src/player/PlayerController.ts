@@ -853,7 +853,7 @@ export class PlayerController {
     const close = aiming ? 0 : 1 - THREE.MathUtils.smoothstep(reach, 2.4, 5.8);
     const focusHeight = this.hp <= 0 ? 1.03 : 1.75 - this.cameraDrop - .52 * close;
     const lookAt = this.position.clone().add(new THREE.Vector3(0, focusHeight, 0));
-    if (this.lockedTarget && !aiming) {
+    if (this.lockedTarget && !this.lockedTarget.state.destroyed && !aiming) {
       const tPos = this.physics.getBodyPos(this.lockedTarget);
       lookAt.lerp(tPos, 0.45 - .24 * close);
     } else if (aiming) {

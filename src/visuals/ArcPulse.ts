@@ -6,13 +6,13 @@ type Point = [number, number, number];
 const tau = Math.PI * 2;
 const polar = (a: number, r: number, z: number): Point => [Math.cos(a) * r, Math.sin(a) * r, z];
 
-function buildPulse(returning: boolean) {
+function buildPulse(returning: boolean, astral = false) {
   const ink = new THREE.Color(0x181c2c);
-  const shade = new THREE.Color(returning ? 0xb4640d : 0x9e1344);
-  const glass = new THREE.Color(returning ? 0xffb210 : 0xff1942).multiplyScalar(1.35);
-  const flare = new THREE.Color(returning ? 0x00bad5 : 0xff6537).multiplyScalar(2.15);
+  const shade = new THREE.Color(returning ? 0xb4640d : astral ? 0x002fa7 : 0x9e1344);
+  const glass = new THREE.Color(returning ? 0xffb210 : astral ? 0x1e64ff : 0xff1942).multiplyScalar(1.35);
+  const flare = new THREE.Color(returning ? 0x00bad5 : astral ? 0x38bdff : 0xff6537).multiplyScalar(2.15);
   const stream = returning ? new THREE.Color(0x00acd0) : glass;
-  const white = new THREE.Color(returning ? 0xfff6ac : 0xffe1ae).multiplyScalar(3);
+  const white = new THREE.Color(returning ? 0xfff6ac : astral ? 0xe0e7ff : 0xffe1ae).multiplyScalar(3);
   const positions: number[] = [], colours: number[] = [];
   function face(a: Point, b: Point, c: Point, colour: THREE.Color, fade = [1, 1, 1]) {
     positions.push(...a, ...b, ...c);
@@ -90,27 +90,29 @@ const light = new THREE.MeshBasicMaterial({
 const forward = new THREE.Vector3(0, 0, 1);
 const direction = new THREE.Vector3();
 const spare: THREE.Mesh[] = [];
-let incoming: ReturnType<typeof buildPulse>, outgoing: ReturnType<typeof buildPulse>;
+let incoming: ReturnType<typeof buildPulse>, outgoing: ReturnType<typeof buildPulse>, star: ReturnType<typeof buildPulse>;
 
-export function createArcPulse(): THREE.Mesh {
-  incoming ??= buildPulse(false);
-  const mesh = spare.pop() ?? new THREE.Mesh(incoming.crystal, field)
-    .add(new THREE.Mesh(incoming.ribbons, light));
+export function createArcPulse(astral = false): THREE.Mesh {
+  const shape = astral ? (star ??= buildPulse(false, true)) : (incoming ??= buildPulse(false));
+  const mesh = spare.pop() ?? new THREE.Mesh(shape.crystal, field)
+    .add(new THREE.Mesh(shape.ribbons, light));
   mesh.name = 'Arc pulse';
   mesh.position.set(0, 0, 0);
   mesh.quaternion.identity();
-  mesh.geometry = incoming.crystal;
+  mesh.geometry = shape.crystal;
   const tail = mesh.children[0] as THREE.Mesh;
-  tail.geometry = incoming.ribbons;
+  tail.geometry = shape.ribbons;
   tail.rotation.z = 0;
   return mesh;
 }
 
 export function updateArcPulse(mesh: THREE.Mesh, velocity: THREE.Vector3, reflected: boolean, dt: number): void {
   const tail = mesh.children[0] as THREE.Mesh;
-  const shape = reflected ? (outgoing ??= buildPulse(true)) : incoming;
-  mesh.geometry = shape.crystal;
-  tail.geometry = shape.ribbons;
+  if (reflected) {
+    outgoing ??= buildPulse(true);
+    mesh.geometry = outgoing.crystal;
+    tail.geometry = outgoing.ribbons;
+  }
   if (velocity.lengthSq() <= 1e-10) return;
   mesh.quaternion.setFromUnitVectors(forward, direction.copy(velocity).normalize());
   tail.rotation.z -= 9 * dt;

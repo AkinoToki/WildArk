@@ -1,0 +1,99 @@
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import * as THREE from 'three';
+import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
+import { AstraRig } from '../src/visuals/AstraRig';
+
+let asset: GLTF;
+let rig: AstraRig;
+let skin: THREE.SkinnedMesh;
+
+beforeAll(async () => {
+  const moduleName = 'node:fs/promises';
+  const fs: { readFile(path: URL): Promise<Uint8Array> } = await import(moduleName);
+  const url = new URL('../src/assets/characters/wildark-astra/Web/WildArk-Astra-Web.glb', import.meta.url);
+  const bytes = new Uint8Array(await fs.readFile(url));
+  // Exercise the shipped mesh, skin and animation tracks. Only image decoding needs a browser.
+  const loader = new GLTFLoader().register(() => ({
+    name: 'HeadlessTexture',
+    loadTexture: async () => new THREE.Texture(),
+  }));
+  asset = await loader.parseAsync(bytes.buffer, '');
+  rig = new AstraRig(asset);
+  skin = rig.root.getObjectByName('WA_Astra') as THREE.SkinnedMesh;
+});
+
+beforeEach(() => rig.reset());
+
+function point(name: string) {
+  return skin.skeleton.getBoneByName(name)!.getWorldPosition(new THREE.Vector3());
+}
+
+describe('Web Astra rig', () => {
+  it('retains the painted skin and its 93 bones, with the soles at the encounter origin', () => {
+    expect(skin.material).toBeInstanceOf(THREE.MeshBasicMaterial);
+    expect((skin.material as THREE.MeshBasicMaterial).side).toBe(THREE.DoubleSide);
+    expect(skin.geometry.index!.count / 3).toBe(31499);
+    expect(skin.skeleton.bones).toHaveLength(93);
+    expect(rig.root.scale.toArray()).toEqual([1.6, 1.6, 1.6]);
+    rig.root.updateMatrixWorld(true);
+    const bounds = new THREE.Box3().setFromObject(skin, true);
+    expect(bounds.min.y).toBeCloseTo(0, 3);
+    expect(bounds.max.y).toBeGreaterThan(1.55);
+    expect(bounds.max.y).toBeLessThan(1.61);
+    expect(point('mixamorigLeftToeBase').z).toBeGreaterThan(point('mixamorigLeftFoot').z);
+  });
+
+  it.each(['Idle', 'Walk', 'Run', 'Strafe_L', 'Strafe_R'] as const)(
+    'loops %s at the authored speed without translating the parent', clip => {
+      const duration = THREE.AnimationClip.findByName(asset.animations, clip).duration;
+      const bone = clip === 'Idle' ? 'mixamorigHead' : 'mixamorigRightFoot';
+      rig.update(.25, clip, 0);
+      const start = point(bone);
+      rig.update(.18, clip, 0);
+      const delta = point(bone).sub(start);
+      if (clip === 'Idle') expect(delta.length()).toBeGreaterThan(.0005);
+      if (clip === 'Walk' || clip === 'Run') expect(delta.z).toBeGreaterThan(.08);
+      if (clip === 'Strafe_L') expect(delta.x).toBeGreaterThan(.18);
+      if (clip === 'Strafe_R') expect(delta.x).toBeLessThan(-.18);
+      rig.update(duration - .18, clip, 0);
+      expect(point(bone).distanceTo(start)).toBeLessThan(1e-5);
+      expect(rig.root.position.length()).toBe(0);
+    },
+  );
+
+  it('opens both hands and all four crystals, holds the last flare frame and can replay', () => {
+    const crystals = ['OuterL', 'InnerL', 'OuterR', 'InnerR'].map(side => 'WA_Crystal_' + side + '_02');
+    const start = crystals.map(point);
+    const left = point('mixamorigLeftHand'), right = point('mixamorigRightHand');
+    rig.update(1.65, 'Boss_Flare', 0);
+    const peak = point('mixamorigLeftHand');
+    expect(peak.y - left.y).toBeGreaterThan(.25);
+    expect(point('mixamorigRightHand').y - right.y).toBeGreaterThan(.20);
+    crystals.forEach((name, i) => expect(point(name).distanceTo(start[i])).toBeGreaterThan(.01));
+    rig.update(1.15, 'Boss_Flare', 0);
+    const end = point('mixamorigLeftHand');
+    expect(end.y).toBeLessThan(peak.y - .25);
+    rig.update(1.65, 'Boss_Flare', 0);
+    expect(point('mixamorigLeftHand').distanceTo(end)).toBeLessThan(1e-5);
+    rig.update(.25, 'Idle', 0);
+    rig.update(1.65, 'Boss_Flare', 0);
+    expect(point('mixamorigLeftHand').distanceTo(peak)).toBeLessThan(1e-5);
+  });
+
+  it('interrupts a blend continuously, freezes at zero world time and resets in place', () => {
+    rig.update(.06, 'Run', 0);
+    const hand = point('mixamorigLeftHand');
+    rig.update(.00001, 'Strafe_L', 0);
+    const turning = point('mixamorigLeftHand');
+    expect(turning.distanceTo(hand)).toBeLessThan(.001);
+    rig.update(0, 'Idle', 1);
+    expect(point('mixamorigLeftHand').distanceTo(turning)).toBe(0);
+    rig.reset();
+    const idle = point('mixamorigLeftHand');
+    expect(idle.distanceTo(turning)).toBeGreaterThan(.01);
+    rig.update(1.65, 'Boss_Flare', 0);
+    rig.reset();
+    expect(point('mixamorigLeftHand').distanceTo(idle)).toBeLessThan(1e-5);
+    expect(rig.root.getObjectsByProperty('isSkinnedMesh', true)).toEqual([skin]);
+  });
+});

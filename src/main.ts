@@ -33,6 +33,11 @@ import { HighlightBloom } from './visuals/HighlightBloom';
 import { OperatorRig } from './visuals/OperatorRig';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import rabbitUrl from './assets/characters/wildark-rabbit/Web/WildArk-Rabbit-Web.glb?url';
+import astraUrl from './assets/characters/wildark-astra/Web/WildArk-Astra-Web.glb?url';
+import { modelUrl } from './core/ModelAsset';
+import { AstraEncounter, astraLanding } from './combat/AstraEncounter';
+import { AstraRig } from './visuals/AstraRig';
+import { AstraHud } from './ui/AstraHud';
 import { RabbitRig } from './visuals/RabbitRig';
 import { CastFlash } from './visuals/CastFlash';
 import { ImpactFeedback } from './visuals/ImpactFeedback';
@@ -98,7 +103,7 @@ async function bootstrap(): Promise<void> {
   const weatherBursts = new WeatherBursts(scene);
   let highEffects = true;
   const input = new InputManager(renderer.domElement);
-  const rabbit = new GLTFLoader().loadAsync(rabbitUrl).catch(error => {
+  const rabbit = modelUrl(rabbitUrl).then(url => new GLTFLoader().loadAsync(url)).catch(error => {
     console.warn('Unable to load the Web rabbit. Using the field operator.', error);
     return null;
   });
@@ -155,6 +160,12 @@ async function bootstrap(): Promise<void> {
   scene.add(foliage.group, plants.group, grassFire.mesh, belt);
 
   const arena = new SandboxArena(scene, physics, mats);
+  const operatorLighting = { sun: atmosphere.sunLight, flash: feedback.light, time: foliage.time };
+  const astra = new AstraEncounter(physics, async () => {
+    const asset = await new GLTFLoader().loadAsync(await modelUrl(astraUrl));
+    return new AstraRig(asset, operatorLighting);
+  });
+  const astraHud = new AstraHud(app, scene);
   const lakeHud = new LakeHud(app);
   const machines = new LakeMachinery(scene);
   const trial = new LakeTrial();
@@ -178,6 +189,7 @@ async function bootstrap(): Promise<void> {
     foliage.wind.reset();
     sound.reset();
     arena.rebuild();
+    astra.reset();
     trial.reset(machines.mount(physics));
     bridge.reset();
     physics.world.updateSceneQueries();
@@ -200,7 +212,7 @@ async function bootstrap(): Promise<void> {
   let rig: RabbitRig | OperatorRig;
   rabbit.then(asset => {
     try {
-      rig = asset ? new RabbitRig(player, asset, { sun: atmosphere.sunLight, flash: feedback.light, time: foliage.time })
+      rig = asset ? new RabbitRig(player, asset, operatorLighting)
                   : new OperatorRig(player);
     } catch (error) {
       console.warn('Unexpected rabbit rig. Using the field operator.',error);
@@ -235,7 +247,15 @@ async function bootstrap(): Promise<void> {
   });
 
   // Wire UI interactions
-  let lakeStart = false;
+  let destination: 'field' | 'lake' | 'astra' = 'field';
+  function startAtAstra() {
+    player.position.copy(astraLanding);
+    player.yaw = player.group.rotation.y = 0;
+    player.pitch = .20;
+    camera.position.copy(astraLanding).add(new THREE.Vector3(.35, 4.1, 7.64));
+    camera.lookAt(astraLanding.x, 1.5, astraLanding.z - 2.7);
+    void astra.summon();
+  }
   function startAtLake() {
     player.position.set(-22.6, 0, 16.7);
     player.yaw = .12;
@@ -246,20 +266,22 @@ async function bootstrap(): Promise<void> {
     player.setPhase('cryo');
   }
 
-  hud.onStartClick = (lake) => {
+  hud.onStartClick = (start) => {
     // Keep title-screen lighting changes out of the field reaction log.
     hud.clearTransient();
-    lakeStart = lake;
+    destination = start;
     player.group.visible = true;
     camera.fov = 60;
     camera.updateProjectionMatrix();
-    if (lakeStart) startAtLake();
+    if (start === 'lake') startAtLake();
+    else if (start === 'astra') startAtAstra();
     else camera.position.set(.35, 4.55, 29.78);
     input.requestLock();
     sound.playUiSwitch();
-    if (!lakeStart) hud.pushLog('C 蹲行　V 翻滚　向前贴墙攀爬　H 查看操作');
+    if (start === 'field') hud.pushLog('C 蹲行　V 翻滚　向前贴墙攀爬　H 查看操作');
+    if (start === 'astra') hud.pushLog('水晶展开时按 Space 闪避，或用凝霜打断施法');
     if (rig instanceof OperatorRig) hud.pushLog('兔耳干员载入失败，已启用备用模型');
-    else if (!lakeStart) hud.pushLog('地面站立时按 K 预览干员动作，移动鼠标可环绕观察');
+    else if (start === 'field') hud.pushLog('在 Z-05 靠近蓝色晶体，按 F 挑战 Astra');
   };
 
   hud.onSelectPhaseFromWheel = (phase) => {
@@ -372,7 +394,8 @@ async function bootstrap(): Promise<void> {
     if (snap.resetPressed) {
       resetArena();
       player.resetPosition();
-      if (lakeStart) startAtLake();
+      if (destination === 'lake') startAtLake();
+      if (destination === 'astra') startAtAstra();
       playerWaterRippleTimer = 0;
       hud.pushLog('PRTS 实验场已重置！所有物件、炮台与 SP 恢复初始状态');
       sound.playUiSwitch();
@@ -401,7 +424,10 @@ async function bootstrap(): Promise<void> {
       }
     }
 
+    astra.beforeStep(scaledDt, player);
     physics.step(scaledDt, player.damage);
+    astra.afterStep(scaledDt, player, atmosphere.liveSunColor, highEffects);
+    astraHud.update(astra, player, foliage.windTime, snap.interactPressed && !wheelOpen && !snap.resetPressed);
     const wasOnline = trial.online;
     trial.update(scaledDt, player, physics.bodies, snap.interactPressed && !wheelOpen && !snap.resetPressed);
     bridge.update(physics, trial.restored, player.position);
@@ -436,7 +462,8 @@ async function bootstrap(): Promise<void> {
           sound.playUiSwitch();
           hud.pushLog('活性源石晶簇共鸣：四相技力（SP）快速充能中');
         }
-      }
+      },
+      astra.engaged || (destination === 'astra' && !astra.failed)
     );
 
     feedback.update(scaledDt, rawDt, player);

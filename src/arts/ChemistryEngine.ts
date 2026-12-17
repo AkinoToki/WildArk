@@ -140,7 +140,7 @@ export function resolveStimulus(
         logMessage ??= `凝霜冻结液面：生成浮冰平台`;
       }
       if (has('CombatUnit')) {
-        if (entity.temperature <= RULES.thermal.freezeThreshold && !entity.isFrozen) {
+        if (entity.temperature <= RULES.thermal.freezeThreshold && !entity.isFrozen && !entity.resistsControl) {
           entity.isFrozen = true;
           tags.push('FROZEN');
           logMessage ??= `${entity.label} 被冻结！下次物理/重击将触发 2.5x 碎冰真伤`;
@@ -176,7 +176,7 @@ export function resolveStimulus(
       discoveredComboId ??= 'bio_regrow_scorched';
       logMessage ??= `生息催化焦土复绿，大地重现生机`;
     }
-    if (has('CombatUnit')) {
+    if (has('CombatUnit') && !entity.resistsControl) {
       entity.isBound = true;
       entity.boundTimer = stimulus.bioBindSec ?? (stimulus.tier === 't2' ? 4.0 : 2.0);
       tags.push('BOUND');
@@ -196,13 +196,16 @@ export function resolveStimulus(
   if (
     stimulus.phase === 'kinetic' &&
     stimulus.tier === 't2' &&
+    !entity.resistsControl &&
     (has('MovableBody') || has('CombatUnit'))
   ) {
     entity.isStasis = true;
     entity.stasisTimer = RULES.sandbox.stasisDurationSec;
     tags.push('STASIS_LOCKED');
-    discoveredComboId ??= 'kinetic_stasis_golf';
-    logMessage ??= `重力滞留锁定 ${entity.label}！快挥杖敲击蓄满动能箭头`;
+    if (has('MovableBody')) {
+      discoveredComboId ??= 'kinetic_stasis_golf';
+      logMessage ??= `重力滞留锁定 ${entity.label}！快挥杖敲击蓄满动能箭头`;
+    } else logMessage ??= `定影打断了 ${entity.label} 的行动`;
   }
 
   // 6. Standard combat damage (if not already replaced by shatter)

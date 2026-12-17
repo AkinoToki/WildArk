@@ -72,6 +72,7 @@ export interface EnemyProjectile {
   mesh: THREE.Mesh;
   reflected: boolean;
   life: number;
+  owner?: SandboxBody;
 }
 
 export interface PulseTarget {
@@ -194,6 +195,19 @@ export class PhysicsWorld {
 
     const sb = this.registerBody(body, collider, mesh, label, traits, false, 0, 5);
     return sb;
+  }
+
+  /** A scripted combatant still has a real hit shape for casts, cover and lock-on. */
+  public addKinematicUnit(pos: THREE.Vector3, half: THREE.Vector3, mesh: THREE.Object3D,
+    label: string, hp: number): SandboxBody {
+    const body = this.world.createRigidBody(
+      RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(pos.x, pos.y, pos.z));
+    const collider = this.world.createCollider(RAPIER.ColliderDesc.cuboid(half.x, half.y, half.z), body);
+    mesh.position.copy(pos);
+    this.scene.add(mesh);
+    const unit = this.registerBody(body, collider, mesh, label, ['CombatUnit'], false, 0, 5);
+    unit.state.hp = unit.state.maxHp = hp;
+    return unit;
   }
 
   public addDynamicBox(
@@ -620,7 +634,7 @@ export class PhysicsWorld {
     if (sb.state.destroyed) return;
 
     // If object is currently in Stasis, hits accumulate massive directional kinetic energy!
-    if (sb.state.isStasis && (stimulus.tier === 't0' || stimulus.isExplosion || stimulus.phase === 'kinetic')) {
+    if (sb.isDynamic && sb.state.isStasis && (stimulus.tier === 't0' || stimulus.isExplosion || stimulus.phase === 'kinetic')) {
       const addPow = stimulus.isExplosion
         ? RULES.sandbox.stasisHitImpulse * 2.1
         : RULES.sandbox.stasisHitImpulse;
@@ -826,13 +840,15 @@ export class PhysicsWorld {
     } else this.callbacks.onSound('explosion');
   }
 
-  public spawnEnemyProjectile(origin: THREE.Vector3, velocity: THREE.Vector3): void {
-    const mesh = createArcPulse();
+  public spawnEnemyProjectile(origin: THREE.Vector3, velocity: THREE.Vector3,
+    source?: { owner: SandboxBody; style: 'arc' | 'astra' }): void {
+    const mesh = createArcPulse(source?.style === 'astra');
     updateArcPulse(mesh, velocity, false, 0);
     mesh.position.copy(origin);
     this.scene.add(mesh);
     this.enemyProjectiles.push({
       id: `ep_${this.nextId++}`,
+      owner: source?.owner,
       position: origin.clone(),
       velocity: velocity.clone(),
       mesh,
@@ -991,7 +1007,10 @@ export class PhysicsWorld {
         sb.state.stasisTimer -= clampedDt;
         this.updateStasisVisual(sb);
         if (sb.state.stasisTimer <= 0) {
-          this.releaseStasis(sb);
+          // Only movable bodies enter the stored-impulse mode. A fixed turret or
+          // kinematic actor must keep its body type when the timer expires.
+          if (sb.isDynamic) this.releaseStasis(sb);
+          else sb.state.isStasis = false;
         }
       }
 
@@ -1189,6 +1208,11 @@ export class PhysicsWorld {
     // 6. Update Enemy Projectiles (including Repulsion Pad deflection!)
     for (let i = this.enemyProjectiles.length - 1; i >= 0; i--) {
       const ep = this.enemyProjectiles[i];
+      if (ep.owner?.state.destroyed) {
+        releaseArcPulse(ep.mesh);
+        this.enemyProjectiles.splice(i, 1);
+        continue;
+      }
       this.pulseFrom.copy(ep.position);
       ep.life -= clampedDt;
       ep.position.addScaledVector(ep.velocity, clampedDt);

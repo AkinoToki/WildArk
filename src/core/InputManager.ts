@@ -45,6 +45,7 @@ export class InputManager {
   private mouseDY = 0;
   private mmbPressed = false;
   private pointerLocked = false;
+  private firstLockedMove = false;
   private lockChangedAt = -Infinity;
   private canvas: HTMLElement;
 
@@ -115,6 +116,7 @@ export class InputManager {
 
     document.addEventListener('pointerlockchange', () => {
       this.pointerLocked = document.pointerLockElement === this.canvas;
+      this.firstLockedMove = this.pointerLocked;
       if (!this.pointerLocked) this.clearMouse();
       this.lockChangedAt = performance.now();
       this.mouseDX = this.mouseDY = 0;
@@ -123,8 +125,10 @@ export class InputManager {
 
     window.addEventListener('mousemove', (e) => {
       if (this.pointerLocked || this.rmbHeld) {
-        // Some browsers report the cursor recentering as a large first look delta.
-        if (performance.now() - this.lockChangedAt < 90 && Math.hypot(e.movementX, e.movementY) > 100) return;
+        // A slow first frame (e.g. shader compilation) can delay the recenter event.
+        const settling = this.firstLockedMove || performance.now() - this.lockChangedAt < 90;
+        this.firstLockedMove = false;
+        if (settling && Math.hypot(e.movementX, e.movementY) > 100) return;
         this.mouseDX += e.movementX;
         this.mouseDY += e.movementY;
       }

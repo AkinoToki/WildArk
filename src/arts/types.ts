@@ -91,6 +91,8 @@ export interface SandboxEntityState {
   volatileArmed: boolean;
   volatileTimer: number;
   destroyed: boolean;
+  /** Immunity prevents new control effects. It never overrides a current one. */
+  resistsControl?: boolean;
 }
 
 export type ReactionTag =

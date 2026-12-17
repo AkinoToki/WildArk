@@ -31,6 +31,16 @@ afterEach(() => {
 });
 
 describe('Two-button cast input', () => {
+  it('ignores delayed pointer recentering on deploy but allows a subsequent turn', () => {
+    Object.assign(document,{pointerLockElement:canvas});
+    document.dispatchEvent(new Event('pointerlockchange'));
+    frame(400);
+    window.dispatchEvent(Object.assign(new Event('mousemove'),{movementX:-620,movementY:-400}));
+    expect(frame()).toMatchObject({mouseDX:0,mouseDY:0});
+    window.dispatchEvent(Object.assign(new Event('mousemove'),{movementX:120,movementY:20}));
+    expect(frame()).toMatchObject({mouseDX:120,mouseDY:20});
+  });
+
   it.each([0, 3, 40])('retains the aim of a tap or charge held for %i frames, even when both buttons lift before sampling', n => {
     down(right);
     down(left);

@@ -14,42 +14,58 @@ async function readOfflineAsset(encoded, mime) {
   for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
   const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
   const blob = await new Response(stream).blob();
-  // Rapier compat expects base64, while GLTFLoader accepts a data URL.
+  // GLTFLoader can read the Blob directly. Rapier compat expects base64.
+  if (mime) return URL.createObjectURL(blob.slice(0, blob.size, mime));
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(reader.error);
     reader.onload = () => {
       const url = reader.result;
-      resolve(mime ? url : url.slice(url.indexOf(',') + 1));
+      resolve(url.slice(url.indexOf(',') + 1));
     };
     reader.readAsDataURL(blob.slice(0, blob.size, mime));
   });
+}
+
+// Keep a single URL per model for this page, including concurrent requests.
+function offlineModel(encoded) {
+  let loading;
+  return () => loading ??= readOfflineAsset(encoded, 'model/gltf-binary');
 }
 
 // With base './', Vite resolves ?url imports against the JS chunk. An inline
 // module would resolve them against the HTML instead. Fail on missing models.
 async function inlineAssets(code, entry) {
   const assets = [];
-  function pack(bytes, mime) {
-    const data = gzipSync(bytes, { level: 9 }).toString('base64');
-    const i = assets.push(`readOfflineAsset('${data}','${mime}')`) - 1;
-    return `waAssets[${i}]`;
+  function pack(bytes) {
+    return gzipSync(bytes, { level: 9 }).toString('base64');
   }
   // Match only the WebAssembly v1 signature in a large standalone string.
   // A change to Rapier bundling can leave it embedded verbatim, still valid.
   code = code.replace(/(['"])(AGFzbQEAAA[A-Za-z0-9+/=]{100000,})\1/g,
-    (_, _quote, data) => pack(Buffer.from(data, 'base64'), ''));
-  const refs = /\bnew URL\(\s*(['"])([\w.-]+\.glb)\1\s*,\s*import\.meta\.url\s*\)\.href/g;
+    (_, _quote, data) => {
+      const i = assets.push(`readOfflineAsset('${pack(Buffer.from(data, 'base64'))}','')`) - 1;
+      return `waAssets[${i}]`;
+    });
+  // Vite may prepend "" + to coerce the URL. Consume that prefix too, or
+  // the lazy function gets converted to its source string before first use.
+  const refs = /(?:(?:""|'')\s*\+\s*)?\bnew URL\(\s*(['"])([\w.-]+\.glb)\1\s*,\s*import\.meta\.url\s*\)\.href/g;
   const models = new Map();
+  const loaders = [];
   for (const [, , file] of code.matchAll(refs)) {
     if (models.has(file)) continue;
-    models.set(file, pack(await readFile(new URL(file, entry)), 'model/gltf-binary'));
+    models.set(file, loaders.length);
+    loaders.push(`offlineModel('${pack(await readFile(new URL(file, entry)))}')`);
   }
   for (const file of await readdir(new URL('.', entry))) {
     if (file.endsWith('.glb') && !models.has(file)) throw new Error('Unresolved offline model: ' + file);
   }
-  const module = code.replace(refs, (_, _quote, file) => models.get(file));
-  return `${readOfflineAsset}\nconst waAssets = await Promise.all([${assets.join(',')}]);\n${module}`;
+  const module = code.replace(refs, (_, _quote, file) => `waModels[${models.get(file)}]`);
+  return `${readOfflineAsset}
+${offlineModel}
+const waAssets = await Promise.all([${assets.join(',')}]);
+const waModels = [${loaders.join(',')}];
+${module}`;
 }
 
 const dir = new URL('../dist/', import.meta.url);

@@ -477,7 +477,8 @@ export class SandboxArena {
     dt: number,
     playerPos: THREE.Vector3,
     onCollectResonanceCore: () => void,
-    onTouchSpNode: () => void
+    onTouchSpNode: () => void,
+    holdTurret = false
   ): void {
     for (const node of this.spNodes) {
       node.mesh.rotation.y += 1.8 * dt;
@@ -497,7 +498,7 @@ export class SandboxArena {
 
     // FIX: Strictly gate turret firing on canCombatUnitAct(turretBody.state) so
     // destroyed, zero-HP, frozen, stasis, bound, or jammed turrets NEVER keep attacking!
-    const turretActive = canCombatUnitAct(this.turretBody?.state);
+    const turretActive = !holdTurret && canCombatUnitAct(this.turretBody?.state);
     this.industry.updateTurret(dt, this.turretBody?.state.hp ?? 0, turretActive, this.turretTimer / 2.7);
     if (!turretActive) {
       this.turretTimer = 0;
