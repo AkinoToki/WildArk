@@ -1,3 +1,4 @@
+import type { AstraWanderer } from './AstraWanderer';
 import type { AstraBattle, AstraPose } from './AstraBattle';
 import * as THREE from 'three';
 import { canCombatUnitAct } from '../arts/ChemistryEngine';
@@ -24,6 +25,8 @@ export class AstraEncounter {
   private readonly origin = new THREE.Vector3();
   private readonly shot = new THREE.Vector3();
   private battle?: AstraBattle;
+  private wanderer?: AstraWanderer;
+  private visiting = false;
   private tempo = 1;
   private announcedPhase = 1;
   private loading?: Promise<void>;
@@ -64,9 +67,28 @@ export class AstraEncounter {
   get casting() { return this.brain.telegraph; }
   get telegraphedMove() { return this.casting ? this.castingMove : null; }
 
+  // Enter and leave at different distances. A background load never counts
+  // as a challenge and a failed attempt retries only on F or another visit.
+  updateWanderer(dt: number, player: Pick<Actor,'position'>, sun: THREE.Color, hidden: boolean) {
+    if (this.requested) return;
+    const d = player.position.distanceToSquared(center);
+    if (hidden || d > 26**2) {
+      if (this.visiting) this.wanderer?.leave();
+      this.visiting = false;
+    } else if (!this.visiting && !this.failed && d < 17**2) {
+      this.visiting = true;
+      if (!this.wanderer) return this.prepare();
+    }
+    if (this.visiting) this.wanderer?.update(dt,player.position,sun);
+  }
+
   summon() {
     this.requested = true;
     this.failed = false;
+    return this.prepare();
+  }
+
+  private prepare() {
     if (this.battle || this.loading) return this.loading;
     this.transferred = undefined;
     // The GLB and battle code transfer in parallel. A failed chunk must not
@@ -77,9 +99,11 @@ export class AstraEncounter {
       // Chunked and offline responses do not always specify Content-Length.
       this.transferred = total > 0 ? Math.min(100,Math.floor(100 * loaded / total)) : undefined;
     });
-    return this.loading = Promise.all([model, import('./AstraBattle')]).then(([rig, { AstraBattle }]) => {
+    return this.loading = Promise.all([model, import('./AstraBattle'), import('./AstraWanderer')])
+    .then(([rig, { AstraBattle }, { AstraWanderer }]) => {
       this.battle = new AstraBattle(this.physics, rig, poseScale, this.onMark);
-      this.feet.add(rig.root, this.battle.flare.root);
+      this.wanderer = new AstraWanderer(this.physics, center, rig);
+      this.feet.add(this.battle.flare.root);
     }).catch(error => {
       console.warn('Astra could not load.', error);
       this.failed = this.requested;
@@ -104,7 +128,8 @@ export class AstraEncounter {
   /** Called after the old bodies have been removed. */
   reset() {
     this.unit = undefined;
-    this.failed = this.requested = false;
+    this.wanderer?.leave();
+    this.visiting = this.failed = this.requested = false;
     this.battle?.reset();
     this.tempo = this.announcedPhase = 1;
     this.root.rotation.set(0, 0, 0);
@@ -120,7 +145,14 @@ export class AstraEncounter {
   beforeStep(dt: number, player: Actor) {
     if (!this.requested || !this.battle || this.unit?.state.destroyed) return;
     if (!this.unit) {
-      this.next.copy(center).y = halfHeight + this.altitude;
+      const from = this.wanderer?.leave();
+      if (from) {
+        this.brain.x = from.x;
+        this.brain.z = from.z;
+        this.altitude = 0;
+      }
+      this.feet.add(this.battle.rig.root);
+      this.next.set(this.brain.x,halfHeight + this.altitude,this.brain.z);
       this.unit = this.physics.addKinematicUnit(this.next, new THREE.Vector3(.48 * poseScale, halfHeight, .4 * poseScale),
         this.root, 'Astra', health);
       if (player.position.distanceToSquared(center) <= 24 ** 2) player.lockedTarget = this.unit;

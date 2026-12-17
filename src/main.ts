@@ -45,6 +45,7 @@ import { InteractiveWater } from './visuals/InteractiveWater';
 import { reflectInLake } from './visuals/LakeReflection';
 import { createProceduralMaterials } from './visuals/ProceduralMaterials';
 import { HighlightBloom } from './visuals/HighlightBloom';
+import { astraModels } from './visuals/AstraModels';
 import type { OperatorRig } from './visuals/OperatorRig';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -200,9 +201,10 @@ async function bootstrap(): Promise<void> {
   const enemies = new FieldEnemies(physics);
   const operatorLighting = { sun: atmosphere.sunLight, flash: feedback.light, lights: feedback.lights };
   const astraHud = new AstraHud(app, scene);
+  const loadAstra = astraModels(async progress => characterLoader.loadAsync(await modelUrl(astraUrl),progress));
   const astra = new AstraEncounter(physics, async progress => {
     const [asset,{ AstraRig }] = await Promise.all([
-      characterLoader.loadAsync(await modelUrl(astraUrl),progress),
+      loadAstra(progress),
       import('./visuals/AstraRig'), astraHud.prepare(),
     ]);
     return new AstraRig(asset, operatorLighting);
@@ -545,6 +547,7 @@ async function bootstrap(): Promise<void> {
     physics.step(scaledDt, player.damage);
     enemies.afterStep(scaledDt, player);
     astra.afterStep(scaledDt, player, atmosphere.liveSunColor, highEffects);
+    astra.updateWanderer(scaledDt, player, atmosphere.liveSunColor, false);
     const unit = astra.unit;
     if (unit) {
       const finish = records.fight(activeUnit === unit ? elapsed : 0, unit, astra.inRange(player.position),
