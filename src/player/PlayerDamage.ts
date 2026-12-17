@@ -4,6 +4,7 @@ import type { PulseTarget } from '../physics/PhysicsWorld';
 import type { LocomotionState, PlayerController } from './PlayerController';
 
 const rotation = new THREE.Quaternion();
+const evasive = (pose: LocomotionState) => pose === 'rolling' || pose === 'dodging';
 const immunitySeconds = .85;
 const flashSeconds = .2;
 // Match the traversal capsule, expanded by the solid core of the incoming pulse.
@@ -14,7 +15,7 @@ const upright = new RAPIER.Capsule(2.02/2 - bodyRadius, bodyRadius + coreRadius)
 const tucked = new RAPIER.Capsule(1.36/2 - bodyRadius, bodyRadius + coreRadius);
 
 function protectedPose(state: LocomotionState): boolean {
-  return state === 'dodging' || state === 'rolling' || state === 'defeated';
+  return evasive(state) || state === 'defeated';
 }
 
 /** Capture the start of a controller tick, then resolve contacts in the
@@ -25,6 +26,7 @@ export class PlayerDamage implements PulseTarget {
   private readonly relative = new THREE.Vector3();
   private readonly ray = new RAPIER.Ray(this.start, this.relative);
   private protectedAtStart = true;
+  private evadingAtStart = false;
   private readonly point = new THREE.Vector3();
   public readonly direction = new THREE.Vector3();
   immunity = 0;
@@ -39,6 +41,7 @@ export class PlayerDamage implements PulseTarget {
     this.immunity = 0;
     this.direction.set(0,0,0);
     this.protectedAtStart = true;
+    this.evadingAtStart = false;
   }
 
   beginFrame(dt: number): void {
@@ -46,15 +49,18 @@ export class PlayerDamage implements PulseTarget {
     // Protect both boundary frames of a dodge. Never consume the pulse here,
     // since the controller checks those near misses for tactical reflex.
     this.protectedAtStart = protectedPose(this.player.locomotion);
+    this.evadingAtStart = evasive(this.player.locomotion);
     this.start.copy(this.player.position);
   }
 
-  contact(from: THREE.Vector3, to: THREE.Vector3): boolean {
+  contact(from: THREE.Vector3, to: THREE.Vector3, melee = false): boolean {
     const p = this.player;
-    if (this.protectedAtStart || !p.group.visible || p.hp <= 0 || protectedPose(p.locomotion)) return false;
+    if (!p.group.visible || p.hp <= 0 || p.locomotion === 'defeated') return false;
+    const evaded = melee && (this.evadingAtStart || evasive(p.locomotion));
+    if (!evaded && (this.protectedAtStart || protectedPose(p.locomotion))) return false;
 
     // Cast in the moving player's frame, including fast crossings between ticks.
-    const shape = p.locomotion === 'crouching' ? tucked : upright;
+    const shape = p.locomotion === 'crouching' || p.locomotion === 'rolling' ? tucked : upright;
     this.center.copy(this.start);
     this.center.y += shape.halfHeight + bodyRadius;
     this.relative.subVectors(to, from).sub(p.position).add(this.start);
@@ -63,6 +69,10 @@ export class PlayerDamage implements PulseTarget {
       ? (shape.containsPoint(this.center, rotation, from) ? 0 : -1)
       : shape.castRay(this.ray, this.center, rotation, 1, true);
     if (time < 0) return false;
+    if (evaded) {
+      p.triggerTacticalReflex();
+      return true;
+    }
     if (this.immunity > 0) return true;
 
     this.immunity = immunitySeconds;

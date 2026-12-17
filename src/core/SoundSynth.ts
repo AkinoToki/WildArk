@@ -63,6 +63,14 @@ export class SoundSynth {
     this.layer(ctx, 'sine', f * 1.5, f * 1.5, .15, .13, .04);
   }
 
+  public playWindup(kind: 'slug' | 'guard'): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const f = kind === 'slug' ? 420 : 185;
+    this.layer(ctx, 'triangle', f, f * 1.9, .18, .27);
+    this.layer(ctx, 'sine', f * 2, f * 2.5, .16, .17, .08);
+  }
+
   public playMelee(phase: PhaseId): void {
     const ctx = this.ensureContext();
     if (!ctx) return;

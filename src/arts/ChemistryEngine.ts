@@ -210,7 +210,14 @@ export function resolveStimulus(
 
   // 6. Standard combat damage (if not already replaced by shatter)
   if (has('CombatUnit') && stimulus.baseDamage > 0 && !tags.includes('SHATTERED')) {
-    const armorFactor = has('Armored') && !entity.isBurning && !isTrueDamage ? 0.55 : 1.0;
+    let armorFactor = 1;
+    if (has('Armored') && !entity.isBurning && !isTrueDamage) {
+      if (stimulus.shieldContact === undefined) armorFactor = .55;
+      else if (stimulus.shieldContact === 'front' && stimulus.tier !== 't2' && !stimulus.isExplosion) {
+        tags.push('SHIELD_BLOCKED');
+        armorFactor = .30;
+      }
+    }
     const hitDmg = Math.round(stimulus.baseDamage * armorFactor);
     damageDealt += hitDmg;
   }

@@ -1,7 +1,8 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import chemistryRulesData from '../../data/chemistry_rules.json';
-import { calculateImpactDamage, resolveStimulus } from '../arts/ChemistryEngine';
+import { hitsShield } from '../combat/EnemyAI';
+import { calculateImpactDamage, canCombatUnitAct, resolveStimulus } from '../arts/ChemistryEngine';
 import type { PhaseId, SandboxEntityState, StimulusPayload, WorldTrait } from '../arts/types';
 import { createArcPulse, releaseArcPulse, updateArcPulse } from '../visuals/ArcPulse';
 import type { ImpactEvent } from '../core/ImpactEvent';
@@ -27,6 +28,10 @@ export interface SandboxBody {
   fullyChargedUntil?: number;
   stasisArrow?: THREE.Group;
   stasisCage?: THREE.Mesh;
+  fractured?: boolean;
+  /** AI propulsion isn't an externally launched kinetic projectile. */
+  selfPropelled?: boolean;
+  shieldYaw?: number | null;
   // Mechanical windmill helper
   isWindmill?: boolean;
   windmillAngle?: number;
@@ -658,7 +663,16 @@ export class PhysicsWorld {
     }
 
     const wasBurning = sb.state.isBurning;
+    if (sb.shieldYaw !== undefined) {
+      const blocked = !stimulus.isBodyCollision && sb.shieldYaw !== null && canCombatUnitAct(sb.state) &&
+        hitsShield(sb.shieldYaw, hitDir);
+      stimulus = { ...stimulus, shieldContact: blocked ? 'front' : 'open' };
+    }
     const res = resolveStimulus(sb.state, stimulus);
+    if (res.tags.includes('BRITTLE_BROKEN')) sb.fractured = true;
+    if (res.tags.includes('SHIELD_BLOCKED')) {
+      this.spawnBurst(this.getBodyPos(sb).addScaledVector(hitDir, -.6), 0xffcf73, 9);
+    }
 
     // Visual & physics reactions
     if (res.tags.includes('MELTED') && sb.state.traits.has('Meltable')) {
@@ -667,7 +681,7 @@ export class PhysicsWorld {
     if (res.tags.includes('STASIS_LOCKED') && sb.isDynamic) {
       this.enterStasis(sb, hitDir);
     }
-    if (res.tags.includes('IGNITED') && !wasBurning) {
+    if (sb.state.isBurning && !wasBurning) {
       sb.burnRemaining = 6.5;
       if (res.tags.includes('UPDRAFT_CREATED')) {
         this.spawnSurfacePatch('burning_zone', this.getBodyPos(sb), new THREE.Vector3(0, 1, 0), 3.4, true);
@@ -891,13 +905,13 @@ export class PhysicsWorld {
     }
   }
 
-  public destroyBody(sb: SandboxBody): void {
+  public destroyBody(sb: SandboxBody, silent = false): void {
     if (sb.state.destroyed && !this.bodyByHandle.has(sb.collider.handle)) return;
     sb.state.destroyed = true;
     const pos = this.getBodyPos(sb);
-    this.spawnBurst(pos, sb.state.traits.has('Meltable') ? 0x7dd3fc : 0xf97316, 18);
+    if (!silent) this.spawnBurst(pos, sb.state.traits.has('Meltable') ? 0x7dd3fc : 0xf97316, 18);
 
-    if (sb.state.traits.has('CombatUnit')) {
+    if (!silent && sb.state.traits.has('CombatUnit')) {
       // Defeated targets refill SP across phases!
       this.callbacks.onSpRefill('thermal', 20);
       this.callbacks.onSpRefill('cryo', 20);
@@ -1146,17 +1160,18 @@ export class PhysicsWorld {
       }
 
       // High-speed movable object colliding with CombatUnit or BrittleRock
-      if (sb.isDynamic && sb.prevVel.length() >= RULES.damage.impactMinSpeed) {
+      if (sb.isDynamic && !sb.selfPropelled && sb.prevVel.length() >= RULES.damage.impactMinSpeed) {
         const curPos = new THREE.Vector3(t.x, t.y, t.z);
         for (const other of [...this.bodies]) {
           if (other === sb || other.state.destroyed) continue;
           if (!other.state.traits.has('CombatUnit') && !other.state.traits.has('BrittleRock')) continue;
           const oPos = this.getBodyPos(other);
           const dist = curPos.distanceTo(oPos);
-          if (dist < 2.25) {
-            // A descending boss can pass close to orbiting debris for several
-            // ticks. Require actual solver contact before counting an impact.
-            if (!other.isDynamic && other.body.isKinematic()) {
+          const rock = other.state.traits.has('BrittleRock');
+          if (rock || dist < 2.25) {
+            // A wide wall can be hit at either edge. Its centre distance cannot
+            // prove contact. Also exclude glancing misses on moving enemies.
+            if (rock || other.selfPropelled !== undefined || (!other.isDynamic && other.body.isKinematic())) {
               let touching = false;
               this.world.contactPair(sb.collider, other.collider, manifold => {
                 if (manifold.numSolverContacts() > 0) touching = true;
@@ -1186,6 +1201,7 @@ export class PhysicsWorld {
                     phase: 'kinetic',
                     tier: 't0',
                     thermalDelta: 0,
+                    isBodyCollision: true,
                     kineticImpulse: speed * 1.4,
                     baseDamage: dmg,
                     isPhysicalImpact: true,

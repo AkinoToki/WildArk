@@ -67,7 +67,10 @@ export interface StimulusPayload {
   bioBindSec?: number;
   baseDamage: number;
   isPhysicalImpact?: boolean;
+  isBodyCollision?: boolean;
   isExplosion?: boolean;
+  /** Undefined keeps the fixed armour of stationary targets. */
+  shieldContact?: 'front' | 'open';
 }
 
 export interface SandboxEntityState {
@@ -105,6 +108,7 @@ export type ReactionTag =
   | 'CHILLED'
   | 'FROZEN'
   | 'SHATTERED'
+  | 'SHIELD_BLOCKED'
   | 'VOLATILE_ARMED'
   | 'VOLATILE_STABILIZED'
   | 'SCORCHED_REGROWN'

@@ -36,6 +36,7 @@ import rabbitUrl from './assets/characters/wildark-rabbit/Web/WildArk-Rabbit-Web
 import astraUrl from './assets/characters/wildark-astra/Web/WildArk-Astra-Web.glb?url';
 import { modelUrl } from './core/ModelAsset';
 import { AstraSupplies } from './combat/AstraSupplies';
+import { FieldEnemies } from './combat/FieldEnemies';
 import { AstraEncounter, astraLanding } from './combat/AstraEncounter';
 import { AstraRig } from './visuals/AstraRig';
 import { AstraHud } from './ui/AstraHud';
@@ -161,6 +162,7 @@ async function bootstrap(): Promise<void> {
   scene.add(foliage.group, plants.group, grassFire.mesh, belt);
 
   const arena = new SandboxArena(scene, physics, mats);
+  const enemies = new FieldEnemies(physics);
   const operatorLighting = { sun: atmosphere.sunLight, flash: feedback.light, time: foliage.time };
   const astra = new AstraEncounter(physics, async () => {
     const asset = await new GLTFLoader().loadAsync(await modelUrl(astraUrl));
@@ -191,6 +193,7 @@ async function bootstrap(): Promise<void> {
     foliage.wind.reset();
     sound.reset();
     arena.rebuild();
+    enemies.reset();
     astra.reset();
     supplies.reset();
     trial.reset(machines.mount(physics));
@@ -431,7 +434,9 @@ async function bootstrap(): Promise<void> {
 
     astra.beforeStep(scaledDt, player);
     if (astra.unit && astra.engaged) supplies.update(scaledDt, player.position);
+    enemies.beforeStep(scaledDt, player, !!astra.unit, astra.pending);
     physics.step(scaledDt, player.damage);
+    enemies.afterStep(scaledDt, player);
     astra.afterStep(scaledDt, player, atmosphere.liveSunColor, highEffects);
     astraHud.update(astra, player, foliage.windTime, snap.interactPressed && !wheelOpen && !snap.resetPressed);
     const wasOnline = trial.online;

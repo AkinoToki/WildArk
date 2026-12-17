@@ -1,0 +1,144 @@
+import { canCombatUnitAct } from '../arts/ChemistryEngine';
+import type { SandboxEntityState } from '../arts/types';
+
+export type EnemyKind = 'slug' | 'guard';
+export type EnemyAction = 'patrol' | 'chase' | 'telegraph' | 'strike' | 'recover' | 'stopped';
+type Point = { x: number; z: number };
+
+export const ENEMY_LEASH = 10;
+// Leave a margin so pursuing a player cannot count as being knocked out of the zone.
+const patrolLimit = ENEMY_LEASH - 1;
+const moves = {
+  slug:  { chase: 3.55, range: 4.8, windup: .65, strike: .30, recover: .90 },
+  guard: { chase: 1.65, range: 3.8, windup: .90, strike: .20, recover: 1.40 },
+};
+export const SLUG_LUNGE = 5.4;
+
+/** Incoming points along the hit, from the attacker towards the target.
+ * A shield covers 60 degrees either side of local +Z. Ignore vertical hits. */
+export function hitsShield(yaw: number, incoming: Point): boolean {
+  const length = Math.hypot(incoming.x, incoming.z);
+  const facing = Math.sin(yaw) * incoming.x + Math.cos(yaw) * incoming.z;
+  return length > 1e-6 && facing <= (-.5 + 1e-8) * length;
+}
+
+/** Produces intent for a single Rapier step. Never modifies a body or its
+ * momentum. A thrown body can travel beyond the AI's own movement limit. */
+export class EnemyAI {
+  action: EnemyAction = 'patrol';
+  progress = 0;
+  yaw = 0;
+  vx = 0;
+  vz = 0;
+  impact = false;
+  private side = 1;
+  private returning = false;
+  private burning = false;
+
+  constructor(readonly kind: EnemyKind, readonly homeX: number, readonly homeZ: number) {}
+
+  get shieldUp(): boolean {
+    return this.kind === 'guard' && !this.burning &&
+      (this.action === 'patrol' || this.action === 'chase' || this.action === 'telegraph');
+  }
+
+  reset() {
+    this.action = 'patrol';
+    this.progress = this.yaw = this.vx = this.vz = 0;
+    this.impact = this.returning = this.burning = false;
+    this.side = 1;
+  }
+
+  private enter(action: EnemyAction) {
+    this.action = action;
+    this.progress = 0;
+  }
+
+  private advance(dt: number, duration: number) {
+    this.progress += dt / duration;
+    if (this.progress < 1 - 1e-8) return false;
+    this.progress = 1;
+    return true;
+  }
+
+  update(dt: number, state: SandboxEntityState, at: Point, player: Point, active: boolean): void {
+    this.burning = state.isBurning;
+    this.impact = false;
+    this.vx = this.vz = 0;
+    if (!active || !canCombatUnitAct(state)) {
+      this.enter('stopped');
+      return;
+    }
+    if (dt <= 0) return;
+
+    const move = moves[this.kind];
+    const x = at.x - this.homeX, z = at.z - this.homeZ;
+    const radius = Math.hypot(x, z);
+    if (radius >= patrolLimit) this.returning = true;
+    else if (radius <= 2) this.returning = false;
+
+    if (this.returning && radius < ENEMY_LEASH && this.action === 'strike') {
+      this.enter('recover');
+      return;
+    }
+    if (this.returning && this.action === 'recover' && !this.advance(dt, move.recover)) return;
+    if (this.returning) {
+      this.enter('patrol');
+      this.yaw = Math.atan2(-x, -z);
+      this.drive(move.chase, x, z, dt);
+      return;
+    }
+
+    // Keep the original heading through both warning and release. Sidestepping
+    // must actually clear the lane, even if the operator is still in range.
+    if (this.action === 'telegraph') {
+      if (!this.advance(dt, move.windup)) return;
+      this.enter('strike');
+      this.impact = this.kind === 'guard';
+    }
+    if (this.action === 'strike') {
+      if (this.progress === 1) {
+        this.enter('recover');
+      } else {
+        // A fractional final tick keeps the lunge length independent of FPS.
+        const travel = Math.min(dt / move.strike, 1 - this.progress);
+        if (this.kind === 'slug') this.drive(SLUG_LUNGE * travel / dt, x, z, dt);
+        this.advance(dt, move.strike);
+      }
+      return;
+    }
+    if (this.action === 'recover' && !this.advance(dt, move.recover)) return;
+
+    const dx = player.x - at.x, dz = player.z - at.z;
+    const distance = Math.hypot(dx, dz);
+    if (distance <= 12 && Math.hypot(player.x - this.homeX, player.z - this.homeZ) <= 14) {
+      if (distance > 1e-6) this.yaw = Math.atan2(dx, dz);
+      if (distance < move.range) {
+        this.enter('telegraph');
+      } else {
+        this.enter('chase');
+        this.drive(move.chase, x, z, dt);
+      }
+      return;
+    }
+
+    this.enter('patrol');
+    if (Math.hypot(2 * this.side - x, .8 * this.side - z) < .25) this.side *= -1;
+    this.yaw = Math.atan2(2 * this.side - x, .8 * this.side - z);
+    this.drive(this.kind === 'slug' ? 1.3 : .8, x, z, dt);
+  }
+
+  private drive(speed: number, x: number, z: number, dt: number) {
+    const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
+    if (!this.returning && Math.hypot(x + fx * speed * dt, z + fz * speed * dt) >= patrolLimit) {
+      // Intersect the planned step with the patrol circle without steering
+      // sideways during a straight lunge or teleporting the rigid body.
+      const along = x * fx + z * fz;
+      const limit = Math.sqrt(along * along + patrolLimit ** 2 - x * x - z * z) - along;
+      speed = Math.max(0, limit / dt);
+      this.returning = true;
+    }
+    this.vx = speed * fx;
+    this.vz = speed * fz;
+  }
+}

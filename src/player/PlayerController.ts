@@ -244,6 +244,15 @@ export class PlayerController {
     this.sound.playUiSwitch(phase);
   }
 
+  public triggerTacticalReflex(): void {
+    if (this.tacticalReflexTimer > 0 || this.hp <= 0) return;
+    this.tacticalReflexTimer = 1.75;
+    this.sound.playTacticalReflex();
+    this.physics.callbacks.onImpact?.({ kind: 'reflex', phase: 'cryo', position: this.position,
+      direction: this.dodgeDir, radius: 1.8, strength: .78 });
+    this.onCastEffect?.('战术神经加速触发！（Tactical Reflex · 慢动作反击窗口）', 'cryo', 'tactical_reflex_dodge');
+  }
+
   public getTimeScale(): number {
     if (this.tacticalReflexTimer > 0) return 0.25;
     return 1.0;
@@ -356,11 +365,7 @@ export class PlayerController {
       this.dodgeTimer -= dt;
       for (const ep of this.physics.enemyProjectiles) {
         if (!ep.reflected && ep.position.distanceTo(this.position) < 3.6 && this.tacticalReflexTimer <= 0) {
-          this.tacticalReflexTimer = 1.75;
-          this.sound.playTacticalReflex();
-          this.physics.callbacks.onImpact?.({ kind: 'reflex', phase: 'cryo', position: this.position,
-            direction: this.dodgeDir, radius: 1.8, strength: .78 });
-          this.onCastEffect?.('战术神经加速触发！（Tactical Reflex · 慢动作反击窗口）', 'cryo', 'tactical_reflex_dodge');
+          this.triggerTacticalReflex();
         }
       }
       if (this.dodgeTimer <= 0) {
