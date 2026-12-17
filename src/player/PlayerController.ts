@@ -5,13 +5,15 @@ import type { PhaseId } from '../arts/types';
 import type { InputSnapshot } from '../core/InputManager';
 import type { SoundSynth } from '../core/SoundSynth';
 import type { PhysicsWorld, SandboxBody } from '../physics/PhysicsWorld';
+import { FlightDrive } from './FlightDrive';
 import { PlayerDamage } from './PlayerDamage';
 import { FocusTarget } from './FocusTarget';
 import { floeSite } from '../physics/IcePlacement';
-import { aimCast, HIGH_ART_THRESHOLD, isFrostMachine } from './CastTarget';
+import { aimCast, HIGH_ART_THRESHOLD, takesFrostHit } from './CastTarget';
 import { Traversal } from './Traversal';
 
 const RULES = chemistryRulesData;
+const FLIGHT_CEILING = 34;
 
 export type LocomotionState = 'grounded' | 'airborne' | 'gliding' | 'climbing' | 'riding' | 'dodging'
   | 'crouching' | 'rolling' | 'defeated';
@@ -29,6 +31,7 @@ export interface PlayerHudState {
   lockPoint: THREE.Vector3 | null;
   targetHealth: number;
   hasCore: boolean;
+  t2Cost: number;
   castCost: number;
   castLabel: string;
   hitFlash: number;
@@ -56,6 +59,7 @@ export class PlayerController {
   public hp = 5;
   public readonly maxHp = 5;
 
+  public readonly flight = new FlightDrive();
   public readonly damage = new PlayerDamage(this);
   private readonly focus = new FocusTarget();
   public lockedTarget: SandboxBody | null = null;
@@ -120,6 +124,7 @@ export class PlayerController {
     this.hp = this.maxHp;
     this.focus.reset();
     this.damage.reset();
+    this.flight.refill();
     this.lockedTarget = null;
     this.tacticalReflexTimer = 0;
     this.chargeRatio = 0;
@@ -319,15 +324,19 @@ export class PlayerController {
     }
 
     // 4. Toggle R-Key Anti-Gravity Arts Skimmer (御杖飞行)
-    if (input.ridePressed && this.locomotion !== 'rolling' &&
+    if (input.ridePressed && !this.flight.unlocked) {
+      this.onCastEffect?.('重启寒湖信标后解锁反重力御杖飞行');
+    } else if (input.ridePressed && this.locomotion !== 'rolling' &&
         (this.locomotion !== 'crouching' || this.traversal.canStand(this.position))) {
       this.traversal.reset();
       this.coyoteTimer = 0;
       if (this.locomotion === 'riding') {
         this.locomotion = 'airborne';
       } else {
+        // A mid-air remount can brake a fall but cannot supply free lift.
+        const takeoff = !this.flight.limited || this.locomotion === 'grounded' || this.locomotion === 'crouching';
+        this.velocity.y = Math.max(this.velocity.y, takeoff ? 4.5 : 0);
         this.locomotion = 'riding';
-        this.velocity.y = Math.max(this.velocity.y, 4.5);
         this.sound.playCast(this.activePhase, true);
         this.onCastEffect?.('御杖飞行 · Space 爬升 / C 下降 / Shift 加速 / R 降落', this.activePhase, 'arts_skimmer_flight');
       }
@@ -335,6 +344,9 @@ export class PlayerController {
 
     // 5. Update locomotion state machine
     this.updateLocomotion(dt, input);
+    if (this.locomotion === 'grounded' || this.locomotion === 'crouching' || this.locomotion === 'gliding') {
+      this.flight.refill();
+    }
 
     // 6. Combat & Originium Arts casting
     if (this.locomotion === 'rolling') {
@@ -375,37 +387,16 @@ export class PlayerController {
       return;
     }
 
-    // R-Key Anti-Gravity Arts Skimmer flight
-    if (this.locomotion === 'riding') {
-      const speed = input.sprint ? 21 : 13.5;
-      const targetVx = moveDir.x * speed;
-      const targetVz = moveDir.z * speed;
-      this.velocity.x = THREE.MathUtils.lerp(this.velocity.x, targetVx, 6 * dt);
-      this.velocity.z = THREE.MathUtils.lerp(this.velocity.z, targetVz, 6 * dt);
-      const climb = (input.jumpHeld ? 1 : 0) - (input.descendHeld ? 1 : 0);
-      const targetVy = climb !== 0 ? climb * 9.5 : Math.sin(this.elapsed * 3) * 0.4;
-      this.velocity.y = THREE.MathUtils.lerp(this.velocity.y, targetVy, 5 * dt);
-
-      this.traversal.move(this.position, this.velocity, dt, false);
-      this.position.y = Math.max(1.2, Math.min(34, this.position.y));
-      if (Math.random() < 0.35) {
-        const cfg = PHASE_CONFIGS[this.activePhase];
-        this.physics.spawnBurst(
-          this.position.clone().add(new THREE.Vector3(0, 0.3, 0)),
-          new THREE.Color(cfg.colorHex).getHex(),
-          1
-        );
-      }
-      this.clampArenaBounds();
-      return;
-    }
-
     // Check Surface Patches under player (ice slide / repulsion pad / thermal updraft)
     let onIce = false;
     let inUpdraft = this.physics.meadow.hasUpdraft(this.position) || this.physics.climate.hasSteam(this.position);
     for (const patch of this.physics.patches) {
       const horiz = Math.hypot(this.position.x - patch.position.x, this.position.z - patch.position.z);
       const dy = this.position.y - patch.position.y;
+      if (patch.hasUpdraft && horiz <= RULES.sandbox.updraftRadius && dy >= -.5 && dy <= RULES.sandbox.updraftHeight) {
+        inUpdraft = true;
+      }
+      if (this.locomotion === 'riding') continue;
       if (patch.kind === 'ice_slide' && horiz <= patch.radius + 0.5 && Math.abs(dy) < 1.6) {
         onIce = true;
       } else if (
@@ -427,14 +418,34 @@ export class PlayerController {
         this.sound.playBounce();
         this.physics.spawnBurst(this.position, 0xfacc15, 12);
         this.onCastEffect?.(this.physics.climate.state.wind > .65 ? '强风助推　空中按 Space 展翼顺风滑翔' : '斥力弹板跃迁！空中按 Space 可展开源石滑翔翼', 'kinetic', 'player_repulsion_jump');
-      } else if (
-        patch.hasUpdraft &&
-        horiz <= RULES.sandbox.updraftRadius &&
-        dy >= -0.5 &&
-        dy <= RULES.sandbox.updraftHeight
-      ) {
-        inUpdraft = true;
       }
+    }
+
+    // R-Key Anti-Gravity Arts Skimmer flight
+    const ascending = this.locomotion === 'riding' && input.jumpHeld && !input.descendHeld && this.position.y < FLIGHT_CEILING;
+    const lift = this.flight.advance(dt, ascending, inUpdraft, this.physics.climate.state.wind);
+    if (this.locomotion === 'riding') {
+      const speed = input.sprint ? 21 : 13.5;
+      const targetVx = moveDir.x * speed;
+      const targetVz = moveDir.z * speed;
+      this.velocity.x = THREE.MathUtils.lerp(this.velocity.x, targetVx, 6 * dt);
+      this.velocity.z = THREE.MathUtils.lerp(this.velocity.z, targetVz, 6 * dt);
+      const climb = input.descendHeld && !input.jumpHeld ? -1 : lift;
+      const targetVy = climb !== 0 ? climb * 9.5 : Math.sin(this.elapsed * 3) * 0.4;
+      this.velocity.y = THREE.MathUtils.lerp(this.velocity.y, targetVy, 5 * dt);
+
+      if (this.traversal.move(this.position, this.velocity, dt, false)) this.flight.refill();
+      this.position.y = Math.max(1.2, Math.min(FLIGHT_CEILING, this.position.y));
+      if (Math.random() < 0.35) {
+        const cfg = PHASE_CONFIGS[this.activePhase];
+        this.physics.spawnBurst(
+          this.position.clone().add(new THREE.Vector3(0, 0.3, 0)),
+          new THREE.Color(cfg.colorHex).getHex(),
+          1
+        );
+      }
+      this.clampArenaBounds();
+      return;
     }
 
     if (this.locomotion === 'climbing') {
@@ -702,7 +713,7 @@ export class PlayerController {
     } else if (this.activePhase === 'cryo') {
       if (floe) {
         this.physics.spawnIceFloe(floe);
-      } else if (hit.body && (hit.body.state.traits.has('CombatUnit') || isFrostMachine(hit.body))) {
+      } else if (hit.body && takesFrostHit(hit.body)) {
         this.physics.applyStimulusToBody(
           hit.body,
           {
@@ -759,7 +770,7 @@ export class PlayerController {
     if (this.activePhase === 'thermal') {
       this.physics.triggerExplosion(hit.point, cfg.t2.explosionRadius ?? 5.5, cfg.t2.kineticImpulse, 'thermal');
     } else if (this.activePhase === 'cryo') {
-      if (hit.body && (hit.body.state.traits.has('CombatUnit') || isFrostMachine(hit.body))) {
+      if (hit.body && takesFrostHit(hit.body)) {
         this.physics.applyStimulusToBody(
           hit.body,
           {
@@ -891,6 +902,7 @@ export class PlayerController {
       castLabel: '',
       hitFlash: this.damage.flash,
       hasCore: this.energy.resonanceCoreUnlocked,
+      t2Cost: this.energy.getCost(this.activePhase, 't2'),
       castCost: this.energy.getCost(this.activePhase, this.chargeRatio >= HIGH_ART_THRESHOLD ? 't2' : 't1'),
       yawDeg: deg,
       position: this.position.clone(),

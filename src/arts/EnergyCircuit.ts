@@ -17,6 +17,17 @@ export class EnergyCircuit {
   private readonly resonanceMultiplier: number;
 
   public resonanceCoreUnlocked = false;
+  private amplified = false;
+
+  public resetCore(): void {
+    this.resonanceCoreUnlocked = this.amplified = false;
+  }
+
+  public collectCore(allBeacons: boolean): void {
+    this.resonanceCoreUnlocked = true;
+    this.amplified ||= allBeacons;
+    this.resetAll();
+  }
   private timeSinceSpend: Record<PhaseId, number>;
 
   constructor() {
@@ -52,7 +63,7 @@ export class EnergyCircuit {
   public getCost(phase: PhaseId, tier: CastTier): number {
     const base = PHASE_CONFIGS[phase][tier].spCost;
     if (tier === 't2' && this.resonanceCoreUnlocked) {
-      return Math.ceil(base * this.resonanceMultiplier);
+      return Math.ceil(base * this.resonanceMultiplier * (this.amplified ? .5 : 1));
     }
     return base;
   }

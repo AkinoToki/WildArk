@@ -196,8 +196,11 @@ export class CastPreview {
           !traits?.has('Flammable') && !unit && this.physics.climate.canSteam(point) ? '蒸汽升流' : '引燃';
         this.ring(center,normal,heavy ? PHASE_CONFIGS.thermal.t2.explosionRadius ?? 5.5 : 1.65);
       } else if (phase === 'cryo') {
-        if (body && isFrostMachine(body)) {
-          this.label = '冻停';
+        if (body && traits?.has('BrittleRock')) {
+          this.label = '脆化';
+          this.anchor(body);
+        } else if (body && isFrostMachine(body)) {
+          this.label = body.isWindmill ? '减速' : '冻停';
           this.anchor(body);
         } else if (!heavy && (body?.isIceFloe || floe === null)) {
           this.blocked = true;

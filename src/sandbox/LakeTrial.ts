@@ -7,7 +7,7 @@ import { LAKE } from './LakePlan';
 export const stations = [
   { ...LAKE.ring,  number: 'I',   name: '浮环', hint: '2 右键瞄准环内，左键结冰', help: '按 2，右键瞄环内水面，点左键结冰。也可用 3 挥杖推箱入环' },
   { ...LAKE.wheel, number: 'II',  name: '水轮', hint: '让转动的叶轮停下来', help: '用 2 冻住水轮，或用 4 缠住叶轮' },
-  { ...LAKE.tower, number: 'III', name: '泵塔', hint: '压住塔顶的圆形踏板', help: '攀爬或御杖登顶，也可用 2 蓄力在塔顶造冰' },
+  { ...LAKE.tower, number: 'III', name: '泵塔', hint: '压住塔顶的圆形踏板', help: '迎墙按 W 攀爬登顶，也可用 2 蓄力在塔顶造冰' },
 ] as const;
 export type Solution = '浮冰' | '木箱' | '凝霜' | '藤蔓' | '登顶' | '冰块';
 type Actor = Pick<PlayerController,'position'|'locomotion'|'hp'>;

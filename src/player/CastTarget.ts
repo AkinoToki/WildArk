@@ -9,6 +9,10 @@ export function isFrostMachine(body?: SandboxBody | null): boolean {
   return !!body?.state.traits.has('Mechanical') && body.state.traits.has('Freezable');
 }
 
+export function takesFrostHit(body: SandboxBody): boolean {
+  return isFrostMachine(body) || body.state.traits.has('CombatUnit') || body.state.traits.has('BrittleRock');
+}
+
 /** Preview and release use the same view ray, near offset and tier range. */
 export function aimCast(physics: PhysicsWorld, camera: THREE.Camera, heavy: boolean, phase: PhaseId) {
   const dir = camera.getWorldDirection(new THREE.Vector3());

@@ -17,6 +17,10 @@ import { SoundSynth } from './core/SoundSynth';
 import { PhysicsWorld } from './physics/PhysicsWorld';
 import { PlayerController } from './player/PlayerController';
 import { LakeHud } from './ui/LakeHud';
+import { FlightHud } from './ui/FlightHud';
+import { HighlandHud } from './ui/HighlandHud';
+import { HighlandBeacons } from './visuals/HighlandBeacons';
+import { HighlandTrials } from './sandbox/HighlandTrials';
 import { LakeTrial } from './sandbox/LakeTrial';
 import { LakeMachinery } from './visuals/LakeMachinery';
 import { LakeReveal } from './visuals/LakeReveal';
@@ -171,6 +175,10 @@ async function bootstrap(): Promise<void> {
   const supplies = new AstraSupplies(physics);
   const astraHud = new AstraHud(app, scene);
   const lakeHud = new LakeHud(app);
+  const flightHud = new FlightHud(app);
+  const highlandHud = new HighlandHud(app);
+  const highlands = new HighlandTrials();
+  const highlandBeacons = new HighlandBeacons(scene);
   const machines = new LakeMachinery(scene);
   const trial = new LakeTrial();
   const reveal = new LakeReveal();
@@ -185,7 +193,7 @@ async function bootstrap(): Promise<void> {
 
   const flashes = new CastFlash(scene);
   function resetArena(): void {
-    energy.resonanceCoreUnlocked = false;
+    energy.resetCore();
     hud.clearTransient();
     flashes.reset();
     feedback.reset();
@@ -197,6 +205,8 @@ async function bootstrap(): Promise<void> {
     astra.reset();
     supplies.reset();
     trial.reset(machines.mount(physics));
+    highlands.reset(arena.riftWall,arena.rotor,enemies.riftGuards);
+    highlandBeacons.update(0,highlands);
     bridge.reset();
     physics.world.updateSceneQueries();
     water.reset();
@@ -276,6 +286,7 @@ async function bootstrap(): Promise<void> {
     // Keep title-screen lighting changes out of the field reaction log.
     hud.clearTransient();
     destination = start;
+    player.flight.configure(destination,trial.online);
     player.group.visible = true;
     camera.fov = 60;
     camera.updateProjectionMatrix();
@@ -402,6 +413,7 @@ async function bootstrap(): Promise<void> {
     if (snap.resetPressed) {
       resetArena();
       player.resetPosition();
+      player.flight.configure(destination,trial.online);
       if (destination === 'lake') startAtLake();
       if (destination === 'astra') startAtAstra();
       playerWaterRippleTimer = 0;
@@ -438,16 +450,33 @@ async function bootstrap(): Promise<void> {
     physics.step(scaledDt, player.damage);
     enemies.afterStep(scaledDt, player);
     astra.afterStep(scaledDt, player, atmosphere.liveSunColor, highEffects);
-    astraHud.update(astra, player, foliage.windTime, snap.interactPressed && !wheelOpen && !snap.resetPressed);
+    const interact = snap.interactPressed && !wheelOpen && !snap.resetPressed;
+    astraHud.update(astra, player, foliage.windTime, interact);
+    const previousCount = highlands.count;
     const wasOnline = trial.online;
-    trial.update(scaledDt, player, physics.bodies, snap.interactPressed && !wheelOpen && !snap.resetPressed);
+    trial.update(scaledDt, player, physics.bodies, interact);
+    highlands.update(scaledDt,player,trial.online,interact);
+    highlandBeacons.update(scaledDt,highlands);
     bridge.update(physics, trial.restored, player.position);
     updateLakeVisuals();
-    if (!wasOnline && trial.online) {
-      reveal.start();
+    if (highlands.count > previousCount) {
       player.hp = player.maxHp;
       energy.resetAll();
-      hud.pushLog('信标已点亮　南岸栈桥升起，生命与技力已恢复', 'cryo', 'lake_beacon');
+      arena.updateBeacons(highlands.rift,highlands.lake,highlands.tower);
+      if (!wasOnline && trial.online) {
+        reveal.start();
+        player.flight.configure(destination,true);
+        hud.pushLog('信标已点亮　南岸栈桥升起，生命与技力已恢复', 'cryo', 'lake_beacon');
+        if (destination === 'lake') hud.pushLog('御杖飞行已解锁　按 R 起飞，按住 Space 爬升');
+      } else {
+        sound.playReady('bio');
+        const rift = highlands.atConsole === 'rift';
+        hud.pushLog((rift ? '裂谷' : '观测') + '信标已点亮　生命与技力已恢复', 'bio', rift ? 'rift_beacon' : 'tower_beacon');
+      }
+      if (highlands.count === 3) {
+        sound.playShatter();
+        hud.pushLog('泰拉晴空复苏　3 / 3　前往 SKY+ 拾取强化谐振核心', 'cryo', 'highland_restored');
+      }
     }
     preview.update(player, camera, snap.aimHeld && !wheelOpen, rawDt);
     foliage.wind.update(scaledDt, player, physics);
@@ -461,10 +490,11 @@ async function bootstrap(): Promise<void> {
       scaledDt,
       player.position,
       () => {
-        energy.resonanceCoreUnlocked = true;
-        energy.resetAll();
+        const amplified = highlands.count === 3;
+        energy.collectCore(amplified);
         sound.playShatter();
-        hud.pushLog('获得【PRTS 谐振核心】！所有 T2 高阶源石技艺消耗减半（12 → 6 SP）', 'cryo', 'sky_resonance_core');
+        hud.pushLog(amplified ? '已获得强化谐振核心　四相 T2 仅消耗 3 SP' : '已获得谐振核心　四相 T2 消耗减半至 6 SP',
+          'cryo', amplified ? 'sky_amplified' : 'sky_resonance_core');
       },
       () => {
         energy.refillAll(35 * rawDt);
@@ -484,6 +514,8 @@ async function bootstrap(): Promise<void> {
     hudState.castLabel = preview.label;
     if (preview.blocked) hudState.castCost = 0;
     hud.update(rawDt, hudState, arena.landmarks, camera);
+    flightHud.update(player);
+    highlandHud.update(highlands,player);
     const cutaway = reveal.update(rawDt, snap, feedback.motion, camera.aspect);
     lakeHud.update(trial, player.position, camera, !wheelOpen && player.locomotion !== 'defeated', !!cutaway);
     draw(elapsed, cutaway);

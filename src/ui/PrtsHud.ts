@@ -398,7 +398,7 @@ export class PrtsHud {
       this.hpRowEl.children[i].classList.toggle('empty', i >= state.hp);
     }
 
-    const badge = state.hasCore ? '◆ 谐振 · T2 6 SP　反应' : 'PRTS 物理反应发现';
+    const badge = state.hasCore ? `◆ 谐振 · T2 ${state.t2Cost} SP　反应` : 'PRTS 物理反应发现';
     if (this.coreStatus.textContent !== badge) this.coreStatus.textContent = badge;
     this.coreStatus.classList.toggle('resonant',state.hasCore);
     this.hitVeil.style.opacity = String(state.hitFlash);

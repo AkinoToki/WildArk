@@ -21,6 +21,8 @@ export interface CompassLandmark {
   id: string;
   label: string;
   shortCode: string;
+  complete?: boolean;
+  refreshed?: boolean;
   color: string;
   position: THREE.Vector3;
 }
@@ -49,6 +51,8 @@ export class SandboxArena {
   private readonly landingPad: THREE.Group;
   private readonly lineLights: THREE.InstancedMesh;
   private turretTimer = 0;
+  public riftWall!: SandboxBody;
+  public rotor!: SandboxBody;
 
   private resonanceCoreMesh?: THREE.Mesh;
   private spNodes: { pos: THREE.Vector3; mesh: THREE.Mesh }[] = [];
@@ -71,6 +75,7 @@ export class SandboxArena {
       this.decorGroup.remove(this.decorGroup.children[0]);
     }
     this.spNodes = [];
+    for (const mark of this.landmarks) mark.complete = mark.refreshed = false;
     this.turretBody = undefined;
     this.turretTimer = 0;
 
@@ -162,7 +167,7 @@ export class SandboxArena {
 
     // Fractured Brittle Crystal Wall
     const wallMesh = buildBrittleWall();
-    this.physics.addStaticBox(
+    this.riftWall = this.physics.addStaticBox(
       new THREE.Vector3(0, 1.9, -27),
       new THREE.Vector3(3.5, 1.9, 0.6),
       wallMesh,
@@ -310,8 +315,9 @@ export class SandboxArena {
       new THREE.Vector3(3.2, 3.2, 0.5),
       this.industry.mill,
       '古代运转风车',
-      ['Mechanical']
+      ['Mechanical', 'Freezable']
     );
+    this.rotor = millSb;
     millSb.isWindmill = true;
     millSb.windmillAngle = 0;
 
@@ -473,6 +479,19 @@ export class SandboxArena {
     this.industry.animate(dt, titleVisible);
   }
 
+  public updateBeacons(rift: boolean, lake: boolean, tower: boolean): void {
+    for (const mark of this.landmarks) {
+      if (mark.id === 'golf') mark.complete = rift;
+      if (mark.id === 'lake') mark.complete = lake;
+      if (mark.id === 'tower') mark.complete = tower;
+      if (mark.id === 'sky' && rift && lake && tower && this.resonanceCoreMesh) {
+        mark.refreshed = true;
+        this.resonanceCoreMesh.visible = true;
+        this.resonanceCoreMesh.scale.setScalar(1.32);
+      }
+    }
+  }
+
   public update(
     dt: number,
     playerPos: THREE.Vector3,
@@ -492,6 +511,8 @@ export class SandboxArena {
       this.resonanceCoreMesh.rotation.x += 0.8 * dt;
       if (this.resonanceCorePos.distanceTo(playerPos) < 2.6) {
         this.resonanceCoreMesh.visible = false;
+        const marker = this.landmarks.find(mark => mark.id === 'sky');
+        if (marker) marker.refreshed = false;
         onCollectResonanceCore();
       }
     }

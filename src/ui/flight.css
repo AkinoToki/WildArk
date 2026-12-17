@@ -1,0 +1,37 @@
+.wa-flight:not([hidden]) {
+  position: absolute;
+  bottom: calc(100% + 16px);
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 5px 9px;
+  width: 246px;
+  border-left: 3px solid currentColor;
+  background: rgba(11, 24, 35, .9);
+  color: #8beaff;
+  white-space: nowrap;
+  font: 700 11px/1.25 var(--font-mono);
+}
+.wa-flight i {
+  flex: 1;
+  background: #ffffff35;
+}
+.wa-flight i::after {
+  content: '';
+  display: block;
+  height: 5px;
+  background: currentColor;
+  transform-origin: left;
+  transform: scaleX(var(--drive));
+}
+.wa-flight b { min-width: 4ch; text-align: right; }
+.wa-flight[aria-valuenow="0"] { color: var(--yellow); }
+.wa-flight[aria-valuenow="0"] i { visibility: hidden; }
+@media (max-width: 800px) {
+  .wa-hud:has(.wa-flight:not([hidden])) .wa-lock-banner.on { top: min(78%, calc(100% - 152px)); }
+}
+@media (max-width: 490px) {
+  .wa-hud:has(.wa-flight:not([hidden])) .wa-feed { bottom: 136px; }
+  .wa-hud:has(.wa-flight:not([hidden])) .wa-lock-banner.on + .wa-feed { bottom: 166px; }
+}
