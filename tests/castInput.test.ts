@@ -106,3 +106,24 @@ describe('Two-button cast input', () => {
     expect(frame()).toMatchObject({aimHeld:false,lmbReleased:true});
   });
 });
+
+describe('PRTS overlay controls', () => {
+  it('allows a single preview from the FX panel and ignores the former K hotkey', () => {
+    window.dispatchEvent(Object.assign(new Event('keydown'),{code:'KeyK'}));
+    expect(frame().previewDefeatPressed).toBe(false);
+    input.queueDefeatPreview();
+    expect(frame().previewDefeatPressed).toBe(true);
+    expect(frame().previewDefeatPressed).toBe(false);
+  });
+
+  it('ignores key repeat and discards queued actions when entering the codex', () => {
+    input.onCodexPressed = vi.fn(() => input.clearHeldInputs());
+    window.dispatchEvent(Object.assign(new Event('keydown'),{code:'KeyF'}));
+    down(left);
+    for (const repeat of [false,true,true]) {
+      window.dispatchEvent(Object.assign(new Event('keydown'),{code:'KeyJ',repeat}));
+    }
+    expect(input.onCodexPressed).toHaveBeenCalledTimes(1);
+    expect(frame()).toMatchObject({interactPressed:false,lmbHeld:false,lmbPressed:false});
+  });
+});

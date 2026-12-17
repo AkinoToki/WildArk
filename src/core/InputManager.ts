@@ -51,6 +51,17 @@ export class InputManager {
 
   public onPointerLockChange?: (locked: boolean) => void;
   public onEscapePressed?: () => void;
+  public onCodexPressed?: () => void;
+  private previewQueued = false;
+
+  public queueDefeatPreview(): void { this.previewQueued = true; }
+
+  public clearHeldInputs(): void {
+    this.keysDown.clear();
+    this.keysPressed.clear();
+    this.previewQueued = false;
+    this.clearMouse();
+  }
 
   constructor(canvas: HTMLElement) {
     this.canvas = canvas;
@@ -89,6 +100,11 @@ export class InputManager {
 
   private bindEvents(): void {
     window.addEventListener('keydown', (e) => {
+      // Handle the dialog in the keyboard gesture so the browser can restore pointer lock.
+      if (e.code === 'KeyJ' && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        if (!e.repeat) this.onCodexPressed?.();
+        return;
+      }
       if (['Tab', 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
         if (this.pointerLocked || e.code === 'Tab') {
           e.preventDefault();
@@ -108,11 +124,7 @@ export class InputManager {
       this.keysDown.delete(e.code);
     });
 
-    window.addEventListener('blur', () => {
-      this.keysDown.clear();
-      this.keysPressed.clear();
-      this.clearMouse();
-    });
+    window.addEventListener('blur', () => this.clearHeldInputs());
 
     document.addEventListener('pointerlockchange', () => {
       this.pointerLocked = document.pointerLockElement === this.canvas;
@@ -207,7 +219,7 @@ export class InputManager {
       letGoPressed: this.keysPressed.has('KeyC'),
       interactPressed: this.keysPressed.has('KeyF'),
       resetPressed: this.keysPressed.has('Backspace'),
-      previewDefeatPressed: this.keysPressed.has('KeyK'),
+      previewDefeatPressed: this.previewQueued,
       toggleHintsPressed: this.keysPressed.has('KeyH'),
       cyclePhasePressed: this.keysPressed.has('KeyE'),
       cycleTimePressed: this.keysPressed.has('KeyT'),
@@ -217,6 +229,7 @@ export class InputManager {
     };
 
     // Reset per-frame edge states
+    this.previewQueued = false;
     this.keysPressed.clear();
     this.lmbPressed = false;
     this.lmbReleased = false;

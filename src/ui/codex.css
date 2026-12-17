@@ -1,0 +1,85 @@
+.wa-codex-tab {
+  display: flex; gap: 4px; align-items: center; cursor: pointer; pointer-events: auto;
+  font: inherit; color: inherit; background: none; border: 0; white-space: nowrap;
+  margin: -4px auto -4px -3px; padding: 4px 3px;
+}
+.wa-codex-tab kbd, .wa-codex button kbd {
+  display: inline-block; padding-inline: 4px;
+  color: #fff; background: #243849; font: 800 11px/15px var(--font-mono);
+}
+.wa-codex-tab:hover, .wa-codex-tab:focus-visible { background: #b6eff1; }
+.wa-codex-tab #wa-core-status.resonant { font-size: 10px; letter-spacing: -.2px; }
+.wa-status .wa-codex-tab #wa-combos { margin: 0; }
+
+/* Native modality keeps both the canvas and the HUD controls inert. */
+#app:has(> .wa-codex[open]) :is(.wa-hud,.wa-reflex,.wa-wheel,.wa-relock,.wa-float-num) {
+  display: none;
+}
+.wa-codex {
+  --teal: #076f73;
+  position: fixed; inset: 0; margin: 0; border: 0; padding: 0;
+  width: 100%; height: 100%; max-width: none; max-height: none;
+  overflow: hidden; color: var(--ink); background: transparent;
+}
+.wa-codex::backdrop { background: linear-gradient(90deg,#071a31a1,#071a314d); }
+.wa-codex section {
+  width: min(100%,414px); height: 100%;
+  display: flex; flex-direction: column; background: #f5f7f8;
+  box-shadow: 5px 0 24px #0414253b;
+}
+.wa-codex header {
+  display: grid; grid-template-columns: 1fr auto; gap: 6px; align-items: center;
+  background: linear-gradient(120deg,#0c1c2a,#123447); color: white;
+  padding: 16px 20px 18px;
+}
+.wa-codex-brand {
+  display: flex; align-items: center; gap: 8px;
+  font: 800 11px var(--font-mono); letter-spacing: .1em; color: #8ef6ee;
+}
+.wa-codex-brand i {
+  display: block; width: 9px; height: 11px; transform: skew(-23deg);
+  border-inline: 3px solid var(--yellow);
+}
+.wa-codex button {
+  justify-self: end; display: flex; gap: 8px; align-items: center;
+  color: white; background: transparent; padding: 5px 8px; border: 1px solid #84aab8;
+  font: 700 12px var(--font-ui); cursor: pointer;
+}
+.wa-codex button kbd { background: #d3f8f7; color: #123447; }
+.wa-codex button:hover { background: #356278; }
+.wa-codex h2 { margin: 0; font: 900 25px/1.4 var(--font-ui); letter-spacing: .08em; }
+.wa-codex-count { justify-self: end; font: 700 12px var(--font-ui); color: #b7d2df; }
+.wa-codex-count b { margin-left: 5px; font: 800 19px var(--font-mono); color: #8ef6ee; }
+.wa-codex-meter { display: flex; grid-column: 1 / -1; gap: 4px; margin-top: 5px; }
+.wa-codex-meter i { flex: 1; height: 4px; background: #48626e; }
+.wa-codex-meter i.done { background: #81f2e2; }
+.wa-codex ol {
+  flex: 1; margin: 0; padding: 0 17px; overflow: auto; overscroll-behavior: contain;
+  scrollbar-width: thin; scrollbar-color: #79939e transparent; outline-offset: -3px;
+}
+.wa-codex li {
+  display: grid; grid-template-columns: 24px 1fr 16px; gap: 10px; align-items: center;
+  min-height: calc(100% / 12); padding: 4px 2px;
+  border-bottom: 1px solid #d8e0e4;
+}
+.wa-codex li span { color: #748393; font: 700 12px var(--font-mono); }
+.wa-codex li b { font: 800 14px/19px var(--font-ui); }
+.wa-codex li p { margin: 2px 0 0; color: #455969; font: 500 12px/18px var(--font-ui); }
+.wa-codex li i { width: 16px; height: 16px; border: 1px dashed #98a9b4; }
+.wa-codex li.done :is(span,b) { color: var(--teal); }
+.wa-codex li.done i { background: var(--teal); border: none; }
+.wa-codex li.done i::before {
+  content: ''; display: block; width: 8px; height: 4px;
+  border-left: 2px solid white; border-bottom: 2px solid white;
+  transform: translate(3px,4px) rotate(-45deg);
+}
+@media (max-width: 375px), (max-height: 480px) {
+  .wa-codex header { padding: 9px 14px 12px; gap: 2px; }
+  .wa-codex h2 { font-size: 20px; }
+  .wa-codex ol { padding: 0 12px; }
+  .wa-codex li { gap: 5px; grid-template-columns: 20px 1fr 16px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .wa-codex[open] section { animation: wa-codex-in .16s ease-out; }
+  @keyframes wa-codex-in { from { transform: translateX(-14px); opacity: .6; } }
+}

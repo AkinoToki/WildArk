@@ -17,6 +17,8 @@ import { SoundSynth } from './core/SoundSynth';
 import { PhysicsWorld } from './physics/PhysicsWorld';
 import { PlayerController } from './player/PlayerController';
 import { LakeHud } from './ui/LakeHud';
+import { ContextHint } from './ui/ContextHint';
+import { DiscoveryCodex } from './ui/DiscoveryCodex';
 import { FlightHud } from './ui/FlightHud';
 import { HighlandHud } from './ui/HighlandHud';
 import { HighlandBeacons } from './visuals/HighlandBeacons';
@@ -176,6 +178,8 @@ async function bootstrap(): Promise<void> {
   const astraHud = new AstraHud(app, scene);
   const lakeHud = new LakeHud(app);
   const flightHud = new FlightHud(app);
+  const codex = new DiscoveryCodex(app,hud.discoveredCombos);
+  const contextHint = new ContextHint(app,physics);
   const highlandHud = new HighlandHud(app);
   const highlands = new HighlandTrials();
   const highlandBeacons = new HighlandBeacons(scene);
@@ -332,9 +336,20 @@ async function bootstrap(): Promise<void> {
     return sound.enabled;
   };
 
-  input.onPointerLockChange = (locked) => {
-    hud.setRelockPrompt(!locked);
+  hud.onPreviewDefeat = () => input.queueDefeatPreview();
+  let restoreLook = false;
+  input.onCodexPressed = () => {
+    if (!hud.isTitleVisible()) codex.toggle();
   };
+  codex.onToggle = open => {
+    input.clearHeldInputs();
+    if (open) {
+      restoreLook = input.isPointerLocked();
+      input.exitLock();
+    } else if (restoreLook) input.requestLock();
+    hud.setRelockPrompt(!open && !input.isPointerLocked());
+  };
+  input.onPointerLockChange = locked => hud.setRelockPrompt(!locked && !codex.open);
 
   window.addEventListener('resize', () => {
     camera.aspect = window.innerWidth / window.innerHeight;
@@ -354,6 +369,11 @@ async function bootstrap(): Promise<void> {
     const rawDt = Math.min(elapsed, 0.05);
     lastTime = now;
 
+    // Reading should never cost the operator a hit or run down a timed relay.
+    if (codex.open) {
+      requestAnimationFrame(frame);
+      return;
+    }
     const snap = input.sample(rawDt);
 
     // Allow Time-of-Day & Mute hotkeys even during title showcase
@@ -518,6 +538,7 @@ async function bootstrap(): Promise<void> {
     highlandHud.update(highlands,player);
     const cutaway = reveal.update(rawDt, snap, feedback.motion, camera.aspect);
     lakeHud.update(trial, player.position, camera, !wheelOpen && player.locomotion !== 'defeated', !!cutaway);
+    contextHint.update(player,!cutaway && !wheelOpen && !snap.aimHeld);
     draw(elapsed, cutaway);
     feedback.restoreCamera(camera);
     requestAnimationFrame(frame);

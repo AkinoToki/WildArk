@@ -671,3 +671,15 @@ canvas {
 @media (prefers-reduced-motion: reduce) {
   #wa-hit-veil { display: none; }
 }
+#wa-preview-defeat {
+  width: 100%;
+  margin-top: 12px;
+  padding: 6px 8px;
+  border: 1px solid currentColor;
+  color: var(--ink);
+  font: inherit;
+  background: white;
+  cursor: pointer;
+}
+#wa-preview-defeat:hover:enabled { background: var(--gold, #ffdc32); }
+#wa-preview-defeat:disabled { opacity: .5; cursor: default; }

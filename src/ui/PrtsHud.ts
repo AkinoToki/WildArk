@@ -41,6 +41,8 @@ export class PrtsHud {
   private floatingLabels: FloatingLabel[] = [];
   private toasts: { el: HTMLDivElement; life: number }[] = [];
 
+  public onPreviewDefeat?: () => void;
+  private previewButton!: HTMLButtonElement;
   public onStartClick?: (destination: 'lake' | 'field' | 'astra') => void;
   public onSelectPhaseFromWheel?: (phase: PhaseId) => void;
   public onTimeModeChange?: (mode: TimeOfDayMode) => void;
@@ -110,6 +112,7 @@ export class PrtsHud {
           <div class="wa-fx-panel" id="wa-fx-panel" hidden>
             <label>特效密度<select id="wa-density"><option value="1">精细</option><option value="0">轻量</option></select></label>
             <label>镜头动效<select id="wa-motion"><option value="1">标准</option><option value="0.4">轻微</option><option value="0">关闭</option></select></label>
+            <button type="button" id="wa-preview-defeat" hidden>预览倒地动作</button>
           </div>
           <button class="wa-env-btn" id="wa-mute-btn" title="音效开关 [M]"></button>
         </div>
@@ -146,20 +149,15 @@ export class PrtsHud {
             <span>[H] 隐藏</span>
           </div>
           <div class="wa-hint-row"><span>移动 / 冲刺</span><span class="wa-kbd">WASD / Shift</span></div>
-          <div class="wa-hint-row"><span>跳跃 / 空中滑翔</span><span class="wa-kbd">Space</span></div>
-          <div class="wa-hint-row"><span>蹲下或起身 / 翻滚</span><span class="wa-kbd">C / V</span></div>
-          <div class="wa-hint-row"><span>迎墙攀爬 / 横移</span><span class="wa-kbd">W / A D</span></div>
-          <div class="wa-hint-row"><span>蹬墙跳 / 松手</span><span class="wa-kbd">Space / C</span></div>
-          <div class="wa-hint-row"><span>挥杖 / 长按旋风斩</span><span class="wa-kbd">LMB</span></div>
-          <div class="wa-hint-row"><span>瞄准点涂 (T1)</span><span class="wa-kbd">RMB + 点LMB</span></div>
-          <div class="wa-hint-row"><span>瞄准蓄力高阶 (T2)</span><span class="wa-kbd">RMB + 满环LMB</span></div>
-          <div class="wa-hint-row"><span>切换四相 / 轮盘</span><span class="wa-kbd">1-4 / E / Tab</span></div>
-          <div class="wa-hint-row"><span>锁定 / 完美闪避</span><span class="wa-kbd">Q / Space</span></div>
-          <div class="wa-hint-row"><span>反重力御杖飞行</span><span class="wa-kbd">R</span></div>
-          <div class="wa-hint-row" id="wa-clip-hint"><span>预览 / 退出倒地动作</span><span class="wa-kbd">K</span></div>
+          <div class="wa-hint-row"><span>跳跃 / 滑翔 / 闪避</span><span class="wa-kbd">Space</span></div>
+          <div class="wa-hint-row"><span>蹲行 / 翻滚</span><span class="wa-kbd">C / V</span></div>
+          <div class="wa-hint-row"><span>挥杖 / 按住瞄准</span><span class="wa-kbd">LMB / RMB</span></div>
+          <div class="wa-hint-row"><span>切相 / 四相轮盘</span><span class="wa-kbd">1–4 / Tab</span></div>
+          <div class="wa-hint-row"><span>锁定 / 御杖 / 交互</span><span class="wa-kbd">Q / R / F</span></div>
           <div class="wa-hint-row"><span>昼夜 / 天气 / 音效</span><span class="wa-kbd">T / Y / M</span></div>
+          <div class="wa-hint-row"><span>实验手册</span><span class="wa-kbd">J</span></div>
           <div class="wa-hint-row"><span>重置实验场</span><span class="wa-kbd">Backspace</span></div>
-          <div class="wa-field-tip">走进草地，切相后点按左键挥杖。<br>1 点燃　2 灭火　3 助燃　4 复绿<br>在火场上方展开滑翔翼，借热气流升空。</div>
+          <div class="wa-field-tip">瞄准时点按左键施放 T1，蓄满后松开施放 T2。<br>1 熔燃　2 凝霜　3 重力　4 生息</div>
         </div>
 
         <div class="wa-palette" id="wa-palette"></div>
@@ -192,6 +190,11 @@ export class PrtsHud {
     this.relockEl = hudWrap.querySelector('#wa-relock')!;
     this.giBtn = hudWrap.querySelector('#wa-gi-btn')!;
     this.muteBtn = hudWrap.querySelector('#wa-mute-btn')!;
+    this.previewButton = hudWrap.querySelector('#wa-preview-defeat')!;
+    this.previewButton.addEventListener('click', () => {
+      this.previewButton.blur();
+      this.onPreviewDefeat?.();
+    });
 
     hudWrap.querySelectorAll<HTMLButtonElement>('[data-time]').forEach((btn) => {
       const mode = btn.dataset.time as TimeOfDayMode;
@@ -221,6 +224,7 @@ export class PrtsHud {
     for (const id of ['wa-deploy-btn', 'wa-lake-btn', 'wa-astra-btn']) {
       hudWrap.querySelector('#'+id)!.addEventListener('click', () => {
         this.hideTitle();
+        this.previewButton.hidden = !this.hasClip;
         this.onStartClick?.(id === 'wa-astra-btn' ? 'astra' : id === 'wa-lake-btn' ? 'lake' : 'field');
       });
     }
@@ -366,14 +370,16 @@ export class PrtsHud {
     this.floatingLabels.push({ el, worldPos: worldPos.clone(), life: 0.9 });
   }
 
+  private hasClip = false;
   public enableDeploy(hasClip: boolean): void {
+    this.hasClip = hasClip;
     const button = this.titleEl.querySelector<HTMLButtonElement>('#wa-deploy-btn')!;
     button.firstChild!.textContent = '进入沙盒演练 ';
     button.querySelector('span')!.textContent = 'DEPLOY';
     button.disabled = false;
     this.titleEl.querySelector<HTMLButtonElement>('#wa-lake-btn')!.disabled = false;
     this.titleEl.querySelector<HTMLButtonElement>('#wa-astra-btn')!.disabled = false;
-    if (!hasClip) this.hintsEl.querySelector('#wa-clip-hint')?.remove();
+    this.previewButton.hidden = !hasClip || this.isTitleVisible();
   }
 
   public update(
@@ -398,6 +404,11 @@ export class PrtsHud {
       this.hpRowEl.children[i].classList.toggle('empty', i >= state.hp);
     }
 
+    const preview = state.locomotion === 'defeated' && state.hp > 0;
+    const previewLabel = preview ? '结束预览' : '预览倒地动作';
+    if (this.previewButton.textContent !== previewLabel) this.previewButton.textContent = previewLabel;
+    const disabled = !preview && state.locomotion !== 'grounded';
+    if (this.previewButton.disabled !== disabled) this.previewButton.disabled = disabled;
     const badge = state.hasCore ? `◆ 谐振 · T2 ${state.t2Cost} SP　反应` : 'PRTS 物理反应发现';
     if (this.coreStatus.textContent !== badge) this.coreStatus.textContent = badge;
     this.coreStatus.classList.toggle('resonant',state.hasCore);
@@ -414,7 +425,7 @@ export class PrtsHud {
       climbing: 'CLIMB · 攀爬',
       riding: 'SKIMMER · 御杖飞行',
       dodging: 'DODGE',
-      defeated: state.hp > 0 ? 'PREVIEW · K 退出' : 'DEFEATED · Backspace 重置',
+      defeated: state.hp > 0 ? 'PREVIEW · FX 退出' : 'DEFEATED · Backspace 重置',
     };
     const loco = locoMap[state.locomotion];
     if (this.locoEl.textContent !== loco) this.locoEl.textContent = loco;
@@ -456,18 +467,13 @@ export class PrtsHud {
     }
 
     // Lock-on or pending tether prompt
-    const atTunnel = state.locomotion === 'grounded' && !state.aiming && !state.lockedTargetLabel
-      && Math.abs(state.position.x - 6.4) < 1.55 && Math.abs(state.position.z - 9.3) < 4 && state.position.y < .3;
-    this.lockBannerEl.classList.toggle('climbing', state.locomotion === 'climbing' || atTunnel);
+    this.lockBannerEl.classList.toggle('climbing', state.locomotion === 'climbing');
     this.lockBannerEl.classList.toggle('down', state.hp === 0);
     if (state.hp === 0) {
       this.lockBannerEl.textContent = '演练中断　Backspace 重新部署';
       this.lockBannerEl.classList.add('on');
     } else if (state.locomotion === 'climbing') {
       this.lockBannerEl.textContent = 'W S 上下　A D 横移　Space 蹬跳　C 松手';
-      this.lockBannerEl.classList.add('on');
-    } else if (atTunnel) {
-      this.lockBannerEl.textContent = '检修通道　C 蹲下　V 翻滚穿过';
       this.lockBannerEl.classList.add('on');
     } else if (state.pendingTetherLabel) {
       this.lockBannerEl.textContent = `已锚定 ${state.pendingTetherLabel}　对第二个物体蓄力施术`;

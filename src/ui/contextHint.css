@@ -1,0 +1,30 @@
+.wa-activate.wa-context-hint {
+  --relay: #7bf3ed;
+  color: white;
+  font-size: 13px;
+  top: min(73%, calc(100% - 116px));
+  pointer-events: none;
+}
+.wa-context-hint kbd { font: 800 13px/22px var(--font-mono); }
+.wa-hints:not(.hidden) ~ .wa-context-hint,
+.wa-lock-banner.on ~ .wa-context-hint,
+.wa-hud:has(+ .wa-wheel.open) .wa-context-hint,
+.wa-hud:has(.wa-lake:not([hidden]) .wa-activate:not([hidden]),
+  .wa-astra-tip:not([hidden]), .wa-highland-note.ready:not([hidden])) .wa-context-hint {
+  display: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .wa-context-hint { animation: wa-context-in .16s ease-out; }
+}
+@keyframes wa-context-in { from { opacity: 0; } to { opacity: 1; } }
+@media (max-width: 940px) {
+  .wa-activate.wa-context-hint { font-size: 12px; padding: 4px 9px 4px 4px; }
+  .wa-hud:has(#wa-forecast:not([hidden]), #wa-fx-panel:not([hidden])) .wa-context-hint { display: none; }
+  .wa-hud:has(.wa-context-hint:not([hidden])) .wa-feed .wa-toast:not(:last-child) { display: none; }
+}
+@media (max-width: 490px) {
+  .wa-activate.wa-context-hint { top: min(73%, max(64%, calc(100% - 180px))); }
+}
+@media (max-width: 490px) and (max-height: 500px) {
+  .wa-hud:has(.wa-context-hint:not([hidden])) .wa-feed { visibility: hidden; }
+}
