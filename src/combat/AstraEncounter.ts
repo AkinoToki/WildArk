@@ -220,6 +220,11 @@ export class AstraEncounter {
       this.duel.sync(state, 0);
       this.interrupt(player);
     }
+    const heat = this.gravity.takePoiseDamage();
+    if (heat > 0) {
+      this.duel.drain(state, heat);
+      if (!this.canAct(player)) this.interrupt(player);
+    }
     // The opening wind-up already includes .75 seconds of grounded idle.
     if (aerial && !this.sweeping && !this.wellKind && this.canAct(player)) this.recovery = 1.75;
     if (state.destroyed) {

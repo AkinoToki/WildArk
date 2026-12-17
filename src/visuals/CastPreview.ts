@@ -175,6 +175,8 @@ export class CastPreview {
     const heavy = player.chargeRatio >= HIGH_ART_THRESHOLD;
     if (!player.energy.canAfford(phase,heavy ? 't2':'t1')) return;
     const {dir,hit,water,floe} = aimCast(this.physics,camera,heavy,phase);
+    const brace = !heavy && phase === 'bio'
+      ? this.physics.planGroundBrace?.(player.position, hit, player.locomotion === 'dodging') : undefined;
     const pending = phase === 'bio' ? this.physics.pendingTetherTarget : null;
     this.time += dt;
     this.view.copy(dir);
@@ -182,7 +184,10 @@ export class CastPreview {
     this.count = 0;
     this.width = THREE.MathUtils.clamp((hit?.distance ?? 15)*.0017,.021,.08);
     const first = pending && !pending.state.destroyed ? this.anchor(pending) : null;
-    if (hit) {
+    if (brace && 'blocked' in brace) {
+      this.blocked = true;
+      this.label = brace.blocked;
+    } else if (hit) {
       const { point,normal,body } = hit;
       const traits = body?.state.traits;
       const unit = traits?.has('CombatUnit');
@@ -225,6 +230,11 @@ export class CastPreview {
           this.ring(center,normal,r);
           this.arrow(center,normal,r*this.physics.climate.padScale);
         }
+      } else if (brace) {
+        this.label = '藤索锚定';
+        this.ring(center,normal,.48);
+        this.a.copy(player.position).y += .85;
+        this.line(this.a,center,1.2,.9);
       } else if (heavy && wall && traits?.has('ClimbableWall')) {
         this.label = '藤梯';
         this.ladder(point,normal,10);

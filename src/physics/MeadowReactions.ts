@@ -135,7 +135,15 @@ export class MeadowReactions {
     return true;
   }
 
-  react(phase: PhaseId, { x, y, z }: Point, radius: number): number {
+  canRegrow(point: Point, radius: number): boolean {
+    return this.apply('bio', point, radius, true) > 0;
+  }
+
+  react(phase: PhaseId, point: Point, radius: number): number {
+    return this.apply(phase, point, radius, false);
+  }
+
+  private apply(phase: PhaseId, { x, y, z }: Point, radius: number, probeRegrowth: boolean): number {
     const w = this.water;
     if (radius <= 0 || Math.abs(y - meadowHeight(x, z)) > 1.5
       || (x >= w.minX && x <= w.maxX && z >= w.minZ && z <= w.maxZ)) return 0;
@@ -162,6 +170,7 @@ export class MeadowReactions {
           this.pixels[p + 2] = 255;
           changed++;
         } else if (phase === 'bio' && this.pixels[p + 1] && !this.burning.has(i) && !this.growing.has(i)) {
+          if (probeRegrowth) return 1;
           // New shoots show through as green, damp turf. Retain the frost
           // timer as a firebreak even after the visible ice has melted.
           this.pixels[p + 2] = Math.min(42, this.pixels[p + 2]);

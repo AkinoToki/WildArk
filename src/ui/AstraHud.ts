@@ -9,6 +9,12 @@ const moves = {
   pulse: '星矢', volley: '星矢齐射', well: '微型引力井',
   horizon: '事件视界', rain: '奇点星陨', helix: '双螺旋斩波',
 };
+const horizonHints = {
+  thermal: '1　点燃草地，持续削减稳态',
+  cryo: '2　蓄力造冰，躲到冰块后方挡波',
+  kinetic: '3　把晶簇击入黑洞，触发过载',
+  bio: '4　背向黑洞点涂地面，锚定藤索',
+};
 const phases = ['', 'I', 'II', 'III'];
 
 function text(el: HTMLElement, value: string) {
@@ -94,7 +100,8 @@ export class AstraHud {
       text(this.phase, phases[phase]);
       text(this.label, interrupt || well || action);
       const counter = player.activePhase === 'kinetic' ? '近战将晶簇击入黑洞' : '按 3 切换动能 · 近战将晶簇击入黑洞';
-      const hint = encounter.sweeping || move === 'helix' ? '跳过蓝色弧刃，或迎刃翻滚' :
+      const hint = wellKind === 'major' || move === 'horizon' ? horizonHints[player.activePhase] :
+        encounter.sweeping || move === 'helix' ? '迎刃翻滚，或解除锁定后跳过' :
         well ? counter : move === 'rain' ? '远离脚下星阵' : move === 'volley' ? '侧闪或用斥力弹板反击' : '';
       text(this.guide, interrupt ? '' : hint);
       const hp = state.hp + ' / ' + state.maxHp;

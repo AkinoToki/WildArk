@@ -6,7 +6,7 @@ import { aimCast, HIGH_ART_THRESHOLD, takesFrostHit } from './CastTarget';
 import type { PlayerController } from './PlayerController';
 
 type Caster = Pick<PlayerController,
-  'activePhase' | 'position' | 'yaw' | 'camera' | 'physics' | 'energy' | 'sound' |
+  'activePhase' | 'position' | 'locomotion' | 'yaw' | 'camera' | 'physics' | 'energy' | 'sound' |
   'chargeRatio' | 'highArtReady' | 'swingTimer' | 'swingDuration' | 'castTimer' | 'heavyCast' |
   'onCastEffect' | 'onCastHit'>;
 
@@ -109,6 +109,12 @@ export class ArtsCaster {
       player.onCastEffect?.(hit?.body?.isIceFloe ? '这里已结冰，瞄准冰台外的水面继续铺冰' : '水面空间不足，换一处开阔水面', 'cryo');
       return;
     }
+    const brace = player.activePhase === 'bio'
+      ? player.physics.planGroundBrace?.(player.position, hit, player.locomotion === 'dodging') : undefined;
+    if (brace && 'blocked' in brace) {
+      player.onCastEffect?.(brace.blocked, 'bio');
+      return;
+    }
     if (!player.energy.trySpend(player.activePhase, 't1')) {
       player.onCastEffect?.('该相位技力（SP）不足！请切换相位或采集源石簇', player.activePhase);
       return;
@@ -163,7 +169,9 @@ export class ArtsCaster {
       player.physics.spawnSurfacePatch('repulsion_pad', hit.point, hit.normal, 2.4, false);
       player.onCastEffect?.('斥力弹跳场已部署！（可弹飞玩家、重物与敌方炮弹）', 'kinetic', 'kinetic_repulsion_pad');
     } else if (player.activePhase === 'bio') {
-      if (hit.body) {
+      if (brace) {
+        brace.attach();
+      } else if (hit.body) {
         player.physics.applyStimulusToBody(
           hit.body,
           {

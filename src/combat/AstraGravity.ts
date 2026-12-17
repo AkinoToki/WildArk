@@ -3,6 +3,7 @@ import type { SandboxBody, PhysicsWorld } from '../physics/PhysicsWorld';
 import type { PlayerController } from '../player/PlayerController';
 import { SingularityVfx } from '../visuals/SingularityVfx';
 import { WellMarker } from '../visuals/WellMarker';
+import { majorRange, WellCounters } from './WellCounters';
 import { canOverload, crossesCore, pullDelta } from './Singularity';
 
 type Target = Pick<PlayerController, 'position' | 'velocity' | 'damage' | 'locomotion' | 'sound'>;
@@ -52,7 +53,18 @@ export class AstraGravity {
   private readonly impulse = new THREE.Vector3();
   private readonly hit = new THREE.Vector3();
 
-  constructor(private readonly physics: PhysicsWorld) {}
+  private readonly counters: WellCounters;
+  private poiseDamage = 0;
+
+  constructor(private readonly physics: PhysicsWorld) {
+    this.counters = new WellCounters(physics);
+  }
+
+  takePoiseDamage() {
+    const amount = this.poiseDamage;
+    this.poiseDamage = 0;
+    return amount;
+  }
 
   get kind(): WellKind | null {
     const well = this.wells.find(w => w.active && !w.collapse);
@@ -72,12 +84,15 @@ export class AstraGravity {
       const dz = i === 0 ? 0 : -4.4;
       well.spawn(this.physics.scene, target.x + dx, Math.max(16, target.z + dz),
         major, major ? 0 : 1.1 + i * .6);
+      if (major) this.counters.start(well.center);
     }
   }
 
   clear(keepCollapse = false) {
     for (const well of this.wells) if (well.active && !(keepCollapse && well.collapse)) well.stop();
     this.starts.clear();
+    this.counters.stop();
+    this.poiseDamage = 0;
   }
 
   beforeStep(dt: number, player: Target) {
@@ -96,18 +111,22 @@ export class AstraGravity {
       if (body.state.isStasis) continue;
       for (const w of this.wells) {
         if (!w.live) continue;
-        pullDelta(w.center, point, w.major ? 14 : 9, w.major ? 44 : 32, dt, this.impulse);
+        pullDelta(w.center, point, w.major ? majorRange : 9, w.major ? 44 : 32, dt, this.impulse);
         if (this.impulse.lengthSq() > 0) body.body.applyImpulse(this.impulse.multiplyScalar(body.body.mass()), true);
       }
     }
 
     // The player moves with a capsule controller, not a dynamic rigid body.
     // Feed its existing velocity solver so walls, dodge and steering still work.
-    if (player.locomotion === 'rolling' || player.locomotion === 'dodging') return;
+    if (player.locomotion === 'rolling' || player.locomotion === 'dodging') {
+      this.counters.release();
+      return;
+    }
     this.hit.copy(player.position).y += .95;
     for (const w of this.wells) {
       if (!w.live) continue;
-      pullDelta(w.center, this.hit, w.major ? 14 : 9, w.major ? 50 : 27, dt, this.impulse);
+      pullDelta(w.center, this.hit, w.major ? majorRange : 9, w.major ? 50 : 27, dt, this.impulse);
+      if (w.major) this.counters.resist(player.position, this.impulse, w.age);
       player.velocity.x += this.impulse.x;
       player.velocity.z += this.impulse.z;
     }
@@ -137,6 +156,7 @@ export class AstraGravity {
         w.collapse += dt / .65;
         if (w.collapse >= 1) { w.stop(); continue; }
       } else {
+        if (w.major) this.poiseDamage += this.counters.drawFire(Math.min(dt, w.duration - w.age), w.age);
         w.age += dt;
         if (Math.abs(w.age) < 1e-6) w.age = 0;
         if (w.age < -1e-6) {
@@ -148,11 +168,11 @@ export class AstraGravity {
             const feet = player.position;
             if (Math.hypot(feet.x - w.center.x, feet.z - w.center.z) <= burstRadius) {
               this.hit.copy(feet).y = w.center.y;
-              player.damage.contact(w.center, this.hit);
+              player.damage.contact(w.center, this.hit, true);
             }
             this.physics.spawnBurst(w.center, 0x388cff, highEffects ? 30 : 10);
             player.sound.playShatter();
-          }
+          } else this.counters.stop();
           w.stop();
           continue;
         }
@@ -180,8 +200,8 @@ export class AstraGravity {
     const distance = Math.hypot(feet.x - w.center.x, feet.z - w.center.z);
     if (w.lastWave === wave || distance < radius - 12 * dt - .55 || distance > radius + .55) return;
     w.lastWave = wave;
-    if (feet.y > .5) return;
+    if (feet.y > .5 || this.counters.blocksWave(feet, w.radius)) return;
     this.hit.copy(feet).y = .32;
-    player.damage.contact(w.marker.root.position, this.hit);
+    player.damage.contact(w.marker.root.position, this.hit, true);
   }
 }

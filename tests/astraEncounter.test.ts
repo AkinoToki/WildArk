@@ -395,3 +395,26 @@ describe('Astra · third phase', () => {
     expect(stars()).toHaveLength(0);
   });
 });
+
+describe('Astra · physical counters', () => {
+  it('stops a channel, ground brace and fire stream the tick a burning meadow breaks poise', async () => {
+    await astra.summon();
+    tick();
+    const unit = astra.unit!;
+    unit.state.hp = 440; // 92 poise damage, no hard control
+    tick(144);
+    expect(astra.wellKind).toBe('major');
+    expect(world.planGroundBrace).toBeDefined();
+    expect(astra.poise).toBeCloseTo(8);
+    world.reactMeadow('thermal',new V(-20,0,32),2);
+    tick(60);
+    expect(astra.poise).toBeCloseTo(2);
+    expect(world.scene.getObjectByName('Astra · Fire spiral')).toBeDefined();
+    tick(20);
+    expect(astra.broken).toBeCloseTo(4.5);
+    expect(unit.state.hp).toBe(440);
+    expect(astra.wellKind).toBeNull();
+    expect(world.scene.getObjectByName('Astra · Fire spiral')).toBeUndefined();
+    expect(world.planGroundBrace).toBeUndefined();
+  });
+});

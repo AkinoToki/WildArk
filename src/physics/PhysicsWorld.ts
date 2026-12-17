@@ -133,6 +133,9 @@ export class PhysicsWorld {
   public readonly waterBounds = { minX: -40, maxX: -12, minZ: -18, maxZ: 14, surfaceY: 0.15 };
   public readonly meadow: MeadowReactions;
   public readonly climate: FieldClimate;
+  /** Only a live gravity well supplies this optional quick-cast interaction. */
+  public planGroundBrace?: (feet: THREE.Vector3, hit: ReturnType<PhysicsWorld['raycast']>, dodging: boolean) =>
+    { attach(): void } | { blocked: string } | undefined;
   public pendingTetherTarget: SandboxBody | null = null;
 
   private iceConstructs: SandboxBody[] = [];
@@ -152,6 +155,7 @@ export class PhysicsWorld {
   }
 
   public clearDynamicWorld(): void {
+    this.planGroundBrace = undefined;
     for (const b of this.bodies) {
       this.scene.remove(b.mesh);
       if (b.stasisArrow) this.scene.remove(b.stasisArrow);
