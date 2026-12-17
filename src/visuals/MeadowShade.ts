@@ -1,4 +1,4 @@
-import { cloudLight } from './CloudLight';
+import { cloudLight, cloudUniforms } from './CloudLight';
 import type { DataTexture, Material, IUniform } from 'three';
 import { getBrushField } from './BrushField';
 import { highlandWind } from './HighlandWind';
@@ -38,12 +38,12 @@ export const meadowWave = `
 export const meadowShade = `
   uniform sampler2D uPigment;
   ${cloudLight}
-  vec4 meadowPigment(vec2 p, float time) {
-    vec2 uv = p / 32.;
+  vec4 meadowPigment(vec3 world) {
+    // Keep the pigment fixed to the soil as the sun moves across the slope.
+    vec2 uv = world.xz / 32.;
     vec2 diagonal = mat2(.83, -.55, .55, .83) * uv;
     vec4 strokes = texture2D(uPigment, diagonal);
-    float sun = cloudWash(uPigment, p, time) + .10 * (strokes.g - .5);
-    return vec4(cloudOpening(sun), strokes.gba);
+    return vec4(cloudVisibility(uPigment, world), strokes.gba);
   }
   vec3 meadowTurf(vec4 pigment) {
     vec3 shade = mix(vec3(.026, .070, .060), vec3(.048, .109, .073), pigment.y);
@@ -96,6 +96,7 @@ const soilReactions = `
 export function shadeGround(mat: Material, time: IUniform<number>, field?: { reactions: DataTexture; lean: DataTexture }): void {
   mat.customProgramCacheKey = () => field ? 'meadow' : 'path';
   mat.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms, cloudUniforms);
     shader.uniforms.uWindTime = time;
     shader.uniforms.uFieldWeather = fieldWeather;
     shader.uniforms.uFieldHorizon = fieldHorizon;
@@ -106,30 +107,29 @@ export function shadeGround(mat: Material, time: IUniform<number>, field?: { rea
     shader.uniforms.uPigment = { value: getBrushField() };
     const wave = field ? 'varying vec2 sweep;\n' : '';
     shader.vertexShader = (field ? highlandWind + meadowWave + wave : '') +
-      'varying vec2 meadowXZ;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
+      'varying vec3 meadowWorld;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
       #include <begin_vertex>
-      meadowXZ = (modelMatrix * vec4(position, 1.)).xz;
-      ${field ? 'sweep = windFront(meadowXZ);' : ''}
+      meadowWorld = (modelMatrix * vec4(position, 1.)).xyz;
+      ${field ? 'sweep = windFront(meadowWorld.xz);' : ''}
     `);
     shader.fragmentShader = meadowShade + (field ? meadowReactions + wave : '') +
-      'varying vec2 meadowXZ; uniform float uWindTime; uniform vec4 uFieldWeather; uniform vec3 uFieldHorizon;\n' +
+      'varying vec3 meadowWorld; uniform float uWindTime; uniform vec4 uFieldWeather; uniform vec3 uFieldHorizon;\n' +
       (field ? shader.fragmentShader.replace('#include <color_fragment>', `
         #include <color_fragment>
-        vec4 pigment = meadowPigment(meadowXZ, uWindTime);
+        vec2 meadowXZ = meadowWorld.xz;
+        vec4 pigment = meadowPigment(meadowWorld);
         diffuseColor.rgb *= meadowTurf(pigment) * (.88 + .21 * pigment.z + .045 * sweep.y);
         diffuseColor.rgb += vec3(.080, .060, .012) * pigment.x * (sweep.x + .38 * pigment.w);
         diffuseColor.rgb *= 1. + uFieldWeather.x * (.11 * sweep.y - .31 * sweep.x);
-        // The shadow-casting sun/moon is the first directional light.
-        #if NUM_DIR_LIGHTS > 0
-          vec3 nightTurf = vec3(.063,.111,.135) * (.72 + .36*pigment.x + .16*pigment.y + .14*sweep.x);
-          diffuseColor.rgb = mix(diffuseColor.rgb, nightTurf, moonWash(directionalLights[0].color));
-        #endif
+        vec3 nightTurf = vec3(.063,.111,.135) * (.72 + .36*pigment.x + .16*pigment.y + .14*sweep.x);
+        diffuseColor.rgb = mix(diffuseColor.rgb, nightTurf, waDeck.w);
       `).replace('#include <opaque_fragment>', waterFilm(true) + soilReactions + '\n#include <opaque_fragment>') :
         shader.fragmentShader.replace('#include <roughnessmap_fragment>', `
           #include <roughnessmap_fragment>
           roughnessFactor *= 1. - .43 * uFieldWeather.y;
         `).replace('#include <opaque_fragment>', `
-          vec4 pigment = meadowPigment(meadowXZ, uWindTime);
+          vec2 meadowXZ = meadowWorld.xz;
+          vec4 pigment = meadowPigment(meadowWorld);
           outgoingLight *= mix(vec3(.27,.32,.45), vec3(.96,.94,.83), pigment.x);
           outgoingLight *= .87 + .25*pigment.g + .18*pigment.a;
           ${waterFilm(false)}

@@ -1,4 +1,4 @@
-import { cloudLight } from './CloudLight';
+import { cloudLight, cloudUniforms } from './CloudLight';
 import { getBrushField } from './BrushField';
 import { highlandWind } from './HighlandWind';
 import * as THREE from 'three';
@@ -199,6 +199,7 @@ export class InteractiveWater {
       transparent: true,
       uniforms: {
         ...this.reflection.uniforms,
+        ...cloudUniforms,
         uTime: { value: 0 },
         uCloudField: { value: getBrushField() },
         uTowers: { value: skyline?.texture ?? null },
@@ -220,6 +221,7 @@ export class InteractiveWater {
         ${WAVE_GLSL}
         ${cloudLight}
         uniform sampler2D uCloudField;
+        uniform float uMirrorWeight;
         uniform vec2 uIslandCenter;
         varying float vIceEdge;
         varying vec3 vWorldPos;
@@ -227,7 +229,7 @@ export class InteractiveWater {
         varying float vRippleCrest;
         varying float vBoxEdge;
         varying float vReflection;
-        varying float vOpening;
+        varying float vOpening, vCloudCover;
 
         // Coarse mirrored silhouettes without a second scene render.
         float hitsBox(vec3 origin, vec3 ray, vec3 halfSize) {
@@ -246,13 +248,20 @@ export class InteractiveWater {
           float crest;
           wp.y += waveHeight(wp.xz, vSlope, crest, vIceEdge);
           vWorldPos = wp.xyz;
-          vOpening = cloudOpening(cloudWash(uCloudField,wp.xz,uTime));
+          vOpening = cloudVisibility(uCloudField, wp.xyz);
           vRippleCrest = min(crest, 1.0);
 
           // Evaluate the surface in each floating box's local unit cube.
           // A tumbling ice block leaves a moving, angled waterline.
           vec3 N = normalize(vec3(-vSlope.x, 1.0, -vSlope.y));
           vec3 ray = reflect(normalize(wp.xyz - cameraPosition), N);
+          // Trace the reflected sky separately from sunlight reaching the bed.
+          // The full planar mirror already contains those same clouds.
+          vCloudCover = 0.;
+          if (uMirrorWeight < 1. && ray.y > .08) {
+            float gap = cloudSkyGap(uCloudField, wp.xyz, ray);
+            vCloudCover = (1. - gap) * smoothstep(.08, .34, ray.y);
+          }
           vec3 local = wp.xyz - vec3(uIslandCenter.x, 0.0, uIslandCenter.y);
           vReflection = hitsBox(local - vec3(0.0, 0.8, 0.0), ray, vec3(3.5, 0.8, 3.5));
           float post = hitsBox(local - vec3(-2.6, 2.8, -2.6), ray, vec3(0.13, 1.3, 0.13));
@@ -292,7 +301,7 @@ export class InteractiveWater {
         varying float vRippleCrest;
         varying float vBoxEdge;
         varying float vReflection;
-        varying float vOpening;
+        varying float vOpening, vCloudCover;
 
         // A small number of angular cuts. Only evaluate inside the collar.
         // Each plate ends on one straight cut, the two nearest meet at a crack.
@@ -396,6 +405,8 @@ export class InteractiveWater {
           float reflectedY = clamp(ray.y, 0.0, 1.0);
           vec3 sky = mix(uSkyHorizon, uSkyZenith, smoothstep(0.0, 0.9, reflectedY));
           sky *= mix(vec3(1.), vec3(.44,.77,.91), day);
+          vec3 bank = mix(uSkyHorizon, uSunColor, .40) * (.63 + .24 * light);
+          sky = mix(sky, bank, .58 * vCloudCover * light);
           // Analytic fallback reuses the painted atlas on the light path.
           if (uMirrorWeight < 1.) for (int i = 1; i >= 0; --i) {
             vec4 plane = uPlanes[i];

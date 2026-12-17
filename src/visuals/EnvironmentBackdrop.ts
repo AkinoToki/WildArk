@@ -1,3 +1,5 @@
+import { cloudLight, cloudUniforms, moveClouds, setCloudLight } from './CloudLight';
+import cloudscape from './Cloudscape.glsl?raw';
 import { DRY, type WeatherState } from '../core/Weather';
 import { createWindbreak } from './Windbreak';
 import * as THREE from 'three';
@@ -94,96 +96,15 @@ const skyUniforms = `
 
 // The same weather vector is shared with ValleyAir.glsl, which is also
 // compiled by the separate skyline material.
-const cloudUniforms = skyUniforms + 'uniform vec4 uWeather;\n';
-const skyFragment = cloudUniforms + `
-  varying vec3 vRay;
-  void main() {
-    vec3 d = normalize(vRay);
-    float elevation = max(d.y, 0.0);
-    vec3 col = mix(uHorizon, uZenith, 1.0 - exp(-4.8 * elevation));
-    col = mix(col, uGround, smoothstep(0.0, 0.42, -d.y));
-    float alignment = clamp(dot(d, uSunDir), 0.0, 1.0);
-    float halo = pow(alignment, 18.0);
-    float core = smoothstep(0.99954, 0.99968, alignment);
-    col += uSunColor * (0.28 * halo + 1.05 * pow(alignment, 220.0)) * (1.0 - uNight * 0.94);
-    col += mix(vec3(1.0, 0.14, 0.03), vec3(1.8, 0.7, 0.045), halo)
-        * uDusk * exp(-abs(elevation - 0.21) * 6.0);
-    col += mix(vec3(4.0, 3.4, 2.3), vec3(0.72, 1.0, 1.65), uNight) * core;
+const weatherUniforms = skyUniforms + cloudLight + 'uniform vec4 uWeather;\n';
+const skyFragment = weatherUniforms + cloudscape;
 
-    // Project onto a curved cloud layer. Offset density samples shade billow
-    // bottoms and pick out the sunward edges against the low evening light.
-    vec2 uv = d.xz * vec2(0.40, 0.49) / (elevation + 0.24);
-    // Shear the higher cloud along the prevailing valley wind. The drift
-    // is integrated in time so changing speed never teleports a cloud.
-    vec2 wind = vec2(.8,-.6);
-    vec2 shear = .32 * uWeather.z * dot(uv,wind) * wind;
-    uv -= vec2(uTime*.003,0.) + wind*uWeather.w*.006;
-    float detail = texture2D(uNoise, (uv-.38*shear) * 3.1 + uTime * 0.001).r;
-    float wisp = texture2D(uNoise, (uv-shear) * 8.3 + .11*detail).r;
-    float n = texture2D(uNoise, uv).r + (detail - 0.5) * .35 + (wisp - .5) * .115;
-    float occlusion = texture2D(uNoise, uv + uSunDir.xz*.032 - d.xz*.018).r;
-    float cover = smoothstep(.59, .75, n) * smoothstep(.025, .21, elevation);
-    float rim = 1.0 - smoothstep(.59, .77, n);
-    vec3 shadow = mix(uZenith * .47 + uHorizon * .33, vec3(.245,.055,.133), uDusk);
-    float illumination = clamp(.48 + (n-occlusion)*1.9 + rim * .44 + halo * .34, 0., 1.);
-    vec3 cloud = mix(shadow, uCloud, illumination);
-    cloud += uDusk * vec3(1.26, 0.23, 0.026) * (rim + halo * .66);
-    cloud += uSunColor * pow(rim, 2.) * (.58 + halo) * (1.-uNight);
-    col = mix(col, cloud, cover * (0.94 - core * 0.55 - uNight * 0.55));
-    // Leave blue openings in the upper sky. The broad canopy, the sunlit
-    // edge and the blue recesses share one advected density field.
-    float day = max(0., 1. - uDusk - uNight);
-    vec3 pigment = texture2D(uPigment, uv*vec2(.88,1.25)).rgb - .5;
-    float stroke = dot(pigment, vec3(.20,.10,.08));
-    float height = smoothstep(.03,.38,elevation);
-    float bank = n + stroke*.64 + (1.-height)*.11;
-    float skirt = smoothstep(.50,.67,bank);
-    float billow = smoothstep(.62,.69,bank);
-    float lip = smoothstep(.61,.66,bank) * (1.-smoothstep(.67,.77,bank));
-    float key = smoothstep(-.05,.19,n-occlusion+.21*stroke);
-    vec3 blue = mix(uHorizon,uZenith,1.-exp(-4.3*elevation));
-    blue *= vec3(.84, .88, .93) + .35*stroke;
-    blue += vec3(.25,.24,.20) * smoothstep(.55,.83,wisp*.64+detail*.36);
-    vec3 shade = mix(vec3(.28,.43,.62),vec3(.56,.68,.77),.4*key+.6*detail);
-    vec3 white = mix(shade,uCloud*(.97+.46*key),smoothstep(.28,.70,illumination));
-    white += uSunColor * (.52+halo) * lip * (.31+.69*key);
-    vec3 daylight = mix(blue,white, (.5*skirt+.5*billow)*smoothstep(.01,.17,elevation));
-    daylight += uSunColor * (.15*halo + .80*pow(alignment,87.) + 3.*core);
-    col = mix(col, daylight, day * smoothstep(-.04,.1,d.y));
-
-    // Subtle, fixed star cloud behind the moving banks. A cold outer halo
-    // leaves the moon legible against both the gaps and the thin cloud.
-    if (uNight > 0.) {
-      float arc = dot(d, vec3(.67,.53,.52)) + .14;
-      float dust = texture2D(uNoise,d.xy*.81 + d.z*.25).r;
-      float belt = exp(-49.*arc*arc)*smoothstep(.08,.49,elevation);
-      col += vec3(.025,.051,.10) * uNight * belt * dust * (1.-cover*.76);
-      col += vec3(.048,.13,.23) * uNight * (pow(alignment,137.) + pow(alignment,770.));
-    }
-    // Cool rain shelf, bright scalloped openings and a dark lower lip.
-    // Re-light the existing noise octaves instead of marching another volume.
-    if (uWeather.x > 0.) {
-      float mass = bank + .15*(1.-height) - .11*halo;
-      float edge = smoothstep(.22,.51,mass);
-      float bright = 1.-smoothstep(.33,.60,mass);
-      float light = clamp(.35 + .82*(n-occlusion) + .24*(detail-.5) + .5*bright,0.,1.);
-      vec3 base = mix(uZenith*.60, uHorizon*.70, .15+.66*light);
-      vec3 silver = uCloud * (.41+.57*light) + uSunColor*(.12+halo*.64)*(1.-.8*uNight);
-      vec3 storm = mix(base,silver,clamp(.23*key+bright,0.,1.));
-      storm += .15*uHorizon*max(0.,stroke+detail-.4);
-      col = mix(col,storm,uWeather.x * (.54+.45*edge) * smoothstep(.02,.20,elevation));
-    }
-    gl_FragColor = vec4(col, 1.0);
-    #include <tonemapping_fragment>
-    #include <colorspace_fragment>
-  }
-`;
-
-const ridgesFragment = skyUniforms + valleyAir + `
+const ridgesFragment = skyUniforms + cloudLight + valleyAir + `
   varying vec3 vWorld;
   void main() {
     vec3 normal = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
     float sun = clamp(0.50 + dot(normal, normalize(vec3(uSunDir.x, 0.55, uSunDir.z * 0.4))), 0.0, 1.0);
+    sun *= .56 + .44*cloudVisibility(uPigment,vWorld);
     float farRidge = smoothstep(134.0, 158.0, length(vWorld.xz));
     float noise = texture2D(uNoise, vWorld.xz * 0.036).r;
     float ledge = texture2D(uNoise, vWorld.xz * .085 + .021*vWorld.y).r;
@@ -205,7 +126,7 @@ const ridgesFragment = skyUniforms + valleyAir + `
   }
 `;
 
-const mistFragment = cloudUniforms + `
+const mistFragment = weatherUniforms + `
   varying vec3 vWorld;
   varying vec2 vUv;
   void main() {
@@ -227,11 +148,8 @@ const mistFragment = cloudUniforms + `
     float day = 1. - uDusk - uNight;
     // Project the moving cloud field along the sun vector onto both banks.
     // The streaks stay aligned when the player flies above the treeline.
-    vec2 projected = vWorld.xz - vWorld.y*uSunDir.xz/max(.26,uSunDir.y);
-    vec2 shaftUV = projected * .008 - vec2(.0026,.0007)*uTime;
-    float beam = texture2D(uNoise, shaftUV).r;
-    vec3 tooth = texture2D(uPigment,shaftUV*2.1).rgb;
-    beam = smoothstep(.39,.78,beam+.24*(tooth.r-.5)+.1*(tooth.g-.5));
+    float beam = cloudVisibility(uPigment,vWorld);
+    col *= .77+.23*beam;
     float reach = smoothstep(0.,12.,vWorld.y)*(1.-smoothstep(38.,71.,vWorld.y));
     float shafts = (day + .57*uDusk) * beam * reach * (.118+.28*sun);
     shafts *= (1.-.77*uWeather.x) * (1.+.45*uWeather.y);
@@ -245,7 +163,7 @@ const mistFragment = cloudUniforms + `
 
 // Thin banks of low drifting haze separate the cliff foot from the
 // meadow. Fade by travel length, so flying through a shell has no hard cut.
-const valleyFragment = cloudUniforms + `
+const valleyFragment = weatherUniforms + `
   varying vec3 vWorld;
   void main() {
     vec3 v = vWorld - cameraPosition;
@@ -260,9 +178,8 @@ const valleyFragment = cloudUniforms + `
     vec3 mist = mix(uHorizon, uCloud, .34) + uSunColor * (.06 + .5 * phase) * (1. - uNight);
     // Narrow openings in the canopy pick out the upper mist. Project the
     // same moving light as the distant banks, fading before the shell ends.
-    vec2 opening = (vWorld.xz - vWorld.y*uSunDir.xz/max(.26,uSunDir.y)) * .008;
-    vec3 brush = texture2D(uPigment, opening - vec2(.0026,.0007)*uTime).rgb;
-    float light = smoothstep(.51,.72,brush.r + .17*(brush.g-.5));
+    float light = cloudVisibility(uPigment,vWorld);
+    mist *= mix(vec3(.76,.85,.99),vec3(1.09,1.07,1.),light);
     float beam = light * smoothstep(1.,7.,vWorld.y) * (1.-smoothstep(15.,24.,vWorld.y));
     float alpha = fog * (.16 + .21 * phase) + beam * (.068 + .19*phase) * (1.-uDusk-uNight);
     // A broken blanket of cooler mist lies below the moving sun shafts.
@@ -326,6 +243,8 @@ export class EnvironmentBackdrop {
   readonly skyline: SkylineReflection;
   readonly reflectionScene = new THREE.Scene();
   private readonly uniforms = {
+    ...cloudUniforms,
+    uFine: { value: true },
     uNoise: { value: cloudNoise() },
     uPigment: { value: getBrushField() },
     uTime: { value: 0 },
@@ -384,7 +303,7 @@ export class EnvironmentBackdrop {
           vWorld = position;
           gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.);
         }`,
-      fragmentShader: skyUniforms + valleyAir + escarpmentFragment,
+      fragmentShader: skyUniforms + cloudLight + valleyAir + escarpmentFragment,
     }));
     reflectInLake(shelves);
     const ridges = new THREE.Mesh(buildRidges(), new THREE.ShaderMaterial({
@@ -410,6 +329,8 @@ export class EnvironmentBackdrop {
     }
   }
 
+  setCloudDetail(fine: boolean) { this.uniforms.uFine.value = fine; }
+
   setLight(p: SkyPalette, weather: Readonly<WeatherState> = DRY): void {
     const u = this.uniforms;
     u.uZenith.value.copy(p.zenith);
@@ -417,6 +338,7 @@ export class EnvironmentBackdrop {
     u.uGround.value.copy(p.groundBounce);
     u.uSunDir.value.copy(p.sunPos).normalize();
     u.uSunColor.value.copy(p.sunColor);
+    setCloudLight(u.uSunDir.value, weather.rain, p.night);
     u.uCloud.value.copy(p.cloudTint);
     u.uDusk.value = p.dusk;
     u.uNight.value = p.night;
@@ -427,5 +349,6 @@ export class EnvironmentBackdrop {
     const { uWeather, uTime } = this.uniforms;
     uWeather.value.w += (seconds-uTime.value) * uWeather.value.z;
     uTime.value = seconds;
+    moveClouds(seconds, uWeather.value.w);
   }
 }

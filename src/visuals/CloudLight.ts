@@ -1,22 +1,46 @@
 import * as THREE from 'three';
 import { getBrushField } from './BrushField';
 
-// A broad opening and a slower bank underneath. Use the same filtered mip on
-// turf, characters and water, even when one samples per vertex and another
-// samples per fragment. The two washes move in the prevailing valley wind.
+// The mid-plane is above flight, the survey towers and the high fog bank.
+// Receivers share a single atmospheric clock independent of game time scale.
+export const cloudHeight = 80;
+export const cloudUniforms = {
+  waCloudTime: {value: 0},
+  waDeck: {value: new THREE.Vector4()}, // sunlight slope in XZ, rain cover, night weight
+};
+
+export function setCloudLight(sun: THREE.Vector3, rain: number, night: number) {
+  const y = Math.max(.04, sun.y);
+  cloudUniforms.waDeck.value.set(sun.x / y, sun.z / y, rain, night);
+}
+
+export function moveClouds(elapsed: number, gustSeconds: number) {
+  cloudUniforms.waCloudTime.value = elapsed + gustSeconds * 2.65;
+}
+
+// World metres, not screen UVs. Two filtered scales from the existing paint
+// tile determine the cloud bodies. Higher octaves only erode the visible rim.
 export const cloudLight = `
-  float cloudWash(sampler2D tile, vec2 p, float time) {
-    vec2 travel = time * vec2(.36, -.245);
-    vec2 low = (p - travel) * (.60 / 32.) + vec2(.29, .64);
-    vec2 high = mat2(.83,-.55,.55,.83) * (p - .57 * travel) * (.37 / 32.) + vec2(.57,.17);
-    return .70 * textureLod(tile,low,2.).r + .30 * textureLod(tile,high,2.).r;
+  uniform float waCloudTime;
+  uniform vec4 waDeck;
+  const float waCloudHeight = ${cloudHeight}.;
+  vec2 cloudDrift() { return waCloudTime * vec2(1.32, -.99); }
+  vec2 cloudColumn(vec3 p) { return p.xz + (waCloudHeight - p.y) * waDeck.xy; }
+  float cloudMass(sampler2D tile, vec2 q) {
+    vec2 a = q / 208. + vec2(.29,.64);
+    vec2 b = mat2(.80,-.60,.60,.80) * q / 117. + vec2(.57,.17);
+    return .72 * textureLod(tile,a,3.).r + .28 * textureLod(tile,b,2.5).r + waDeck.z * .18;
   }
-  float cloudOpening(float wash) {
-    return smoothstep(.395,.56,wash);
+  float cloudGap(sampler2D tile, vec2 q) {
+    float m = cloudMass(tile, q - cloudDrift());
+    return mix(.09,1.,1.-smoothstep(.483,.64,m));
   }
-  // Normalize out radiance, so a Three light and a color uniform agree.
-  float moonWash(vec3 key) {
-    return smoothstep(.1,.58,(key.b-key.r) / max(.001,max(key.r,key.b)));
+  float cloudVisibility(sampler2D tile, vec3 p) {
+    return cloudGap(tile,cloudColumn(p));
+  }
+  float cloudSkyGap(sampler2D tile, vec3 p, vec3 ray) {
+    vec2 q = p.xz + ray.xz * ((waCloudHeight - p.y) / max(.04,ray.y));
+    return mix(1.,cloudGap(tile,q),smoothstep(.04,.20,ray.y));
   }
 `;
 
@@ -26,9 +50,9 @@ const lit = THREE.ShaderChunk.lights_fragment_begin.replace(
   'getDirectionalLightInfo( directionalLight, directLight );', `
     getDirectionalLightInfo( directionalLight, directLight );
     #if UNROLLED_LOOP_INDEX == 0
-      vec2 waXZ = waSurface.xz - waSurface.y * waLightDir.xz * .42;
-      float waBreak = cloudOpening(cloudWash(waCloudField, waXZ, waCloudTime));
-      float waShade = (1.-waBreak) * (1.-moonWash(directLight.color));
+      vec2 waXZ = waSurface.xz + (waCloudHeight - waSurface.y) * waLightDir.xz / max(.04,waLightDir.y);
+      float waBreak = cloudGap(waCloudField,waXZ);
+      float waShade = (1.-waBreak) * (1.-waDeck.w);
       directLight.color *= mix(vec3(1.),vec3(.33,.43,.61),waShade);
     #endif
   `);
@@ -55,6 +79,7 @@ export class StructureLight {
         paint.call(mat,shader,renderer);
         shader.uniforms.waCloudField = { value: getBrushField() };
         shader.uniforms.waLightDir = { value: this.direction };
+        shader.uniforms.waDeck = cloudUniforms.waDeck;
         shader.uniforms.waCloudTime = this.clock;
         const varying = 'varying vec3 waSurface;\n';
         shader.vertexShader = varying + shader.vertexShader.replace('#include <project_vertex>', `
@@ -64,7 +89,6 @@ export class StructureLight {
         shader.fragmentShader = varying + cloudLight + `
           uniform vec3 waLightDir;
           uniform sampler2D waCloudField;
-          uniform float waCloudTime;
         ` + shader.fragmentShader.replace('#include <lights_fragment_begin>',lit);
       };
       mat.needsUpdate = true;

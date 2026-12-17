@@ -1,4 +1,4 @@
-import { StructureLight } from './CloudLight';
+import { cloudUniforms, StructureLight } from './CloudLight';
 import { highlandWind } from './HighlandWind';
 import { advanceGroundWeather, fieldWeather } from './WeatherGround';
 import * as THREE from 'three';
@@ -99,7 +99,7 @@ export class FoliageField {
   private readonly sun = new THREE.Color();
   private readonly ambient = new THREE.Color();
   private readonly direction = new THREE.Vector3();
-  private readonly structures = new StructureLight(this.time, this.direction);
+  private readonly structures = new StructureLight(cloudUniforms.waCloudTime, this.direction);
   public readonly reactionTexture: THREE.DataTexture;
   private reactionRevision = -1;
 
@@ -115,6 +115,7 @@ export class FoliageField {
       uniforms: {
         ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
         ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights),
+        ...cloudUniforms,
         uMask: { value: bladeMask() },
         uPigment: { value: getBrushField() },
         uMeadow: { value: this.reactionTexture },
@@ -187,7 +188,7 @@ export class FoliageField {
           // Keep the cloud breaks continuous across the turf and the blade canopy.
           vec3 eye = normalize(cameraPosition - root);
           float rim = smoothstep(.16,.94,dot(-eye,uLight));
-          vec4 pigment = meadowPigment(root.xz, uTime);
+          vec4 pigment = meadowPigment(root);
           vec3 fill = vec3(.57) + uAmbient * .42 + uSun * .15;
           vec3 sunlight = .40 * uAmbient + .86 * uSun;
           vec3 illumination = mix(fill, sunlight, pigment.x);
@@ -204,7 +205,7 @@ export class FoliageField {
           float edge = tip * (.21 * rim + .17 * pigment.w + .51 * sheen) * (1. - .92 * shadow);
           edge += gust * .57 * tip * sheen * (1. - shadow);
           tint += mix(vec3(.055,.113,.066), vec3(.74,.67,.23), pigment.x) * uSun * edge;
-          float moon = moonWash(uSun);
+          float moon = waDeck.w;
           vec3 twilight = vec3(.010,.022,.033) + (tip + .51*edge) * vec3(.016,.041,.058);
           tint = mix(tint, twilight * (1. - .42 * shadow), moon * .97);
           // The wet base groups the blades into cool shapes. Dew picks out

@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { getBrushField } from './BrushField';
+import { cloudLight, cloudUniforms } from './CloudLight';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 
 function pass(fragmentShader: string, uniforms: Record<string, THREE.IUniform>): THREE.ShaderMaterial {
@@ -33,7 +35,8 @@ export class HighlightBloom {
 
   private readonly bright = pass(`
     #include <packing>
-    uniform sampler2D zBuffer, lightDepth;
+    ${cloudLight}
+    uniform sampler2D zBuffer, lightDepth, uCloudField;
     uniform mat4 clipToWorld, worldToSun;
     uniform vec3 eye, lightDir;
     // Integrate the lower air between the camera and the first surface.
@@ -47,6 +50,10 @@ export class HighlightBloom {
       float path = min(52., distanceToSurface);
       vec3 origin = (worldToSun * vec4(eye, 1.)).xyz;
       vec3 delta = mat3(worldToSun) * (ray * path);
+      // One cloud sample per half of the ray. Interpolate these broad bands
+      // across the finer steps used to resolve silhouettes in the shadow map.
+      float nearGap = cloudVisibility(uCloudField, eye + ray * (path * .25));
+      float farGap = cloudVisibility(uCloudField, eye + ray * (path * .75));
       // Static interleaved gradient noise breaks up the steps without flicker.
       float jitter = fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(.06711,.005837))));
       float sum = 0.;
@@ -57,7 +64,8 @@ export class HighlightBloom {
         vec3 edge = abs(uvz * 2. - 1.);
         float inside = 1. - smoothstep(.87, 1., max(max(edge.x, edge.y), edge.z));
         float visibility = mix(1., step(uvz.z - .0002, z), inside);
-        sum += visibility * (1. - smoothstep(3., 22., eye.y + ray.y * path * t));
+        float gap = mix(nearGap, farGap, clamp(2. * t - .5, 0., 1.));
+        sum += visibility * gap * (1. - smoothstep(3., 22., eye.y + ray.y * path * t));
       }
       float facing = clamp(dot(ray, lightDir), 0., 1.);
       return sum * (path / 520.) * (.065 + .935 * pow(facing, 6.));
@@ -72,6 +80,7 @@ export class HighlightBloom {
       gl_FragColor = vec4(.25 * (highlight(vUv + stepUV) + highlight(vUv - stepUV)
                          + highlight(vUv + d) + highlight(vUv - d)), sunlitAir());
     }`, { source: { value: this.sceneRT.texture }, stepUV: { value: new THREE.Vector2() },
+      ...cloudUniforms, uCloudField: { value: getBrushField() },
       zBuffer: { value: this.sceneRT.depthTexture }, lightDepth: { value: null },
       clipToWorld: { value: new THREE.Matrix4() }, worldToSun: { value: new THREE.Matrix4() },
       eye: { value: new THREE.Vector3() }, lightDir: { value: new THREE.Vector3() } });

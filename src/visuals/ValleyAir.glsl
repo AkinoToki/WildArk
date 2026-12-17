@@ -20,7 +20,10 @@ vec3 throughValley(vec3 radiance, vec3 point, float layer) {
   float air = reach * (.00068 + .00112 * layer + .0011*uWeather.x);
   radiance *= mix(vec3(1.),vec3(.64,.74,.86),uWeather.x);
   float day = 1. - uDusk - uNight;
-  float transmission = exp(-air - mist * (1.-.3*day));
+  // Warm terrain fades a little faster than the blue sky fill. Dense
+  // moisture converges on a neutral veil instead of tinting nearby objects.
+  vec3 extinction = mix(vec3(1.), vec3(1.36,1.02,.81), day*(1.-.7*uWeather.x));
+  vec3 transmission = exp(-extinction*air - mist * (1.-.3*day));
 
   // Sun-facing haze warms up at dusk. Keep skylight in the shaded valleys.
   float mu = clamp(dot(ray / reach, uSunDir), 0., 1.);

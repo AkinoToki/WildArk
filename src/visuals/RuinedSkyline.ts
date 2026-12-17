@@ -1,3 +1,4 @@
+import { cloudLight } from './CloudLight';
 import * as THREE from 'three';
 import { landscapeLod } from './LandscapeLod';
 import ruinsUrl from '../assets/HighriseRuins.webp?url';
@@ -94,6 +95,7 @@ export function addRuinedSkyline(scene: THREE.Scene, lighting: Record<string, TH
       varying float vLayer;
       varying vec2 vUv;
       varying vec3 vWorld;
+      ${cloudLight}
       ${valleyAir}
       float windowDistance(vec2 offset) {
         vec2 d = abs(offset) / vec2(.012, .005);
@@ -121,6 +123,8 @@ export function addRuinedSkyline(scene: THREE.Scene, lighting: Record<string, TH
         panel = mix(panel, vec3(.54,.62,.19)*(.18+1.1*edge), growth);
         panel += vec3(.63,.66,.56) * knife.a * smoothstep(.35,.56,edge) * (.14+sun);
         facade = mix(facade, panel, .93 * (1.-uDusk-uNight));
+        float sunbreak = cloudVisibility(uPigment,vWorld);
+        facade *= mix(vec3(.56,.64,.78),vec3(1.07,1.04,1.),sunbreak);
         facade = mix(facade, paint.rgb*vec3(.052,.107,.215), uNight);
         // Three warm slits tucked under the exposed slabs of the first tower.
         if (vUv.x < 1./3.) {

@@ -1,4 +1,4 @@
-import { cloudLight } from './CloudLight';
+import { cloudLight, cloudUniforms } from './CloudLight';
 import { getBrushField } from './BrushField';
 import * as THREE from 'three';
 
@@ -8,12 +8,11 @@ export function lightOperator(
   atlas: THREE.MeshBasicMaterial,
   sun: THREE.DirectionalLight,
   flash: THREE.PointLight,
-  time: THREE.IUniform<number>,
   getHit?: () => number,
 ): void {
   const uniforms = {
+    ...cloudUniforms,
     waCloudField: { value: getBrushField() },
-    waCloudTime: time,
     waHit: { value: 0 },
     waDirect: { value: sun.position },
     waTint: { value: sun.color },
@@ -42,7 +41,7 @@ export function lightOperator(
       #include <packing>
       ${cloudLight}
       uniform sampler2D waCloudField;
-      uniform float waCloudTime, waHit;
+      uniform float waHit;
       uniform vec3 waDirect, waTint, waFlash, waSpill;
       uniform mat4 waMatrix;
       uniform sampler2D waShadow;
@@ -60,9 +59,8 @@ export function lightOperator(
       vec2 d = vec2(.46,.22);
       float visibility = .25*(sunlight(coord,d)+sunlight(coord,-d)
                          +sunlight(coord,vec2(-d.y,d.x))+sunlight(coord,vec2(d.y,-d.x)));
-      vec2 cloudXZ = waWorld.xz - waWorld.y * L.xz * .42;
-      float opening = cloudOpening(cloudWash(waCloudField,cloudXZ,waCloudTime));
-      float moon = moonWash(waTint);
+      float opening = cloudVisibility(waCloudField, waWorld);
+      float moon = waDeck.w;
       float shade = (1.-opening) * (1.-moon);
       // A cool skylight fill keeps the painted face legible under the clouds.
       visibility *= 1. - .68 * shade;

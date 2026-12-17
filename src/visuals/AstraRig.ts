@@ -17,7 +17,7 @@ export class AstraRig {
   private hit = 0;
 
   constructor({ scene, animations }: Pick<GLTF, 'scene' | 'animations'>,
-    lighting?: { sun: THREE.DirectionalLight; flash: THREE.PointLight; time: THREE.IUniform<number> }) {
+    lighting?: { sun: THREE.DirectionalLight; flash: THREE.PointLight }) {
     const skin = scene.getObjectByName('WA_Astra');
     if (!(skin instanceof THREE.SkinnedMesh) || !(skin.material instanceof THREE.MeshBasicMaterial)) {
       throw new Error('Expected the unlit skinned Web Astra');
@@ -36,7 +36,7 @@ export class AstraRig {
 
     this.atlas = skin.material;
     this.atlas.toneMapped = false;
-    if (lighting) lightOperator(this.atlas, lighting.sun, lighting.flash, lighting.time, () => this.hit);
+    if (lighting) lightOperator(this.atlas, lighting.sun, lighting.flash, () => this.hit);
     skin.castShadow = true;
     skin.frustumCulled = false; // The bind bounds exclude the open arms and pendants.
     this.root.name = 'Astra';

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { isGrass, meadowHeight, roadX } from '../physics/MeadowReactions';
+import { cloudUniforms } from './CloudLight';
 import { highlandWind } from './HighlandWind';
 import { fieldWeather } from './WeatherGround';
 import { meadowReactions, meadowShade, meadowWave } from './MeadowShade';
@@ -75,7 +76,7 @@ function plantMaterial(uniforms: Record<string,THREE.IUniform>) {
     uniforms: {
       ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
       ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights),
-      ...uniforms, uPigment: { value: getBrushField() },
+      ...uniforms, ...cloudUniforms, uPigment: { value: getBrushField() },
     },
     vertexShader: `
       uniform float uTime;
@@ -116,9 +117,9 @@ function plantMaterial(uniforms: Record<string,THREE.IUniform>) {
 
         // Use the same cloud wash as the grass, but let the broad leaves
         // keep a cooler blue-green note underneath the lime ridges.
-        vec4 pigment = meadowPigment(root.xz, uTime);
+        vec4 pigment = meadowPigment(root);
         vec3 light = uSun * (.34 + .55*pigment.x) + uAmbient * .48;
-        float moon = moonWash(uSun);
+        float moon = waDeck.w;
         float tip = smoothstep(.08,1.,position.y);
         float rim = smoothstep(.1,.95,dot(normalize(root-cameraPosition),uLight));
         vec3 leaf = mix(vec3(.019,.082,.07),vec3(.068,.213,.048),pigment.x);

@@ -1,3 +1,5 @@
+import { cloudLight, cloudUniforms } from './CloudLight';
+import { getBrushField } from './BrushField';
 import * as THREE from 'three';
 import { DRY, type WeatherState } from '../core/Weather';
 import { EnvironmentBackdrop, type SkyPalette } from './EnvironmentBackdrop';
@@ -115,6 +117,7 @@ export class AtmosphereController {
   private readonly transitionDuration = 4.6; // Smooth 4.6s cinematic sky shift
 
   private readonly backdrop: EnvironmentBackdrop;
+  setCloudDetail(fine: boolean) { this.backdrop.setCloudDetail(fine); }
   get skyline() { return this.backdrop.skyline; }
   private starMat!: THREE.ShaderMaterial;
   private starPoints!: THREE.Points;
@@ -258,12 +261,18 @@ export class AtmosphereController {
         uTime: { value: 0 },
         uOpacity: { value: 0 },
         uAstra: { value: 0 },
+        ...cloudUniforms,
+        waSky: { value: getBrushField() },
       },
       vertexShader: `
         attribute float aPhase;
+        ${cloudLight}
+        uniform sampler2D waSky;
+        varying float vSky;
         varying float vPhase;
         void main() {
           vPhase = aPhase;
+          vSky = aPhase < 0. ? 1. : cloudSkyGap(waSky,cameraPosition,position);
           vec4 clip = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0);
           gl_PointSize = 1.6 + 2.4 * pow(abs(sin(aPhase * 2.0)), 12.0);
           if (aPhase < 0.) gl_PointSize = aPhase <= -10. ? 16. : 3.;
@@ -274,6 +283,7 @@ export class AtmosphereController {
         uniform float uTime;
         uniform float uOpacity;
         uniform float uAstra;
+        varying float vSky;
         varying float vPhase;
         void main() {
           if (vPhase < 0.) {
@@ -288,7 +298,7 @@ export class AtmosphereController {
           float d = length(gl_PointCoord - 0.5);
           if (d > 0.5) discard;
           float twinkle = 0.55 + 0.45 * sin(uTime * 2.8 + vPhase * 5.0);
-          float alpha = (1.0 - smoothstep(0.04, 0.5, d)) * twinkle * uOpacity;
+          float alpha = (1.0 - smoothstep(0.04, 0.5, d)) * twinkle * uOpacity * vSky;
           gl_FragColor = vec4(0.92, 0.96, 1.0, alpha);
         }
       `,

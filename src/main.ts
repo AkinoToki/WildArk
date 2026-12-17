@@ -172,7 +172,7 @@ async function bootstrap(): Promise<void> {
 
   const arena = new SandboxArena(scene, physics, mats);
   const enemies = new FieldEnemies(physics);
-  const operatorLighting = { sun: atmosphere.sunLight, flash: feedback.light, time: foliage.time };
+  const operatorLighting = { sun: atmosphere.sunLight, flash: feedback.light };
   const astra = new AstraEncounter(physics, async progress => {
     const asset = await characterLoader.loadAsync(await modelUrl(astraUrl), progress);
     return new AstraRig(asset, operatorLighting);
