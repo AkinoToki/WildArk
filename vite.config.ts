@@ -1,10 +1,11 @@
+import { shaderSources } from './scripts/shader-sources';
 import { rapierAsset } from './scripts/rapier-asset.mjs';
 import { defineConfig } from 'vite';
 import { characterAssets } from './scripts/character-assets.mjs';
 
 export default defineConfig(({ mode }) => ({
   base: './',
-  plugins: [characterAssets(),mode !== 'offline' && rapierAsset()],
+  plugins: [shaderSources(), characterAssets(), mode !== 'offline' && rapierAsset()],
   build: {
     target: 'es2022',
     sourcemap: false,
