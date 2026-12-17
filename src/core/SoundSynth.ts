@@ -161,6 +161,21 @@ export class SoundSynth {
     this.layer(ctx, 'bandpass', 3600, 870, .52, .22 * gain, .14, .022);
   }
 
+  public playSingularity(overload: boolean): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    if (overload) {
+      this.layer(ctx, 'bandpass', 270, 4200, .105, .46);
+      this.layer(ctx, 'sine', 172, 38, .64, .68, .225);
+      this.layer(ctx, 'lowpass', 1800, 120, .85, .76, .228);
+      this.layer(ctx, 'triangle', 1700, 1090, .52, .12, .247);
+    } else {
+      this.layer(ctx, 'sine', 108, 55, 1.4, .46, 0, .08);
+      this.layer(ctx, 'sine', 113, 59, 1.3, .28, .01, .08);
+      this.layer(ctx, 'triangle', 1320, 660, .48, .09);
+    }
+  }
+
   public playShatter(): void {
     const ctx = this.ensureContext();
     if (!ctx) return;

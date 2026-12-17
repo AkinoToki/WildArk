@@ -35,6 +35,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import rabbitUrl from './assets/characters/wildark-rabbit/Web/WildArk-Rabbit-Web.glb?url';
 import astraUrl from './assets/characters/wildark-astra/Web/WildArk-Astra-Web.glb?url';
 import { modelUrl } from './core/ModelAsset';
+import { AstraSupplies } from './combat/AstraSupplies';
 import { AstraEncounter, astraLanding } from './combat/AstraEncounter';
 import { AstraRig } from './visuals/AstraRig';
 import { AstraHud } from './ui/AstraHud';
@@ -165,6 +166,7 @@ async function bootstrap(): Promise<void> {
     const asset = await new GLTFLoader().loadAsync(await modelUrl(astraUrl));
     return new AstraRig(asset, operatorLighting);
   });
+  const supplies = new AstraSupplies(physics);
   const astraHud = new AstraHud(app, scene);
   const lakeHud = new LakeHud(app);
   const machines = new LakeMachinery(scene);
@@ -190,6 +192,7 @@ async function bootstrap(): Promise<void> {
     sound.reset();
     arena.rebuild();
     astra.reset();
+    supplies.reset();
     trial.reset(machines.mount(physics));
     bridge.reset();
     physics.world.updateSceneQueries();
@@ -359,7 +362,9 @@ async function bootstrap(): Promise<void> {
     // Keep the 4.6 s sky blend independent of the simulation timestep clamp.
     weather.update(elapsed);
     weatherPanel.update();
-    atmosphere.update(elapsed,weather.state);
+    const fighting = astra.unit && astra.engaged && player.hp > 0 && astra.inRange(player.position);
+    const skyWeight = !fighting ? 0 : astra.phase === 1 ? .38 : astra.phase === 2 ? .85 : 1;
+    atmosphere.update(elapsed, weather.state, skyWeight);
     setGroundWeather(weather.state, atmosphere.liveHorizonColor);
     water.setWeather(weather.state);
     arena.updateDecor(rawDt, hud.isTitleVisible());
@@ -425,6 +430,7 @@ async function bootstrap(): Promise<void> {
     }
 
     astra.beforeStep(scaledDt, player);
+    if (astra.unit && astra.engaged) supplies.update(scaledDt, player.position);
     physics.step(scaledDt, player.damage);
     astra.afterStep(scaledDt, player, atmosphere.liveSunColor, highEffects);
     astraHud.update(astra, player, foliage.windTime, snap.interactPressed && !wheelOpen && !snap.resetPressed);

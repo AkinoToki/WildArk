@@ -7,31 +7,66 @@
 .wa-astra-active .wa-compass { visibility: hidden; }
 .wa-astra-bar:not([hidden]) {
   position: absolute; top: 14px; left: 50%; transform: translateX(-50%);
-  width: clamp(270px, calc(100vw - 840px), 490px); height: 52px;
+  width: min(calc(100vw - 840px), 490px); white-space: nowrap;
+}
+.wa-astra-panel {
   background: linear-gradient(110deg, #02143aed, #102251eb);
   color: #fff; border-left: 3px solid #7de8ff;
   clip-path: polygon(0 0,100% 0,100% calc(100% - 11px),calc(100% - 11px) 100%,0 100%);
-  display: grid; grid-template-columns: 34px 1fr; gap: 10px; padding: 8px 17px 8px 9px;
+  display: grid; grid-template-columns: 34px 1fr; gap: 10px; padding: 5px 17px 6px 9px;
   align-items: center;
 }
-.wa-astra-info { display: flex; align-items: baseline; gap: 10px; }
-.wa-astra-info b { font: 900 15px var(--font-ui); letter-spacing: .17em; }
+.wa-astra-info { display: flex; align-items: center; gap: 8px; }
+.wa-astra-info b { font: 900 15px/20px var(--font-ui); letter-spacing: .17em; }
+.wa-astra-info em {
+  min-width: 24px; text-align: center; color: #081c4d; background: #bceaff;
+  font: 900 11px/14px var(--font-mono);
+}
 .wa-astra-info span { color: #b3e6ff; font: 600 11px var(--font-ui); }
 .wa-astra-info strong { margin-left: auto; font: 700 11px var(--font-mono); }
-.wa-astra-track { margin-top: 5px; background: #4e6291; height: 6px; }
-.wa-astra-track i {
-  display: block; height: 100%; transform-origin: left;
-  background: linear-gradient(90deg,#1559ec,#41bbff 80%,#bcf6ff);
+.wa-astra-track { position: relative; margin-top: 2px; background: #4e6291; height: 6px; }
+.wa-astra-panel i { display: block; height: 100%; transform-origin: left; }
+.wa-astra-track i { background: linear-gradient(90deg,#1559ec,#41bbff 80%,#bcf6ff); }
+.wa-astra-track::after {
+  content: ''; position: absolute; inset: 0 35% 0 30%;
+  border-inline: 2px solid #06163d;
+}
+.wa-astra-poise {
+  display: flex; align-items: center; gap: 8px; margin-top: 3px; color: #99f1ff;
+}
+.wa-astra-poise small { min-width: 48px; font: 600 10px/14px var(--font-mono); }
+.wa-astra-poise div { flex: 1; height: 3px; background: #4e6291; }
+.wa-astra-poise i { background: currentColor; }
+.wa-astra-bar.broken :is(.wa-astra-poise, .wa-astra-info span) { color: #ffe491; }
+.wa-astra-guide:not(:empty) {
+  width: max-content; margin: 4px auto; padding: 3px 10px;
+  background: #07183ce3; color: #edfaff; font: 600 12px/18px var(--font-ui);
+}
+@media (min-width: 1111px) {
+  .wa-astra-active .wa-lock-banner:not(.climbing):not(.down) {
+    top: auto; bottom: 18px; color: #d5eeff; background: #041939e0;
+  }
+  .wa-reflex.on ~ .wa-hud .wa-astra-guide { visibility: hidden; }
 }
 .wa-astra-tip {
-  position:absolute; left:50%; bottom:27%; transform:translateX(-50%); white-space:nowrap;
+  position:absolute; left:50%; bottom:32%; transform:translateX(-50%); white-space:nowrap;
   background:#06163de8; border-left:3px solid #80dcff; padding:6px 12px;
   font: 700 13px var(--font-ui); color:#eef9ff;
+}
+@media (min-width: 1111px) and (max-width: 1180px) {
+  .wa-astra-bar:not([hidden]) { left: calc(50% - 36px); width: 340px; }
 }
 @media (max-width: 1110px) {
   .wa-astra-bar:not([hidden]) { top: 104px; width: min(78vw, 366px); }
   .wa-shortcuts { display:none; }
 }
+@media (max-width: 820px) {
+  .wa-astra-active .wa-mission { visibility: hidden; }
+}
 @media (max-width: 490px) {
   .wa-astra-bar:not([hidden]) { top: 126px; width: 92vw; }
+}
+@media (max-width: 340px) {
+  .wa-astra-panel { grid-template-columns: 1fr; }
+  .wa-astra-panel svg { display: none; }
 }

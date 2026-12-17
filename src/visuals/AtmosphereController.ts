@@ -20,6 +20,13 @@ interface AtmospherePreset extends SkyPalette {
 }
 
 const PROBE_INTENSITY = 0.34;
+const STAR_COUNT = 1150;
+const ASTRA_STARS = 192;
+const starlight = {
+  zenith: new THREE.Color('#071b70'), horizon: new THREE.Color('#537cce'),
+  cloud: new THREE.Color('#6076b5'), fog: new THREE.Color('#48679e'),
+  sun: new THREE.Color('#a7c9ff'), rim: new THREE.Color('#58d6ff'),
+};
 
 const PRESETS: Record<TimeOfDayMode, AtmospherePreset> = {
   day: {
@@ -121,6 +128,10 @@ export class AtmosphereController {
   private elapsed = 0;
   private readonly weather = { ...DRY };
   private readonly frame = this.lerpPreset(PRESETS.day, PRESETS.day, 1);
+  private astra = 0;
+  private astraFrom = 0;
+  private astraTarget = 0;
+  private astraElapsed = 0;
 
   // Live interpolated colors exposed for InteractiveWater
   public readonly liveHorizonColor = new THREE.Color('#d7e9f7');
@@ -214,10 +225,10 @@ export class AtmosphereController {
   }
 
   private buildStarfield(): void {
-    const count = 1150;
+    const count = STAR_COUNT + ASTRA_STARS;
     const positions = new Float32Array(count * 3);
     const phases = new Float32Array(count);
-    for (let i = 0; i < count; i++) {
+    for (let i = 0; i < STAR_COUNT; i++) {
       const theta = Math.random() * Math.PI * 2;
       const phi = Math.acos(0.12 + Math.random() * 0.88); // upper hemisphere
       const r = 1;
@@ -225,6 +236,15 @@ export class AtmosphereController {
       positions[i * 3 + 1] = r * Math.cos(phi);
       positions[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
       phases[i] = Math.random() * 6.283;
+    }
+    // A northern constellation in the same draw as the ordinary stars.
+    // Negative phases identify the two loops and their eight bright anchors.
+    for (let i = 0; i < ASTRA_STARS; i++) {
+      const n = STAR_COUNT + i, a = i * Math.PI * 2 / ASTRA_STARS;
+      positions[n * 3] = .47 * Math.cos(a);
+      positions[n * 3 + 1] = .26 + .11 * Math.sin(2 * a) + .025 * Math.cos(a);
+      positions[n * 3 + 2] = -1;
+      phases[n] = (i % (ASTRA_STARS / 8) === 0 ? -10 : -1) - a;
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
@@ -237,6 +257,7 @@ export class AtmosphereController {
       uniforms: {
         uTime: { value: 0 },
         uOpacity: { value: 0 },
+        uAstra: { value: 0 },
       },
       vertexShader: `
         attribute float aPhase;
@@ -245,14 +266,25 @@ export class AtmosphereController {
           vPhase = aPhase;
           vec4 clip = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0);
           gl_PointSize = 1.6 + 2.4 * pow(abs(sin(aPhase * 2.0)), 12.0);
+          if (aPhase < 0.) gl_PointSize = aPhase <= -10. ? 16. : 3.;
           gl_Position = clip.xyww;
         }
       `,
       fragmentShader: `
         uniform float uTime;
         uniform float uOpacity;
+        uniform float uAstra;
         varying float vPhase;
         void main() {
+          if (vPhase < 0.) {
+            vec2 q = abs(gl_PointCoord - .5);
+            float rays = q.x + q.y + 17. * q.x * q.y;
+            float shape = vPhase <= -10. ? rays : length(q);
+            float shimmer = .68 + .32 * sin(uTime * 1.7 + vPhase * 2.);
+            float alpha = (1. - smoothstep(.06, .5, shape)) * shimmer * uAstra;
+            gl_FragColor = vec4(.34, .68, 1., alpha);
+            return;
+          }
           float d = length(gl_PointCoord - 0.5);
           if (d > 0.5) discard;
           float twinkle = 0.55 + 0.45 * sin(uTime * 2.8 + vPhase * 5.0);
@@ -387,6 +419,23 @@ export class AtmosphereController {
     const t = this.smoothstep(tRaw);
     const p = this.lerpPreset(this.fromPreset, this.toPreset, t, this.frame);
     const { rain, mist, wet } = this.weather;
+    // Tint the fresh frame before weather. Dry snapshots and the three cached
+    // GI probes remain reusable if time of day changes during a fight.
+    const w = this.astra;
+    if (w > 0) {
+      p.zenith.lerp(starlight.zenith, .98 * w);
+      p.horizon.lerp(starlight.horizon, .89 * w);
+      p.cloudTint.lerp(starlight.cloud, .98 * w);
+      p.fogColor.lerp(starlight.fog, .8 * w);
+      p.sunColor.lerp(starlight.sun, .55 * w);
+      p.sunIntensity *= 1 - .61 * w * (1 - p.night);
+      p.rimColor.lerp(starlight.rim, .85 * w);
+      p.rimIntensity += .66 * w;
+      p.starOpacity += (1 - p.starOpacity) * w;
+      p.nightGlow += (1 - p.nightGlow) * .65 * w;
+      p.dusk *= 1 - .94 * w;
+      p.night += (1 - p.night) * .92 * w;
+    }
     // A passing bank takes away direct light, while the open part of
     // the sky continues to fill the operator, the water and the ruins.
     p.zenith.lerp(p.horizon, .15*mist+.05*wet).multiplyScalar(1-.53*rain);
@@ -433,7 +482,9 @@ export class AtmosphereController {
 
     this.renderer.toneMappingExposure = p.exposure;
     this.starMat.uniforms.uOpacity.value = p.starOpacity;
-    this.starPoints.visible = p.starOpacity > 0.01;
+    this.starMat.uniforms.uAstra.value = w * (1 - .64 * rain);
+    this.starPoints.geometry.setDrawRange(0, STAR_COUNT + (w > 0 ? ASTRA_STARS : 0));
+    this.starPoints.visible = p.starOpacity > 0.01 || w > .01;
     this.fireflyMat.uniforms.uOpacity.value = p.fireflyOpacity;
     this.fireflyPoints.visible = p.fireflyOpacity > 0.01;
 
@@ -450,14 +501,27 @@ export class AtmosphereController {
     }
   }
 
-  public update(dt: number, weather: Readonly<WeatherState> = DRY): void {
+  public update(dt: number, weather: Readonly<WeatherState> = DRY, astraStrength = 0): void {
     this.elapsed += dt;
     this.starMat.uniforms.uTime.value = this.elapsed;
     this.fireflyMat.uniforms.uTime.value = this.elapsed;
 
     const { rain, mist, wet, wind } = weather;
     const prev = this.weather;
-    if (this.transitionProgress < 1 || rain !== prev.rain || mist !== prev.mist ||
+    const target = THREE.MathUtils.clamp(astraStrength, 0, 1);
+    if (target !== this.astraTarget) {
+      this.astraFrom = this.astra;
+      this.astraTarget = target;
+      this.astraElapsed = 0;
+    }
+    const changing = target !== this.astra;
+    if (changing) {
+      this.astraElapsed += dt;
+      const duration = target > this.astraFrom ? 2.2 : 2.6;
+      this.astra = this.astraElapsed >= duration ? target :
+        THREE.MathUtils.lerp(this.astraFrom, target, this.smoothstep(this.astraElapsed / duration));
+    }
+    if (changing || this.transitionProgress < 1 || rain !== prev.rain || mist !== prev.mist ||
         wet !== prev.wet || wind !== prev.wind) {
       Object.assign(prev, weather);
       this.transitionProgress = Math.min(1, this.transitionProgress + dt / this.transitionDuration);

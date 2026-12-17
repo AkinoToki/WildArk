@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { EnergyCircuit } from '../src/arts/EnergyCircuit';
+import { AstraSupplies } from '../src/combat/AstraSupplies';
+import { canCombatUnitAct } from '../src/arts/ChemistryEngine';
+import { EnergyCircuit, PHASE_CONFIGS } from '../src/arts/EnergyCircuit';
 import { AstraEncounter, astraLanding } from '../src/combat/AstraEncounter';
 import { SoundSynth } from '../src/core/SoundSynth';
 import { PhysicsWorld } from '../src/physics/PhysicsWorld';
@@ -166,5 +168,159 @@ describe('Astra in the Rapier sandbox', () => {
     expect(world.enemyProjectiles).toHaveLength(1);
     expect(world.enemyProjectiles[0].owner).toBeUndefined();
     expect(player.hp).toBe(5);
+  });
+
+  it('changes phases at both exact thresholds, cancels an old well and schedules three separate landings', async () => {
+    await astra.summon();
+    tick();
+    const unit = astra.unit!;
+    unit.state.hp = 586;
+    tick();
+    expect(astra.phase).toBe(1);
+    unit.state.hp = 585;
+    tick(150);
+    expect(astra.phase).toBe(2);
+    expect(astra.wellKind).toBe('major');
+    expect(player.velocity.z).toBeLessThan(0);
+    expect(unit.mesh.position.y).toBeGreaterThan(3.8);
+    unit.state.hp = 271;
+    tick();
+    expect(astra.phase).toBe(2);
+    unit.state.hp = 270;
+    tick();
+    expect(astra.phase).toBe(3);
+    expect(astra.wellKind).toBeNull();
+    // A burst of more than 500 damage also breaks poise. Cast after recovery.
+    expect(astra.broken).toBeGreaterThan(0);
+    tick(270 + 148);
+    expect(astra.wellKind).toBe('minor');
+    const visible = () => world.scene.children.filter(c => c.name === 'Astra · Singularity' && c.visible).length;
+    expect(visible()).toBe(0);
+    tick(66);
+    expect(visible()).toBe(1);
+    tick(36);
+    expect(visible()).toBe(2);
+    tick(36);
+    expect(visible()).toBe(3);
+    expect(unit.mesh.position.y).toBeGreaterThan(6);
+    player.position.z = 14;
+    tick();
+    expect(visible()).toBe(0);
+    expect(astra.wellKind).toBeNull();
+    expect(world.scene.getObjectByName('Astra · Singularity')).toBeUndefined();
+  });
+
+  it('resolves a real kinetic strike into a single overload and a 4.5 s vulnerable stance', async () => {
+    world.addStaticBox(new V(0,-.5,0), new V(50,.5,50), new THREE.Group(), 'ground');
+    world.world.updateSceneQueries();
+    const supplies = new AstraSupplies(world);
+    supplies.update(dt, player.position);
+    await astra.summon();
+    tick();
+    const boss = astra.unit!;
+    boss.state.hp = 585;
+    tick(155);
+    expect(astra.poise).toBeCloseTo(37);
+    const geode = world.bodies.find(b => b.state.traits.has('VolatileOriginium'))!;
+    expect(geode.state.destroyed).toBe(false);
+    const aim = new V(-20, geode.mesh.position.y, 24).sub(geode.mesh.position).normalize();
+    world.applyStimulusToBody(geode, {phase:'kinetic', tier:'t0', ...PHASE_CONFIGS.kinetic.t0}, aim);
+    for (let i = 0; i < 120 && !astra.overloading; i++) tick();
+    expect(astra.overloading).toBe(true);
+    expect(geode.state.destroyed).toBe(true);
+    expect(boss.state.hp).toBe(445);
+    expect(astra.broken).toBeCloseTo(4.5);
+    expect(astra.poise).toBe(0);
+    expect(canCombatUnitAct(boss.state)).toBe(false);
+    expect(astra.wellKind).toBeNull();
+    tick(45);
+    expect(astra.overloading).toBe(false);
+    expect(boss.mesh.position.y).toBeCloseTo(.88, 2);
+    expect(boss.state.hp).toBe(445);
+    world.applyStimulusToBody(boss, {
+      phase:'thermal', tier:'t1', thermalDelta:0, kineticImpulse:0, baseDamage:10,
+    }, aim);
+    expect(boss.state.hp).toBe(429);
+    tick(224);
+    expect(astra.broken).toBeGreaterThan(0);
+    expect(world.enemyProjectiles).toHaveLength(0);
+    tick(1);
+    expect(astra.poise).toBe(100);
+    expect(canCombatUnitAct(boss.state)).toBe(true);
+  });
+
+  it('interrupts all wells once on a hard control and applies the 30-point cost only once', async () => {
+    await astra.summon();
+    tick();
+    const boss = astra.unit!;
+    boss.state.hp = 585;
+    tick(150);
+    expect(astra.wellKind).toBe('major');
+    world.applyStimulusToBody(boss, {
+      phase: 'bio', tier: 't2', thermalDelta: 0, kineticImpulse: 0, baseDamage: 0,
+    }, new V(0,0,-1));
+    tick(60);
+    expect(astra.poise).toBeCloseTo(7);
+    expect(astra.wellKind).toBeNull();
+    expect(world.scene.getObjectByName('Astra · Singularity')).toBeUndefined();
+    expect(boss.mesh.position.y).toBeCloseTo(.88, 2);
+    tick(74);
+    expect(boss.state.resistsControl).toBe(true);
+    expect(boss.state.isBound).toBe(false);
+    expect(player.hp).toBe(5);
+  });
+
+  it.each([['grounded', 0, 2], ['airborne', 1.1, 5], ['dodging', 0, 5]] as const)(
+    'uses player damage for the three ground waves while %s', async (mode, y, expected) => {
+      await astra.summon();
+      tick();
+      astra.unit!.state.hp = 585;
+      player.position.y = y;
+      player.locomotion = mode;
+      tick(145 + 421);
+      expect(astra.wellKind).toBeNull();
+      expect(player.hp).toBe(expected);
+    });
+
+  it.each([0, 1.5])('distinguishes physical strikes from debris passing at offset %f', async offset => {
+    await astra.summon();
+    tick();
+    const stone = world.addDynamicSphere(new V(-23,1.6,24 + offset), .4,
+      new THREE.Group(), 'projectile', ['MovableBody'], 3, 2);
+    stone.body.setLinvel({x:16,y:0,z:0}, true);
+    tick(20);
+    if (offset) expect(astra.unit!.state.hp).toBe(900);
+    else expect(astra.unit!.state.hp).toBeLessThan(900);
+  });
+
+  it('protects lake cargo, releases only fully charged rocks as fuel and clears stale wells on reset', async () => {
+    world.addStaticBox(new V(0,-.5,0), new V(50,.5,50), new THREE.Group(), 'ground');
+    const lake = world.addDynamicSphere(new V(-20, .5, 14), .5, new THREE.Group(), 'cargo', ['MovableBody'], 4, 2);
+    const rock = world.addDynamicSphere(new V(-20, 1.25, 30), .55, new THREE.Group(), 'stone', ['MovableBody'], 4, 2);
+    await astra.summon();
+    tick();
+    astra.unit!.state.hp = 585;
+    tick(150);
+    const aim = new V(0,0,-1);
+    const kinetic = {phase:'kinetic', tier:'t2', thermalDelta:0, kineticImpulse:0, baseDamage:0} as const;
+    const lockedAt = rock.body.translation().z;
+    expect(lockedAt).toBeLessThan(30);
+    world.applyStimulusToBody(rock, kinetic, aim);
+    for (let i = 0; i < 4; i++) world.applyStimulusToBody(rock, {...kinetic, tier:'t0'}, aim);
+    tick(290);
+    expect(lake.body.translation().z).toBeCloseTo(14, 2);
+    expect(rock.state.isStasis).toBe(true);
+    expect(world.isChargedLaunch(rock)).toBe(false);
+    expect(rock.body.translation().z).toBeCloseTo(lockedAt, 5);
+    tick(25);
+    expect(rock.state.destroyed).toBe(true);
+    expect(astra.unit!.state.hp).toBe(445);
+    expect(astra.overloading).toBe(true);
+    world.clearDynamicWorld();
+    astra.reset();
+    expect(world.scene.getObjectByName('Astra · Singularity')).toBeUndefined();
+    expect(astra.phase).toBe(1);
+    expect(astra.poise).toBe(100);
+    expect(astra.broken).toBe(0);
   });
 });

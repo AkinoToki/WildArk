@@ -1,7 +1,14 @@
 import * as THREE from 'three';
+import { breakDuration } from '../combat/AstraDuel';
 import { astraLanding, type AstraEncounter } from '../combat/AstraEncounter';
 import type { PlayerController } from '../player/PlayerController';
 import './astra.css';
+
+const phases = ['', 'I', 'II', 'III'];
+
+function text(el: HTMLElement, value: string) {
+  if (el.textContent !== value) el.textContent = value;
+}
 
 /** The blue anchor belongs to Z-05. It never participates in aim or collision queries. */
 export class AstraHud {
@@ -9,23 +16,37 @@ export class AstraHud {
   private readonly hud: HTMLElement;
   private readonly bar = document.createElement('div');
   private readonly tip = document.createElement('div');
+  private readonly phase: HTMLElement;
   private readonly label: HTMLElement;
   private readonly health: HTMLElement;
   private readonly fill: HTMLElement;
+  private readonly poise: HTMLElement;
+  private readonly poiseFill: HTMLElement;
+  private readonly guide: HTMLElement;
 
   constructor(app: HTMLElement, scene: THREE.Scene) {
     this.hud = app.querySelector<HTMLElement>('#wa-hud')!;
     this.bar.className = 'wa-astra-bar';
     this.bar.innerHTML = `
-      <svg viewBox="0 0 40 40" width="34" height="34" aria-hidden="true">
-        <path fill="none" stroke="#7db8ff" stroke-width="1.5" d="M20 1 39 20 20 39 1 20Z"/>
-        <path fill="white" d="M20 3 23 17 35 20 23 23 20 37 17 23 5 20 17 17Z"/>
-      </svg>
-      <div><div class="wa-astra-info"><b>ASTRA</b><span></span><strong></strong></div>
-      <div class="wa-astra-track"><i></i></div></div>`;
+      <div class="wa-astra-panel">
+        <svg viewBox="0 0 40 40" width="34" height="34" aria-hidden="true">
+          <path fill="none" stroke="#7db8ff" stroke-width="1.5" d="M20 1 39 20 20 39 1 20Z"/>
+          <path fill="white" d="M20 3 23 17 35 20 23 23 20 37 17 23 5 20 17 17Z"/>
+        </svg>
+        <div>
+          <div class="wa-astra-info"><b>ASTRA</b><em></em><span></span><strong></strong></div>
+          <div class="wa-astra-track"><i></i></div>
+          <div class="wa-astra-poise"><small></small><div><i></i></div></div>
+        </div>
+      </div>
+      <div class="wa-astra-guide"></div>`;
+    this.phase = this.bar.querySelector('em')!;
     this.label = this.bar.querySelector('span')!;
     this.health = this.bar.querySelector('strong')!;
-    this.fill = this.bar.querySelector('i')!;
+    this.fill = this.bar.querySelector('.wa-astra-track i')!;
+    this.poise = this.bar.querySelector('small')!;
+    this.poiseFill = this.bar.querySelector('.wa-astra-poise i')!;
+    this.guide = this.bar.querySelector('.wa-astra-guide')!;
     this.tip.className = 'wa-astra-tip';
     this.bar.hidden = this.tip.hidden = true;
     this.hud.append(this.bar, this.tip);
@@ -51,26 +72,43 @@ export class AstraHud {
     this.anchor.visible = available;
     this.anchor.rotation.y = time * .9;
     this.anchor.position.y = 1.28 + .13 * Math.sin(time * 2);
-    const near = distance < 3.4 && player.hp > 0 && player.locomotion !== 'defeated';
+    const alive = player.hp > 0 && player.locomotion !== 'defeated';
+    const near = distance < 3.4 && alive;
     if (available && near && interact) void encounter.summon();
     const state = encounter.unit?.state;
-    const show = !!state && distance < 22 && player.position.z >= 16;
+    const show = alive && !!state && encounter.inRange(player.position);
     this.hud.classList.toggle('wa-astra-active', show);
     this.bar.hidden = !show;
     if (show && state) {
-      const text = state.destroyed ? '挑战完成' : state.isFrozen ? '冻结' : state.isStasis ? '定影' :
-        state.isBound ? '束缚' : encounter.casting ? '水晶展开' : state.resistsControl ? '控制抗性' : '首领挑战';
-      if (text !== this.label.textContent) this.label.textContent = text;
+      const { phase, poise, broken, wellKind, overloading } = encounter;
+      const stunned = !state.destroyed && broken > 0;
+      const interrupt = state.destroyed ? '挑战完成' : overloading ? '奇点过载' : stunned ? '伤害 ×1.6' :
+        state.isFrozen ? '冻结' : state.isStasis ? '定影' : state.isBound ? '束缚' : '';
+      const well = wellKind === 'major' ? '事件视界' : wellKind === 'minor' ? (phase === 3 ? '星陨' : '引力井') : '';
+      const action = encounter.casting ? '水晶展开' : state.resistsControl ? '控制抗性' : '首领挑战';
+      text(this.phase, phases[phase]);
+      text(this.label, interrupt || well || action);
+      const counter = player.activePhase === 'kinetic' ? '近战将晶簇击入黑洞' : '按 3 切换动能 · 近战将晶簇击入黑洞';
+      text(this.guide, well && !interrupt ? counter : '');
       const hp = state.hp + ' / ' + state.maxHp;
       if (hp !== this.health.textContent) {
         this.health.textContent = hp;
         this.fill.style.transform = 'scaleX(' + state.hp / state.maxHp + ')';
       }
+      // During a break the lower gauge shows the time left to exploit it.
+      this.bar.classList.toggle('broken', stunned);
+      const remaining = Math.ceil(broken * 10) / 10;
+      const level = state.destroyed ? 0 : Math.ceil(poise);
+      const caption = stunned ? '破稳 ' + remaining.toFixed(1) + 's' : '稳态 ' + level;
+      if (caption !== this.poise.textContent) {
+        this.poise.textContent = caption;
+        this.poiseFill.style.transform = 'scaleX(' + (stunned ? remaining / breakDuration : level / 100) + ')';
+      }
     }
-    const prompt = encounter.pending ? '正在载入 Astra…' :
+    const prompt = encounter.pending && alive ? '正在载入 Astra…' :
       available && near ? (encounter.failed ? '载入失败　F 重新载入' : 'F　挑战 Astra') :
-      state?.destroyed && show && player.hp > 0 ? '挑战完成　Backspace 重新部署' : '';
+      state?.destroyed && show ? 'Backspace 重新部署' : '';
     this.tip.hidden = !prompt;
-    if (prompt !== this.tip.textContent) this.tip.textContent = prompt;
+    text(this.tip, prompt);
   }
 }

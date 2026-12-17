@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { canCombatUnitAct } from '../arts/ChemistryEngine';
 import type { PhysicsWorld, SandboxBody } from '../physics/PhysicsWorld';
 import type { PlayerController } from '../player/PlayerController';
+import { AstraDuel, astraHp as health } from './AstraDuel';
+import { AstraGravity } from './AstraGravity';
 import { AstraFlare } from '../visuals/AstraFlare';
 import type { AstraRig } from '../visuals/AstraRig';
 import { AstraBrain, astraHeight, flareRelease } from './AstraBrain';
@@ -11,9 +13,8 @@ export const astraLanding = new THREE.Vector3(center.x, 0, center.z + 6);
 const halfHeight = astraHeight / 2;
 // The casting silhouette, focus and original hit shape were authored at 1.60 m.
 const poseScale = astraHeight / 1.6;
-const health = 900;
 
-type Actor = Pick<PlayerController, 'position' | 'hp' | 'locomotion' | 'lockedTarget' | 'sound'>;
+type Actor = Pick<PlayerController, 'position' | 'hp' | 'locomotion' | 'lockedTarget' | 'sound' | 'velocity' | 'damage'>;
 type Pose = Pick<AstraRig, 'root' | 'update' | 'reset'>;
 
 /** One cached skinned model, a fresh Rapier body for each deployment. No async
@@ -31,17 +32,29 @@ export class AstraEncounter {
   private requested = false;
   private lastHp = health;
   private flash = 0;
-  private controlTime = 0;
-  private immunity = 0;
+  private duel = new AstraDuel();
+  private readonly gravity: AstraGravity;
   private altitude = .42;
   private age = 0;
+  private recovery = 0;
   unit?: SandboxBody;
   failed = false;
 
   constructor(private readonly physics: PhysicsWorld, private readonly load: () => Promise<Pose>) {
+    this.gravity = new AstraGravity(physics);
     this.root.name = 'Astra encounter';
     this.feet.position.y = -halfHeight;
     this.root.add(this.feet);
+  }
+
+  get phase() { return this.duel.phase; }
+  get poise() { return this.duel.poise; }
+  get broken() { return this.duel.broken; }
+  get wellKind() { return this.gravity.kind; }
+  get overloading() { return this.gravity.overloading; }
+
+  inRange(position: THREE.Vector3) {
+    return position.distanceToSquared(center) < 18 ** 2 && position.z >= 16;
   }
 
   get pending() { return this.requested && !this.unit; }
@@ -73,7 +86,9 @@ export class AstraEncounter {
     this.root.rotation.set(0, 0, 0);
     this.feet.rotation.set(0, 0, 0);
     this.brain.reset();
-    this.flash = this.controlTime = this.immunity = this.age = 0;
+    this.duel = new AstraDuel();
+    this.gravity.clear();
+    this.recovery = this.flash = this.age = 0;
     this.altitude = .42;
     this.lastHp = health;
   }
@@ -87,63 +102,101 @@ export class AstraEncounter {
       if (player.position.distanceToSquared(center) <= 24 ** 2) player.lockedTarget = this.unit;
     }
     const { state, body } = this.unit;
-    const active = player.hp > 0 && player.locomotion !== 'defeated' &&
-      player.position.distanceToSquared(center) < 18 ** 2 && player.position.z >= 16;
-    const started = this.brain.clip !== 'Boss_Flare';
-    this.brain.update(dt, state, player.position, active);
-    if (started && this.brain.clip === 'Boss_Flare') player.sound.playReady('cryo');
+    const transitioned = this.duel.sync(state, dt);
+    const ready = this.canAct(player);
+    if (transitioned || !ready) this.interrupt(player);
+    const raising = this.duel.next === 'horizon';
+    const channeling = this.wellKind === 'major' || (this.phase === 3 && !!this.wellKind);
+    this.recovery = Math.max(0, this.recovery - dt);
+    const wasCasting = this.brain.clip === 'Boss_Flare';
+    // Let the 2.8 s authored motion finish before holding the channel pose.
+    this.brain.update(dt, state, player.position, ready && !this.recovery && (!channeling || wasCasting));
+    const cast = this.brain.clip === 'Boss_Flare';
+    if (!wasCasting && cast) player.sound.playReady('cryo');
 
-    // Only the stationary poses float. Planted footsteps use the calibrated
-    // GLB stride, and the collider follows the same vertical displacement.
-    if (canCombatUnitAct(state)) {
+    if (ready) {
       this.age += dt;
-      const floating = this.brain.clip === 'Idle' || this.brain.clip === 'Boss_Flare';
-      const target = floating ? .48 + .1 * Math.sin(this.age * 2.2) : 0;
-      this.altitude = THREE.MathUtils.damp(this.altitude, target, 12, dt);
+      const rise = cast || channeling;
+      const idle = this.brain.clip === 'Idle' || cast;
+      const atCenter = (raising && cast) || this.wellKind === 'major';
+      let target = idle ? .48 + .1 * Math.sin(this.age * 2.2) : 0;
+      if (this.phase === 3 && rise) target = 6;
+      if (atCenter) {
+        target = 3.25;
+        this.brain.x = THREE.MathUtils.damp(this.brain.x, center.x, 6, dt);
+        this.brain.z = THREE.MathUtils.damp(this.brain.z, center.z, 6, dt);
+      }
+      this.altitude = THREE.MathUtils.damp(this.altitude, target, target > 2 ? 3.5 : 10, dt);
+      this.gravity.beforeStep(dt, player);
+    } else {
+      this.altitude = THREE.MathUtils.damp(this.altitude, 0, 12, dt);
     }
     this.next.set(this.brain.x, halfHeight + this.altitude, this.brain.z);
     body.setNextKinematicTranslation(this.next);
     this.feet.rotation.y = this.brain.yaw;
   }
 
+  private canAct(player: Actor) {
+    return canCombatUnitAct(this.unit?.state) && player.hp > 0 &&
+      player.locomotion !== 'defeated' && this.inRange(player.position);
+  }
+
+  private interrupt(player: Actor) {
+    this.brain.update(0, this.unit!.state, player.position, false);
+    this.gravity.clear(true);
+  }
+
+  private fire(player: Actor) {
+    const move = this.duel.release();
+    if (move === 'pulse' || move === 'volley') {
+      this.origin.set(0, 1.12 * poseScale - halfHeight, .78 * poseScale)
+        .applyQuaternion(this.feet.quaternion).add(this.root.position);
+      const spread = move === 'pulse' ? 0 : this.phase === 2 ? 1 : 2;
+      for (let i = -spread; i <= spread; i++) {
+        this.shot.copy(player.position).y += .96;
+        this.shot.sub(this.origin).normalize().applyAxisAngle(THREE.Object3D.DEFAULT_UP, .23 * i)
+          .multiplyScalar(spread ? 13 : 10);
+        this.physics.spawnEnemyProjectile(this.origin, this.shot, {owner: this.unit!, style: 'astra'});
+      }
+      player.sound.playCast('cryo', true);
+    } else {
+      this.gravity.spawn(move, move === 'horizon' ? center : player.position);
+      player.sound.playSingularity(false);
+    }
+  }
+
   afterStep(dt: number, player: Actor, sun: THREE.Color, highEffects: boolean) {
     if (!this.unit || !this.rig || !this.flare) return;
     const { state } = this.unit;
+    // The Rapier tick can still interrupt the cast or cancel a ground wave.
+    if (this.duel.sync(state, 0) || !this.canAct(player)) this.interrupt(player);
+    const aerial = this.phase === 3 && this.wellKind === 'minor';
+    if (this.gravity.afterStep(dt, player, highEffects)) {
+      const damage = this.duel.overload(state);
+      this.physics.callbacks.onFloatingNumber(this.root.position.clone().setY(this.root.position.y + 1.5),
+        '过载 −' + damage, '#ffecbc');
+      this.physics.callbacks.onReactionLog('奇点过载！稳态 −55', 'kinetic', 'astra_overload');
+      player.sound.playSingularity(true);
+      if (state.hp <= 0) this.physics.destroyBody(this.unit);
+      this.duel.sync(state, 0);
+      this.interrupt(player);
+    }
+    // The opening wind-up already includes .75 seconds of grounded idle.
+    if (aerial && !this.wellKind && this.canAct(player)) this.recovery = 1.75;
     if (state.destroyed) {
       if (this.lastHp > 0) {
         this.lastHp = 0;
+        this.flare.update(0, false);
         this.physics.spawnBurst(this.root.position, 0x338aff, highEffects ? 48 : 12);
         player.sound.playShatter();
       }
       if (player.lockedTarget === this.unit) player.lockedTarget = null;
       return;
     }
-
-    // Contacts during this very physics tick (including a reflected pulse)
-    // can still cancel a release. Never fire through an active control flag.
-    const stopped = !canCombatUnitAct(state);
-    if (stopped || player.hp <= 0) this.brain.update(0, state, player.position, false);
     this.flash = state.hp < this.lastHp ? 1 : Math.max(0, this.flash - dt * 6);
     this.lastHp = state.hp;
     this.flare.update(this.brain.flareTime, highEffects);
     this.rig.update(dt, this.brain.clip, this.flash, sun);
-    if (this.brain.fired && !stopped && player.hp > 0) {
-      this.origin.set(0, 1.12 * poseScale - halfHeight, .78 * poseScale).applyQuaternion(this.feet.quaternion).add(this.root.position);
-      this.shot.copy(player.position).y += .96;
-      this.shot.sub(this.origin).normalize().multiplyScalar(10);
-      this.physics.spawnEnemyProjectile(this.origin, this.shot, {owner: this.unit, style: 'astra'});
-      player.sound.playCast('cryo', true);
-    }
-
-    // Cap a continuous chain of hard control. A shatter can end it early.
-    this.immunity = Math.max(0, this.immunity - dt);
-    if (state.isBound || state.isFrozen || state.isStasis) this.controlTime += dt;
-    if (this.controlTime > 0 && (this.controlTime >= 2.2 || !stopped)) {
-      if (state.isFrozen) state.temperature = 0;
-      state.isBound = state.isFrozen = state.isStasis = false;
-      state.stasisTimer = state.boundTimer = this.controlTime = 0;
-      this.immunity = 8;
-    }
-    state.resistsControl = this.immunity > 0;
+    if (this.brain.fired && this.canAct(player)) this.fire(player);
   }
 }

@@ -93,6 +93,8 @@ export interface SandboxEntityState {
   destroyed: boolean;
   /** Immunity prevents new control effects. It never overrides a current one. */
   resistsControl?: boolean;
+  /** A broken stance blocks actions and exposes the unit to increased damage. */
+  isStaggered?: boolean;
 }
 
 export type ReactionTag =

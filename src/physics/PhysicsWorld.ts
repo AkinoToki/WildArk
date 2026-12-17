@@ -24,6 +24,7 @@ export interface SandboxBody {
   // Stasis fields
   stasisStoredDir: THREE.Vector3;
   stasisStoredPower: number;
+  fullyChargedUntil?: number;
   stasisArrow?: THREE.Group;
   stasisCage?: THREE.Mesh;
   // Mechanical windmill helper
@@ -761,6 +762,7 @@ export class PhysicsWorld {
     sb.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
     sb.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
     sb.body.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
+    sb.fullyChargedUntil = undefined;
     sb.stasisStoredPower = 8;
     sb.stasisStoredDir.copy(initialDir.clone().normalize());
     sb.stasisStoredDir.y = Math.max(0.25, sb.stasisStoredDir.y);
@@ -816,6 +818,11 @@ export class PhysicsWorld {
     }
   }
 
+  /** Only a released, fully charged body in flight counts as kinetic fuel. */
+  isChargedLaunch(sb: SandboxBody): boolean {
+    return !sb.state.isStasis && (sb.fullyChargedUntil ?? 0) > this.elapsed;
+  }
+
   private releaseStasis(sb: SandboxBody): void {
     sb.state.isStasis = false;
     sb.state.stasisTimer = 0;
@@ -829,6 +836,7 @@ export class PhysicsWorld {
     }
     if (!sb.isDynamic || sb.state.destroyed) return;
     sb.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
+    if (sb.stasisStoredPower >= RULES.sandbox.stasisMaxImpulse) sb.fullyChargedUntil = this.elapsed + 2.5;
     const impulse = sb.stasisStoredDir
       .clone()
       .multiplyScalar(sb.stasisStoredPower * Math.max(1.2, sb.state.mass * 0.72));
@@ -1146,6 +1154,15 @@ export class PhysicsWorld {
           const oPos = this.getBodyPos(other);
           const dist = curPos.distanceTo(oPos);
           if (dist < 2.25) {
+            // A descending boss can pass close to orbiting debris for several
+            // ticks. Require actual solver contact before counting an impact.
+            if (!other.isDynamic && other.body.isKinematic()) {
+              let touching = false;
+              this.world.contactPair(sb.collider, other.collider, manifold => {
+                if (manifold.numSolverContacts() > 0) touching = true;
+              });
+              if (!touching) continue;
+            }
             const speed = sb.prevVel.length();
             if (other.state.traits.has('BrittleRock')) {
               this.applyStimulusToBody(

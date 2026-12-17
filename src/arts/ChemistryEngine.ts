@@ -26,7 +26,7 @@ export function calculateImpactDamage(
 export function canCombatUnitAct(entity: SandboxEntityState | null | undefined): boolean {
   if (!entity) return false;
   if (entity.destroyed || entity.hp <= 0) return false;
-  if (entity.isFrozen || entity.isStasis || entity.isBound || entity.isJammed) return false;
+  if (entity.isStaggered || entity.isFrozen || entity.isStasis || entity.isBound || entity.isJammed) return false;
   return true;
 }
 
@@ -216,6 +216,7 @@ export function resolveStimulus(
   }
 
   if (has('CombatUnit') && damageDealt > 0) {
+    if (entity.isStaggered) damageDealt = Math.round(damageDealt * 1.6);
     entity.hp = Math.max(0, entity.hp - damageDealt);
     if (entity.hp <= 0) {
       entity.destroyed = true;
