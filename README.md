@@ -197,7 +197,7 @@
 - `SlopeStance.ts` 分别采样左右脚下的高度与法线，调整膝盖、脚踝和杖尖。冲刺急停会收步，转身时头肩跟进，翻越时抓住边缘再撑起。滑翔落地时先让脚掌触地，再收翼。
 - 跑停和落地时重心会先下沉再恢复。滑翔转向时两翼同步倾斜。`FlightWake.ts` 记录翼尖或杖环的世界坐标，绘制两道渐隐的尾迹。着地或重置时清空轨迹。
 - 原始 Web GLB 用于开发和骨架回归测试。生产构建使用 Meshopt 无损压缩几何、索引、蒙皮和动画，内嵌 2048 × 2048 的有损 WebP。主角使用 Q88，约 1.40 MB。Astra 使用 Q91，约 1.99 MB。Astra 在首次挑战时加载。4K GLB、FBX 和 Blender 工程均不进入网页包。
-- 常规构建把 Three.js、HUD、Rapier 和 WASM 分开缓存。离线构建保留单模块，模型和 WASM 用 gzip 嵌入 HTML，由浏览器通过 `DecompressionStream` 本地解压。Astra 延迟至首次挑战时解压。
+- 常规构建把 Three.js、HUD、Rapier 和 WASM 分开缓存。物理模块用 gzip 压缩为本地 .bin，支持时由浏览器边解压边编译，否则使用随包的 fflate。离线构建保留单模块，模型和 WASM 用 gzip 嵌入 HTML，由浏览器通过 `DecompressionStream` 本地解压。Astra 延迟至首次挑战时解压。
 - 更换两个 Web GLB 的内嵌 PNG 后，在有 ImageMagick 7 的机器运行 `npm run textures`，提交 `src/assets/runtime/` 下按源图哈希命名的新 WebP。构建会忽略旧图，缺少匹配纹理时使用原始 GLB 并提示。常规开发、构建和离线运行都不需要 ImageMagick。
 
 ## 本地运行与测试
