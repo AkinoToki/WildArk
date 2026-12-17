@@ -29,6 +29,7 @@ export interface SandboxBody {
   stasisArrow?: THREE.Group;
   stasisCage?: THREE.Mesh;
   fractured?: boolean;
+  removedSilently?: boolean;
   /** AI propulsion isn't an externally launched kinetic projectile. */
   selfPropelled?: boolean;
   shieldYaw?: number | null;
@@ -908,6 +909,7 @@ export class PhysicsWorld {
   public destroyBody(sb: SandboxBody, silent = false): void {
     if (sb.state.destroyed && !this.bodyByHandle.has(sb.collider.handle)) return;
     sb.state.destroyed = true;
+    sb.removedSilently = silent;
     const pos = this.getBodyPos(sb);
     if (!silent) this.spawnBurst(pos, sb.state.traits.has('Meltable') ? 0x7dd3fc : 0xf97316, 18);
 
@@ -938,6 +940,27 @@ export class PhysicsWorld {
       this.world.removeRigidBody(sb.body);
     } catch {
       // Already removed
+    }
+  }
+
+  /** Forget a temporary spawn and only its own links/shots, without combat rewards.
+   * destroyBody normally leaves a tombstone for persistent world objectives. */
+  public retireBody(sb: SandboxBody): void {
+    if (this.bodyByHandle.get(sb.collider.handle) === sb) this.destroyBody(sb, true);
+    const index = this.bodies.indexOf(sb);
+    if (index >= 0) this.bodies.splice(index, 1);
+    if (this.pendingTetherTarget === sb) this.pendingTetherTarget = null;
+    for (let i = this.tethers.length - 1; i >= 0; i--) {
+      const link = this.tethers[i];
+      if (link.a !== sb && link.b !== sb) continue;
+      this.scene.remove(link.mesh);
+      this.tethers.splice(i, 1);
+    }
+    for (let i = this.enemyProjectiles.length - 1; i >= 0; i--) {
+      const shot = this.enemyProjectiles[i];
+      if (shot.owner !== sb) continue;
+      releaseArcPulse(shot.mesh);
+      this.enemyProjectiles.splice(i, 1);
     }
   }
 

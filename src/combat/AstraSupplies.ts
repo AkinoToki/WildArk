@@ -44,6 +44,14 @@ export class AstraSupplies {
     }
   }
 
+  clearForRetry() {
+    for (const item of this.slots) {
+      if (item.body) this.physics.retireBody(item.body);
+    }
+    this.reset();
+    this.physics.world.updateSceneQueries();
+  }
+
   update(dt: number, player?: Vector3) {
     for (const item of this.slots) {
       const { home, crystal, body } = item;
@@ -51,8 +59,7 @@ export class AstraSupplies {
         if (!body.state.destroyed || !crystal) continue;
         // PhysicsWorld retains destroyed entities for scripts. Don't accumulate
         // obsolete bodies across repeated harvests of the same geode.
-        const index = this.physics.bodies.indexOf(body);
-        if (index >= 0) this.physics.bodies.splice(index, 1);
+        this.physics.retireBody(body);
         item.body = undefined;
         item.delay = 18;
       }

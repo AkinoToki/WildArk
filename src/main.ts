@@ -44,7 +44,8 @@ import astraUrl from './assets/characters/wildark-astra/Web/WildArk-Astra-Web.gl
 import { modelUrl } from './core/ModelAsset';
 import { AstraSupplies } from './combat/AstraSupplies';
 import { FieldEnemies } from './combat/FieldEnemies';
-import { AstraEncounter, astraLanding } from './combat/AstraEncounter';
+import { AstraEncounter } from './combat/AstraEncounter';
+import { atAstraAnchor, retryAstra, startAtAstra } from './combat/AstraRetry';
 import { AstraRig } from './visuals/AstraRig';
 import { AstraHud } from './ui/AstraHud';
 import { RabbitRig } from './visuals/RabbitRig';
@@ -270,14 +271,6 @@ async function bootstrap(): Promise<void> {
 
   // Wire UI interactions
   let destination: 'field' | 'lake' | 'astra' = 'field';
-  function startAtAstra() {
-    player.position.copy(astraLanding);
-    player.yaw = player.group.rotation.y = 0;
-    player.pitch = .20;
-    camera.position.copy(astraLanding).add(new THREE.Vector3(.35, 4.1, 7.64));
-    camera.lookAt(astraLanding.x, 1.5, astraLanding.z - 2.7);
-    void astra.summon();
-  }
   function startAtLake() {
     player.position.set(-22.6, 0, 16.7);
     player.yaw = .12;
@@ -297,7 +290,7 @@ async function bootstrap(): Promise<void> {
     camera.fov = 60;
     camera.updateProjectionMatrix();
     if (start === 'lake') startAtLake();
-    else if (start === 'astra') startAtAstra();
+    else if (start === 'astra') startAtAstra(astra, player);
     else camera.position.set(.35, 4.55, 29.78);
     input.requestLock();
     sound.playUiSwitch();
@@ -376,7 +369,7 @@ async function bootstrap(): Promise<void> {
       requestAnimationFrame(frame);
       return;
     }
-    const snap = input.sample(rawDt);
+    let snap = input.sample(rawDt);
 
     // Allow Time-of-Day & Mute hotkeys even during title showcase
     if (snap.cycleTimePressed) {
@@ -437,9 +430,19 @@ async function bootstrap(): Promise<void> {
       player.resetPosition();
       player.flight.configure(destination,trial.online);
       if (destination === 'lake') startAtLake();
-      if (destination === 'astra') startAtAstra();
+      if (destination === 'astra') startAtAstra(astra, player);
       playerWaterRippleTimer = 0;
       hud.pushLog('PRTS 实验场已重置！所有物件、炮台与 SP 恢复初始状态');
+      sound.playUiSwitch();
+    } else if (retryAstra(astra, supplies, player, destination === 'astra', snap)) {
+      input.clearHeldInputs();
+      snap = input.sample(0);
+      hud.clearTransient();
+      flashes.reset();
+      feedback.reset();
+      sound.reset();
+      playerWaterRippleTimer = 0;
+      hud.pushLog('Astra 再战　生命与技力已恢复，探索进度已保留');
       sound.playUiSwitch();
     }
 
@@ -473,7 +476,8 @@ async function bootstrap(): Promise<void> {
     enemies.afterStep(scaledDt, player);
     astra.afterStep(scaledDt, player, atmosphere.liveSunColor, highEffects);
     const interact = snap.interactPressed && !wheelOpen && !snap.resetPressed;
-    astraHud.update(astra, player, foliage.windTime, interact);
+    if (interact && !astra.unit && !astra.pending && atAstraAnchor(player)) void astra.summon();
+    astraHud.update(astra, player, foliage.windTime, destination === 'astra');
     const previousCount = highlands.count;
     const wasOnline = trial.online;
     trial.update(scaledDt, player, physics.bodies, interact);
@@ -512,7 +516,9 @@ async function bootstrap(): Promise<void> {
       scaledDt,
       player.position,
       () => {
-        const amplified = highlands.count === 3;
+        const reward = highlands.world.claimSkyReward();
+        if (!reward) return;
+        const amplified = reward === 'amplified';
         energy.collectCore(amplified);
         sound.playShatter();
         hud.pushLog(amplified ? '已获得强化谐振核心　四相 T2 仅消耗 3 SP' : '已获得谐振核心　四相 T2 消耗减半至 6 SP',

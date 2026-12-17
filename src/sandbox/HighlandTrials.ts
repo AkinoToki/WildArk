@@ -1,6 +1,7 @@
 import rules from '../../data/chemistry_rules.json';
 import type { SandboxBody } from '../physics/PhysicsWorld';
 import type { PlayerController } from '../player/PlayerController';
+import { WorldState } from './WorldState';
 
 export const beacons = {
   rift: { x: 0, y: 0, z: -30.5 },
@@ -16,12 +17,13 @@ function inReach(feet: Actor['position'], beacon: typeof beacons[keyof typeof be
 
 /** Physical conditions arm the consoles. Interaction only starts an armed beacon. */
 export class HighlandTrials {
-  lake = false;
-  rift = false;
-  tower = false;
-  wallBroken = false;
+  readonly world = new WorldState();
+  get lake() { return this.world.beacons.has('lake'); }
+  get rift() { return this.world.beacons.has('rift'); }
+  get tower() { return this.world.beacons.has('tower'); }
+  get wallBroken() { return this.world.destroyedByGameplay.has('rift.wall'); }
+  get rotorStopped() { return this.world.rotorStopped; }
   guardsLeft = 0;
-  rotorStopped = false;
   onRoof = false;
   atConsole: keyof typeof beacons | null = null;
 
@@ -31,7 +33,7 @@ export class HighlandTrials {
   private previousAngle?: number;
   private brakingTime = 0;
 
-  get count() { return Number(this.lake) + Number(this.rift) + Number(this.tower); }
+  get count() { return this.world.beacons.size; }
   get riftReady() { return this.wallBroken && this.guardsLeft === 0; }
 
   reset(wall: SandboxBody, rotor: SandboxBody, guards: readonly Guard[]): void {
@@ -41,8 +43,8 @@ export class HighlandTrials {
     this.guardsLeft = guards.length;
     this.previousAngle = rotor.windmillAngle;
     this.brakingTime = 0;
-    this.lake = this.rift = this.tower = false;
-    this.wallBroken = this.rotorStopped = this.onRoof = false;
+    this.world.reset();
+    this.onRoof = false;
     this.atConsole = null;
   }
 
@@ -57,15 +59,19 @@ export class HighlandTrials {
     const jammed = state.isJammed && travel <= 1e-7;
     const chilled = state.temperature <= rules.thermal.chillThreshold && travel <= .35 * step + 1e-7;
     this.brakingTime = !state.destroyed && (jammed || chilled) ? this.brakingTime + step : 0;
-    this.rotorStopped = this.brakingTime >= .5 - 1e-7;
+    this.world.rotorStopped = this.brakingTime >= .5 - 1e-7;
   }
 
   update(dt: number, player: Actor, lakeOnline: boolean, interact: boolean): void {
-    this.lake = lakeOnline;
-    this.wallBroken ||= this.wall.fractured === true;
+    if (lakeOnline) this.world.beacons.add('lake');
+    const cleared = this.world.destroyedByGameplay;
+    if (this.wall.fractured) cleared.add('rift.wall');
     this.guardsLeft = 0;
-    for (const { body, ejected } of this.guards) {
-      if (!ejected && !body.state.destroyed && body.state.hp > 0) this.guardsLeft++;
+    for (let i = 0; i < this.guards.length; i++) {
+      const { body, ejected } = this.guards[i];
+      const key = `rift.guard.${i}` as const;
+      if (ejected || body.state.hp <= 0 || (body.state.destroyed && !body.removedSilently)) cleared.add(key);
+      if (!cleared.has(key)) this.guardsLeft++;
     }
     this.checkRotor(dt);
 
@@ -77,7 +83,7 @@ export class HighlandTrials {
       : supported && Math.abs(feet.y-beacons.rift.y) < .15 && inReach(feet, beacons.rift) ? 'rift' : null;
 
     if (!interact) return;
-    if (this.atConsole === 'rift' && this.riftReady) this.rift = true;
-    if (this.atConsole === 'tower' && this.rotorStopped) this.tower = true;
+    if (this.atConsole === 'rift' && this.riftReady) this.world.beacons.add('rift');
+    if (this.atConsole === 'tower' && this.rotorStopped) this.world.beacons.add('tower');
   }
 }

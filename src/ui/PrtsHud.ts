@@ -470,7 +470,7 @@ export class PrtsHud {
     this.lockBannerEl.classList.toggle('climbing', state.locomotion === 'climbing');
     this.lockBannerEl.classList.toggle('down', state.hp === 0);
     if (state.hp === 0) {
-      this.lockBannerEl.textContent = '演练中断　Backspace 重新部署';
+      this.lockBannerEl.textContent = '演练中断　Backspace 重置全图';
       this.lockBannerEl.classList.add('on');
     } else if (state.locomotion === 'climbing') {
       this.lockBannerEl.textContent = 'W S 上下　A D 横移　Space 蹬跳　C 松手';

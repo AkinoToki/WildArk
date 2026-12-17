@@ -88,7 +88,12 @@ export class AstraEncounter {
     }).finally(() => { this.loading = undefined; });
   }
 
-  /** Called as part of the full arena reset, after old bodies have been removed. */
+  clearForRetry() {
+    if (this.unit) this.physics.retireBody(this.unit);
+    this.reset();
+  }
+
+  /** Called after the old bodies have been removed. */
   reset() {
     this.unit = undefined;
     this.failed = this.requested = false;

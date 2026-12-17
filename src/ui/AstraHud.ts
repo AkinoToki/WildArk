@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { breakDuration } from '../combat/AstraDuel';
 import { astraLanding, type AstraEncounter } from '../combat/AstraEncounter';
+import { atAstraAnchor, canRetryAstra } from '../combat/AstraRetry';
 import type { PlayerController } from '../player/PlayerController';
 import './astra.css';
 
@@ -70,15 +71,14 @@ export class AstraHud {
     scene.add(this.anchor);
   }
 
-  update(encounter: AstraEncounter, player: PlayerController, time: number, interact: boolean) {
-    const distance = player.position.distanceTo(astraLanding);
+  update(encounter: AstraEncounter, player: PlayerController, time: number, direct: boolean) {
     const available = !encounter.unit && !encounter.pending;
-    this.anchor.visible = available;
+    const retry = canRetryAstra(encounter, player, direct);
+    this.anchor.visible = available || !!encounter.unit?.state.destroyed;
     this.anchor.rotation.y = time * .9;
     this.anchor.position.y = 1.28 + .13 * Math.sin(time * 2);
     const alive = player.hp > 0 && player.locomotion !== 'defeated';
-    const near = distance < 3.4 && alive;
-    if (available && near && interact) void encounter.summon();
+    const near = atAstraAnchor(player);
     const state = encounter.unit?.state;
     const show = alive && !!state && encounter.inRange(player.position);
     this.hud.classList.toggle('wa-astra-active', show);
@@ -114,7 +114,7 @@ export class AstraHud {
     }
     const prompt = encounter.pending && alive ? '正在载入 Astra…' :
       available && near ? (encounter.failed ? '载入失败　F 重新载入' : 'F　挑战 Astra') :
-      state?.destroyed && show ? 'Backspace 重新部署' : '';
+      retry ? (near ? 'F / N　再战 Astra · 保留探索进度' : 'N　再战 Astra · 保留探索进度') : '';
     this.tip.hidden = !prompt;
     text(this.tip, prompt);
   }
