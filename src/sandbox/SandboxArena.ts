@@ -1,3 +1,4 @@
+import { ActionTimeline, track } from '../combat/ActionTimeline';
 import { LAKE } from './LakePlan';
 import { buildSpurWalls } from './SpurWalls';
 import { buildBrittleWall, buildRangeStone } from '../visuals/RangeStone';
@@ -28,6 +29,8 @@ export interface CompassLandmark {
   position: THREE.Vector3;
 }
 
+const turretCycle = track(81,[['telegraph',0,81],['projectile',81]]);
+
 export class SandboxArena {
   private readonly resonanceCorePos = new THREE.Vector3(0, 15.2, -6);
   public readonly landmarks: CompassLandmark[] = [
@@ -52,7 +55,7 @@ export class SandboxArena {
   private readonly landingPad: THREE.Group;
   private readonly fieldMarkings = buildFieldMarkings();
   private readonly lineLights: THREE.InstancedMesh;
-  private turretTimer = 0;
+  private readonly turretClock = new ActionTimeline();
   public riftWall!: SandboxBody;
   public rotor!: SandboxBody;
 
@@ -79,7 +82,7 @@ export class SandboxArena {
     this.spNodes = [];
     for (const mark of this.landmarks) mark.complete = mark.refreshed = false;
     this.turretBody = undefined;
-    this.turretTimer = 0;
+    this.turretClock.clearWindows();
 
     this.buildBaseMeadowAndWindingRoad();
     this.buildZone1GolfAndBlast();
@@ -495,19 +498,20 @@ export class SandboxArena {
     // FIX: Strictly gate turret firing on canCombatUnitAct(turretBody.state) so
     // destroyed, zero-HP, frozen, stasis, bound, or jammed turrets NEVER keep attacking!
     const turretActive = !holdTurret && canCombatUnitAct(this.turretBody?.state);
-    this.industry.updateTurret(dt, this.turretBody?.state.hp ?? 0, turretActive, this.turretTimer / 2.7);
+    this.industry.updateTurret(dt, this.turretBody?.state.hp ?? 0, turretActive, turretActive ? this.turretClock.progress : 0);
     if (!turretActive) {
-      this.turretTimer = 0;
+      this.turretClock.clearWindows();
       return;
     }
 
     const distToTurret = this.turretPos.distanceTo(playerPos);
     // The ferry starts immediately north of the live-fire range.
-    if (playerPos.x < -10 && playerPos.z < 18) this.turretTimer = 0;
+    if (playerPos.x < -10 && playerPos.z < 18) this.turretClock.clearWindows();
     else if (distToTurret < 26 && distToTurret > 4) {
-      this.turretTimer += dt;
-      if (this.turretTimer >= 2.7) {
-        this.turretTimer = 0;
+      if (!this.turretClock.playing) this.turretClock.play(turretCycle);
+      this.turretClock.advance(dt);
+      if (this.turretClock.fired('projectile')) {
+        this.turretClock.clearWindows();
         const aimDir = playerPos
           .clone()
           .add(new THREE.Vector3(0, 1.0, 0))

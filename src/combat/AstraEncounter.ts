@@ -6,7 +6,7 @@ import { AstraDuel, astraHp as health } from './AstraDuel';
 import { AstraGravity } from './AstraGravity';
 import { AstraFlare } from '../visuals/AstraFlare';
 import type { AstraRig } from '../visuals/AstraRig';
-import { AstraBrain, astraHeight, flareRelease } from './AstraBrain';
+import { AstraBrain, astraHeight } from './AstraBrain';
 
 const center = new THREE.Vector3(-20, 0, 24);
 export const astraLanding = new THREE.Vector3(center.x, 0, center.z + 6);
@@ -59,7 +59,7 @@ export class AstraEncounter {
 
   get pending() { return this.requested && !this.unit; }
   get engaged() { return this.requested && !this.unit?.state.destroyed; }
-  get casting() { return this.brain.flareTime > 0 && this.brain.flareTime < flareRelease; }
+  get casting() { return this.brain.telegraph; }
 
   summon() {
     this.requested = true;
@@ -153,14 +153,14 @@ export class AstraEncounter {
         .applyQuaternion(this.feet.quaternion).add(this.root.position);
       const spread = move === 'pulse' ? 0 : this.phase === 2 ? 1 : 2;
       for (let i = -spread; i <= spread; i++) {
-        this.shot.copy(player.position).y += .96;
+        this.shot.copy(this.brain.aim).y += .96;
         this.shot.sub(this.origin).normalize().applyAxisAngle(THREE.Object3D.DEFAULT_UP, .23 * i)
           .multiplyScalar(spread ? 13 : 10);
         this.physics.spawnEnemyProjectile(this.origin, this.shot, {owner: this.unit!, style: 'astra'});
       }
       player.sound.playCast('cryo', true);
     } else {
-      this.gravity.spawn(move, move === 'horizon' ? center : player.position);
+      this.gravity.spawn(move, move === 'horizon' ? center : this.shot.copy(this.brain.aim));
       player.sound.playSingularity(false);
     }
   }
@@ -196,7 +196,7 @@ export class AstraEncounter {
     this.flash = state.hp < this.lastHp ? 1 : Math.max(0, this.flash - dt * 6);
     this.lastHp = state.hp;
     this.flare.update(this.brain.flareTime, highEffects);
-    this.rig.update(dt, this.brain.clip, this.flash, sun);
+    this.rig.update(dt, this.brain.clip, this.flash, sun, this.brain.flareTime);
     if (this.brain.fired && this.canAct(player)) this.fire(player);
   }
 }

@@ -98,7 +98,9 @@ describe('Astra in the Rapier sandbox', () => {
     expect(unit.collider.halfExtents().y).toBeCloseTo(.88, 4);
     const flare = unit.mesh.getObjectByName('Astra · Flare')!;
     expect(flare.scale.x).toBeCloseTo(1.1);
-    tick(144);
+    tick(142);
+    expect(world.enemyProjectiles).toHaveLength(0);
+    tick(); // .75 s watch + 1.65 s flare, exactly 144 ticks including the spawn tick.
     const muzzle = flare.localToWorld(new V(0, 1.12, .78));
     expect(world.enemyProjectiles[0].position.distanceTo(muzzle)).toBeLessThan(.01);
     tick(35);

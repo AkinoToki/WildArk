@@ -1,3 +1,4 @@
+import { ActionTimeline, track } from './ActionTimeline';
 import { canCombatUnitAct } from '../arts/ChemistryEngine';
 import type { SandboxEntityState } from '../arts/types';
 import asset from '../assets/characters/wildark-astra/asset.json';
@@ -11,6 +12,11 @@ export const astraHeight = 1.76;
 export const astraScale = astraHeight / asset.height_m;
 export const flareDuration = clips.Boss_Flare.duration_s;
 export const flareRelease = 1.65;
+const fps = asset.source_fps;
+const flare = track(clips.Boss_Flare.frames - 1, [
+  ['telegraph', 0, flareRelease * fps], ['turnLock', 45, 57],
+  ['release', flareRelease * fps], ['recover',57,84],
+], fps);
 const leash = 4.5;
 const opening = .75;
 // Between casts, settle briefly, sidestep for two strides and close at a run then a walk.
@@ -27,6 +33,10 @@ export class AstraBrain {
   clip: AstraClip = 'Idle';
   flareTime = 0;
   fired = false;
+  readonly aim = {x:0, y:0, z:0};
+  private readonly action = new ActionTimeline();
+  get telegraph() { return this.action.has('telegraph'); }
+  get locked() { return this.action.has('turnLock'); }
   private side = 1;
   private movement: 'watch' | 'approach' | 'circle' = 'watch';
   // Negative while repositioning, non-negative during the one-shot animation.
@@ -46,6 +56,8 @@ export class AstraBrain {
   }
 
   private cancel(): void {
+    this.action.clearWindows();
+    this.aim.x = this.aim.y = this.aim.z = 0;
     this.clip = 'Idle';
     this.movement = 'watch';
     this.clock = -opening;
@@ -53,7 +65,7 @@ export class AstraBrain {
     this.fired = false;
   }
 
-  update(dt: number, state: SandboxEntityState, player: { x: number; y: number; z: number }, active: boolean): void {
+  update(dt: number, state: SandboxEntityState, player: { x: number; y: number; z: number }, active: boolean, speed = 1): void {
     if (!active || !canCombatUnitAct(state)) {
       this.cancel();
       return;
@@ -63,19 +75,30 @@ export class AstraBrain {
     if (dt <= 0) return;
     const dx = player.x - this.x, dz = player.z - this.z;
     const distance = Math.hypot(dx, dz);
-    if (distance > .001) this.yaw = Math.atan2(dx, dz);
-
-    const before = this.clock;
-    this.clock += dt;
-    if (this.clock < 0) {
-      this.move(dt, distance);
-      return;
+    if (!this.locked) {
+      if (distance > .001) this.yaw = Math.atan2(dx, dz);
+      this.aim.x = player.x;
+      this.aim.y = player.y;
+      this.aim.z = player.z;
     }
-    this.clip = 'Boss_Flare';
-    this.flareTime = this.clock;
-    this.fired = before < flareRelease && this.clock >= flareRelease;
-    if (this.clock >= flareDuration) {
-      this.clock -= flareDuration + recovery;
+
+    if (!this.action.playing) {
+      this.clock += dt;
+      if (this.clock < -1e-8) {
+        this.move(dt, distance);
+        return;
+      }
+      this.action.play(flare);
+      dt = Math.max(0,this.clock);
+      this.clip = 'Boss_Flare';
+    }
+    const remaining = flareDuration - this.action.seconds;
+    this.action.advance(dt * speed);
+    this.flareTime = this.action.seconds;
+    this.fired = this.action.fired('release');
+    if (this.action.progress === 1) {
+      this.action.clearWindows();
+      this.clock = dt - remaining / speed - recovery;
       this.side *= -1;
       this.movement = 'approach';
       this.clip = 'Idle';

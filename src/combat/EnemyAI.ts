@@ -1,3 +1,4 @@
+import { ActionTimeline, track } from './ActionTimeline';
 import { canCombatUnitAct } from '../arts/ChemistryEngine';
 import type { SandboxEntityState } from '../arts/types';
 
@@ -12,6 +13,15 @@ const moves = {
   slug:  { chase: 3.55, range: 4.8, windup: .65, strike: .30, recover: .90 },
   guard: { chase: 1.65, range: 3.8, windup: .90, strike: .20, recover: 1.40 },
 };
+function phases(move: typeof moves.slug) {
+  const windup = move.windup * 30, strike = move.strike * 30, recovery = move.recover * 30;
+  return {
+    telegraph: track(windup,[['telegraph',0,windup],['turnLock',0,windup]]),
+    strike: track(strike,[['hitbox',0,strike],['turnLock',0,strike],['dodgeWindow',0,strike]]),
+    recover: track(recovery,[['recover',0,recovery]]),
+  };
+}
+const timing = {slug: phases(moves.slug), guard: phases(moves.guard)};
 export const SLUG_LUNGE = 5.4;
 
 /** Incoming points along the hit, from the attacker towards the target.
@@ -31,6 +41,7 @@ export class EnemyAI {
   vx = 0;
   vz = 0;
   impact = false;
+  private readonly timeline = new ActionTimeline();
   private side = 1;
   private returning = false;
   private burning = false;
@@ -43,6 +54,7 @@ export class EnemyAI {
   }
 
   reset() {
+    this.timeline.clearWindows();
     this.action = 'patrol';
     this.progress = this.yaw = this.vx = this.vz = 0;
     this.impact = this.returning = this.burning = false;
@@ -50,15 +62,17 @@ export class EnemyAI {
   }
 
   private enter(action: EnemyAction) {
+    if (action === 'telegraph' || action === 'strike' || action === 'recover')
+      this.timeline.play(timing[this.kind][action]);
+    else this.timeline.clearWindows();
     this.action = action;
     this.progress = 0;
   }
 
-  private advance(dt: number, duration: number) {
-    this.progress += dt / duration;
-    if (this.progress < 1 - 1e-8) return false;
-    this.progress = 1;
-    return true;
+  private advance(dt: number) {
+    this.timeline.advance(dt);
+    this.progress = this.timeline.progress;
+    return this.progress === 1;
   }
 
   update(dt: number, state: SandboxEntityState, at: Point, player: Point, active: boolean): void {
@@ -81,7 +95,7 @@ export class EnemyAI {
       this.enter('recover');
       return;
     }
-    if (this.returning && this.action === 'recover' && !this.advance(dt, move.recover)) return;
+    if (this.returning && this.action === 'recover' && !this.advance(dt)) return;
     if (this.returning) {
       this.enter('patrol');
       this.yaw = Math.atan2(-x, -z);
@@ -92,9 +106,9 @@ export class EnemyAI {
     // Keep the original heading through both warning and release. Sidestepping
     // must actually clear the lane, even if the operator is still in range.
     if (this.action === 'telegraph') {
-      if (!this.advance(dt, move.windup)) return;
+      if (!this.advance(dt)) return;
       this.enter('strike');
-      this.impact = this.kind === 'guard';
+      this.impact = this.kind === 'guard' && this.timeline.has('hitbox');
     }
     if (this.action === 'strike') {
       if (this.progress === 1) {
@@ -103,11 +117,11 @@ export class EnemyAI {
         // A fractional final tick keeps the lunge length independent of FPS.
         const travel = Math.min(dt / move.strike, 1 - this.progress);
         if (this.kind === 'slug') this.drive(SLUG_LUNGE * travel / dt, x, z, dt);
-        this.advance(dt, move.strike);
+        this.advance(dt);
       }
       return;
     }
-    if (this.action === 'recover' && !this.advance(dt, move.recover)) return;
+    if (this.action === 'recover' && !this.advance(dt)) return;
 
     const dx = player.x - at.x, dz = player.z - at.z;
     const distance = Math.hypot(dx, dz);
