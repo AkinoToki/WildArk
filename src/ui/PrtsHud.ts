@@ -97,7 +97,7 @@ export class PrtsHud {
         <div class="wa-shortcuts"><span><kbd>T</kbd> 时段　 <kbd>Y</kbd> 天气　 <kbd>H</kbd> 操作　 </span><button id="wa-vista"><kbd>P</kbd> 观景</button></div>
         <nav aria-label="观景">
           <button aria-label="上一景">←</button><b aria-live="polite"></b><button aria-label="下一景">→</button>
-          <button title="轻点画面恢复">净屏</button><button>Esc 返回</button>
+          <button title="轻点画面恢复">净屏</button><button>V 纯景</button><button>Esc 返回</button>
         </nav>
       </div>
 

@@ -396,11 +396,13 @@ export function createRuinBelt(lamps: THREE.MeshStandardMaterial): THREE.Group {
 
   for (let side = 0; side < 4; side++) {
     for (let i = 0; i < 6; i++) {
-      const x = Math.sin(i * 2.38 + side) * 45;
+      // Break up the long bare parapet beneath the north viaduct.
+      const x = side === 0 ? [-10, 31, -43, -17, 4, -28][i] : Math.sin(i * 2.38 + side) * 45;
       const size = 1.12 + roll() * 0.92;
-      crown(x, 2.95, -49.73, size, turf[i % turf.length]);
-      crown(x + 0.82 * size, 2.88, -49.63, size * 0.68, canopy[1]);
-      ivy(x, 2.84, -48.25, 1.25 + roll() * 2.05, 0.72 + roll() * 1.44, 4);
+      crown(x, 2.95, -49.02, size, turf[i % turf.length]);
+      crown(x + 0.82 * size, 2.88, -48.58, size * 0.68, canopy[1]);
+      // The inner face sits at -48. Keep the stems in front of it.
+      ivy(x, 2.84, -47.97, 1.25 + roll() * 2.05, 0.72 + roll() * 1.44, 4);
     }
     switch (side) {
       case 0:

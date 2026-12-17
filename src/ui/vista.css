@@ -25,3 +25,8 @@
 @media (max-width:440px), (max-height:460px) {
   .wa-title .wa-shortcuts { bottom:1vh; }
 }
+
+@media (max-width:420px) {
+  .wa-title nav button { padding-inline:8px; }
+  .wa-title nav b { padding-inline:3px; letter-spacing:0; }
+}

@@ -10,9 +10,9 @@ const key = (code: string, options = {}) => {
 function title() {
   const classes = new Set<string>();
   const button = () => ({ focus: vi.fn(), onclick: () => {} });
-  const launch = button(), previous = button(), next = button(), clean = button(), back = button();
+  const launch = button(), previous = button(), next = button(), clean = button(), back = button(), frame = { ...button(), textContent: "V 纯景" };
   const label = {textContent:''};
-  const nav = { querySelectorAll: () => [previous,next,clean,back], querySelector: () => label };
+  const nav = { querySelectorAll: () => [previous,next,clean,frame,back], querySelector: () => label };
   const title = Object.assign(new EventTarget(), {
     classList: {
       contains: (name: string) => classes.has(name),
@@ -27,7 +27,7 @@ function title() {
     querySelector(selector: string) { return selector === '#wa-title' ? title : this.menuOpen; },
   };
   const vista = new Vista(root as unknown as HTMLElement);
-  return { vista, root, title, classes, launch, next, previous, label, back, clean };
+  return { vista, root, title, classes, launch, next, previous, label, back, clean, frame };
 }
 
 beforeEach(() => { vi.stubGlobal('document', new EventTarget()); });
@@ -70,6 +70,23 @@ describe('title viewing controls', () => {
     }
     expect(views.size).toBe(3);
     expect(vista.shot).toBe(first);
+  });
+
+  it('toggles framing without changing locations, leaving V to roll outside viewing', () => {
+    const {vista, frame, classes} = title();
+    expect(key('KeyV')).toBe(false);
+    key('KeyP');
+    const first = vista.shot;
+    expect('traveller' in first).toBe(true);
+    expect(key('KeyV')).toBe(true);
+    expect('traveller' in vista.shot).toBe(false);
+    expect(vista.shot.name).toBe(first.name);
+    expect(frame.textContent).toBe('V 旅人');
+    frame.onclick();
+    expect(vista.shot).toBe(first);
+    expect(frame.textContent).toBe('V 纯景');
+    classes.add('hidden');
+    expect(key('KeyV')).toBe(false);
   });
 
   it('restores a clean frame on tap or exit without leaving scenic mode on tap', () => {

@@ -1,3 +1,4 @@
+import { frameVista, titleFrame } from './visuals/VistaCamera';
 import { WeatherCycle, weatherNames } from './core/Weather';
 import { WeatherPanel } from './ui/WeatherPanel';
 import { RainField } from './visuals/RainField';
@@ -295,6 +296,8 @@ async function bootstrap(): Promise<void> {
     if (start === 'lake') startAtLake();
     else if (start === 'astra') startAtAstra(astra, player);
     else camera.position.set(.35, 4.55, 29.78);
+    player.group.position.copy(player.position);
+    player.group.rotation.y = player.yaw;
     input.requestLock();
     sound.playUiSwitch();
     if (start === 'field') hud.pushLog('C 蹲行　V 翻滚　向前贴墙攀爬　H 查看操作');
@@ -412,21 +415,10 @@ async function bootstrap(): Promise<void> {
     plants.update(foliage.windTime, player.position, atmosphere.liveSunColor, atmosphere.hemiLight.color, atmosphere.liveSunDir);
     if (hud.isTitleVisible()) {
       updateLakeVisuals();
-      if (hud.vista.active) {
-        // Hold a fixed composition for watching the sunlight move.
-        const shot = hud.vista.shot;
-        camera.position.fromArray(shot.position);
-        camera.lookAt(shot.target[0], shot.target[1], shot.target[2]);
-        camera.fov = shot.fov + (camera.aspect < 1.2 ? 9 : 0);
-      } else {
-        // Skim the eastern bank. Parallax separates the pier from the skyline.
-        titleTime += Math.min(elapsed, .1);
-        const arc = Math.sin(titleTime * .073);
-        camera.position.set(-6.64 + .92 * arc, 1.25 + .12 * Math.sin(titleTime * .12), 5.65 - arc * .83);
-        camera.lookAt(-22.2 + .28 * arc, 8.02, -12);
-        camera.fov = camera.aspect < 1.2 ? 60 : window.innerHeight < 670 ? 53 : 51;
-      }
-      camera.updateProjectionMatrix();
+      if (!hud.vista.active) titleTime += Math.min(elapsed, .1);
+      frameVista(camera, player.group, hud.vista.active ? hud.vista.shot : titleFrame, titleTime);
+      if (!rig) player.group.visible = false;
+      else if (player.group.visible) rig.update(rawDt,atmosphere.liveSunColor);
       draw(elapsed);
       requestAnimationFrame(frame);
       return;
