@@ -1,0 +1,89 @@
+{
+  "version": 1,
+  "gridWidth": 12,
+  "gridHeight": 12,
+  "debugSourceW": 24000,
+  "brownoutTestW": 14000,
+  "sampleSeamUnits": 30,
+  "branchIronUnits": 12,
+  "branchCopperUnits": 4,
+  "tailBinCap": 10,
+  "outBinCap": 200,
+  "waterBufferCapMl": 10000,
+  "machines": {
+    "waterPump": {
+      "name": "工业供水泵",
+      "watts": 2000,
+      "priority": 1,
+      "cycleTicks": 10,
+      "waterOutMlPerTick": 100,
+      "buildCost": { "fe": 2, "cu": 1 }
+    },
+    "furnace": {
+      "name": "工业电炉",
+      "watts": 4000,
+      "priority": 2,
+      "cycleTicks": 20,
+      "input": { "feConc": 1 },
+      "output": { "fe": 1 },
+      "buildCost": { "fe": 3 }
+    },
+    "brickPress": {
+      "name": "尾料压砖机",
+      "watts": 3000,
+      "priority": 3,
+      "cycleTicks": 80,
+      "input": { "tailings": 2 },
+      "output": { "roadBrick": 1 },
+      "buildCost": { "fe": 2 }
+    },
+    "wash": {
+      "name": "水洗分选机",
+      "watts": 3000,
+      "priority": 4,
+      "cycleTicks": 40,
+      "waterNeedMl": 1000,
+      "input": { "feSand": 2 },
+      "output": { "feConc": 2, "tailings": 1 },
+      "buildCost": { "fe": 3, "cu": 1 }
+    },
+    "mill": {
+      "name": "颚式破碎机",
+      "watts": 4000,
+      "priority": 4,
+      "cycleTicks": 40,
+      "input": { "feOre": 1 },
+      "output": { "feSand": 2 },
+      "buildCost": { "fe": 3 }
+    },
+    "drill": {
+      "name": "浅层采矿钻",
+      "watts": 5000,
+      "priority": 5,
+      "cycleTicks": 40,
+      "output": { "feOre": 1 },
+      "buildCost": { "fe": 4 }
+    },
+    "tailBin": {
+      "name": "尾料缓冲箱",
+      "watts": 0,
+      "priority": 5,
+      "cycleTicks": 0,
+      "buildCost": { "fe": 1 }
+    },
+    "outBin": {
+      "name": "成品总仓",
+      "watts": 0,
+      "priority": 5,
+      "cycleTicks": 0,
+      "buildCost": { "fe": 1 }
+    },
+    "belt": {
+      "name": "基础传送带",
+      "watts": 0,
+      "priority": 5,
+      "cycleTicks": 10,
+      "buildCost": { "fe": 1 }
+    }
+  }
+}

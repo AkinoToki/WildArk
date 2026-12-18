@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "items": [
     {
       "id": "feOre",
@@ -8,7 +8,7 @@
       "stackMax": 20,
       "starterProtected": true,
       "color": "#b4533c",
-      "desc": "带赭红条层的浅层铁矿块，可在复合检修台直熔为铁锭。"
+      "desc": "带赭红条层的浅层铁矿块，可直熔为铁锭或送入破碎机倍产。"
     },
     {
       "id": "cuOre",
@@ -26,7 +26,7 @@
       "stackMax": 20,
       "starterProtected": true,
       "color": "#cbd5e1",
-      "desc": "直熔浇铸的标准铁锭，用于压装水泵壳体与轴承件。"
+      "desc": "直熔或电炉精炼的标准铁锭，用于泵件、机架与轨材。"
     },
     {
       "id": "cu",
@@ -54,6 +54,42 @@
       "starterProtected": false,
       "color": "#4ade80",
       "desc": "含三份基础播种量的金盏菊种袋，首泵通水后解锁发放。"
+    },
+    {
+      "id": "feSand",
+      "name": "粗碎铁砂",
+      "category": "intermediate",
+      "stackMax": 40,
+      "starterProtected": false,
+      "color": "#a87058",
+      "desc": "1 份赤铁原矿经破碎机产出 2 份铁砂，需送入洗矿机水洗提纯。"
+    },
+    {
+      "id": "feConc",
+      "name": "洗选精铁矿",
+      "category": "intermediate",
+      "stackMax": 40,
+      "starterProtected": false,
+      "color": "#94a3b8",
+      "desc": "水洗分选后的高纯铁精矿，在电炉中 2 秒即可熔炼为铁锭。"
+    },
+    {
+      "id": "tailings",
+      "name": "洗矿尾料",
+      "category": "byproduct",
+      "stackMax": 40,
+      "starterProtected": false,
+      "color": "#78716c",
+      "desc": "洗矿产生的矿渣尾料，尾料箱满后将堵塞产线，可用压砖机消纳。"
+    },
+    {
+      "id": "roadBrick",
+      "name": "尾料路基砖",
+      "category": "building",
+      "stackMax": 40,
+      "starterProtected": false,
+      "color": "#d6b88e",
+      "desc": "由 2 份洗矿尾料压制的工业路基砖，用于铺路与地貌修复。"
     }
   ]
 }
