@@ -114,6 +114,7 @@ export interface SandboxEventCallbacks {
   onSound: (kind: 'explosion' | 'shatter' | 'bounce' | 'cast' | 'reflex') => void;
   onSpRefill: (phase: PhaseId, amount: number) => void;
   onWaterRipple?: (x: number, z: number, strength: number) => void;
+  onBrittleFracture?: (body: SandboxBody, stimulus: StimulusPayload, position: THREE.Vector3) => void;
 }
 
 export class PhysicsWorld {
@@ -619,7 +620,10 @@ export class PhysicsWorld {
       stimulus = { ...stimulus, shieldContact: blocked ? 'front' : 'open' };
     }
     const res = resolveStimulus(sb.state, stimulus);
-    if (res.tags.includes('BRITTLE_BROKEN')) sb.fractured = true;
+    if (res.tags.includes('BRITTLE_BROKEN')) {
+      sb.fractured = true;
+      this.callbacks.onBrittleFracture?.(sb, stimulus, this.getBodyPos(sb));
+    }
     if (res.tags.includes('SHIELD_BLOCKED')) {
       this.spawnBurst(this.getBodyPos(sb).addScaledVector(hitDir, -.6), 0xffcf73, 9);
     }

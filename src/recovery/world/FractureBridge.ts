@@ -1,0 +1,219 @@
+import * as THREE from 'three';
+import type { StimulusPayload } from '../../arts/types';
+import type { PhysicsWorld, SandboxBody } from '../../physics/PhysicsWorld';
+import { advanceEpochForReset, observeFracture } from '../sim/engine';
+import type {
+  FractureReceipt,
+  ItemId,
+  PendingDrop,
+  RecoverySnapshot,
+  VeinState,
+} from '../sim/types';
+import {
+  buildDropPileMesh,
+  buildOreNodeMesh,
+  buildShortMineCave,
+  type CaveBuildResult,
+  type OreVisualHandle,
+} from './MineCave';
+
+interface RegisteredOreRef {
+  veinId: string;
+  epoch: number;
+  itemId: ItemId;
+  units: number;
+  visual: OreVisualHandle;
+}
+
+/**
+ * Bridges real Rapier/Chemistry brittle fracture events to the pure recovery ledger.
+ * Uses a runtime WeakMap<SandboxBody, RegisteredOreRef> (never serialized) and a
+ * staged receipt queue drained after physics.step().
+ */
+export class FractureBridge {
+  private readonly bodyToVein = new WeakMap<SandboxBody, RegisteredOreRef>();
+  private readonly activeOreBodies = new Map<string, { body: SandboxBody; visual: OreVisualHandle }>();
+  private readonly dropMeshes = new Map<string, THREE.Group>();
+  private readonly dropRoot = new THREE.Group();
+  private readonly pendingReceipts: FractureReceipt[] = [];
+  private cave?: CaveBuildResult;
+  private receiptSeq = 1;
+
+  constructor(private readonly physics: PhysicsWorld) {
+    this.dropRoot.name = 'recovery_pending_drops';
+    this.physics.scene.add(this.dropRoot);
+  }
+
+  /**
+   * Called directly from PhysicsWorld.applyStimulusToBody when BRITTLE_BROKEN triggers.
+   * Ignores unregistered bodies (e.g. Z-01 riftWall) and silent removals.
+   */
+  public onBrittleFracture = (
+    body: SandboxBody,
+    stimulus: StimulusPayload,
+    position: THREE.Vector3
+  ): void => {
+    const ref = this.bodyToVein.get(body);
+    if (!ref) return;
+    if (!body.fractured || body.removedSilently) return;
+
+    const reason: FractureReceipt['reason'] = stimulus.isExplosion
+      ? 'explosion'
+      : stimulus.isPhysicalImpact
+      ? 'impact'
+      : body.state.temperature <= -30
+      ? 'cryo_kinetic'
+      : 'brittle';
+
+    this.pendingReceipts.push({
+      receiptId: `fx:${ref.veinId}:e${ref.epoch}:s${this.receiptSeq++}`,
+      veinId: ref.veinId,
+      epoch: ref.epoch,
+      fractured: true,
+      silent: false,
+      units: ref.units,
+      position: { x: position.x, y: Math.max(0, position.y - 0.85), z: position.z },
+      reason,
+    });
+  };
+
+  /**
+   * Mounts the Short Mine Cave and all unmined ore bodies for the current physics world.
+   * Call after SandboxArena.rebuild() so stale handles are discarded and epochs match.
+   */
+  public mount(state: RecoverySnapshot, isReset = false): void {
+    if (isReset) {
+      advanceEpochForReset(state);
+    }
+    this.pendingReceipts.length = 0;
+
+    if (this.cave) {
+      this.physics.scene.remove(this.cave.decorGroup);
+      this.cave = undefined;
+    }
+    this.activeOreBodies.clear();
+
+    this.cave = buildShortMineCave(this.physics);
+
+    for (const vein of state.veins) {
+      if (vein.remainingUnits <= 0) continue;
+      this.spawnOreBody(vein);
+    }
+
+    this.syncDropMeshes(state);
+    this.physics.world.updateSceneQueries();
+  }
+
+  private spawnOreBody(vein: VeinState): void {
+    const visual = buildOreNodeMesh(vein);
+    const body = this.physics.addStaticBox(
+      new THREE.Vector3(vein.position.x, vein.position.y, vein.position.z),
+      new THREE.Vector3(0.95, 0.95, 0.95),
+      visual.group,
+      vein.label,
+      ['BrittleRock']
+    );
+    this.bodyToVein.set(body, {
+      veinId: vein.veinId,
+      epoch: vein.epoch,
+      itemId: vein.itemId,
+      units: vein.remainingUnits,
+      visual,
+    });
+    this.activeOreBodies.set(vein.veinId, { body, visual });
+  }
+
+  /**
+   * Drains staged physical fracture receipts after physics.step(), commits them to
+   * the pure ledger, and updates drop visuals.
+   */
+  public flushFractures(state: RecoverySnapshot): PendingDrop[] {
+    if (this.pendingReceipts.length === 0) return [];
+    const batch = this.pendingReceipts.splice(0, this.pendingReceipts.length);
+    const created: PendingDrop[] = [];
+
+    for (const receipt of batch) {
+      const drop = observeFracture(state, receipt);
+      if (drop) {
+        created.push(drop);
+        this.activeOreBodies.delete(receipt.veinId);
+      }
+    }
+
+    if (created.length > 0) {
+      this.syncDropMeshes(state);
+    }
+    return created;
+  }
+
+  public syncDropMeshes(state: RecoverySnapshot): void {
+    const liveIds = new Set<string>();
+    for (const drop of state.pendingDrops) {
+      if (drop.inRecoveryBox || drop.qty <= 0) continue;
+      liveIds.add(drop.dropId);
+      let mesh = this.dropMeshes.get(drop.dropId);
+      if (!mesh) {
+        mesh = buildDropPileMesh(drop.itemId, drop.qty);
+        mesh.position.set(drop.position.x, drop.position.y, drop.position.z);
+        this.dropRoot.add(mesh);
+        this.dropMeshes.set(drop.dropId, mesh);
+      }
+    }
+
+    for (const [id, mesh] of this.dropMeshes) {
+      if (!liveIds.has(id)) {
+        this.dropRoot.remove(mesh);
+        this.dropMeshes.delete(id);
+      }
+    }
+  }
+
+  public updateVisuals(time: number): void {
+    for (const [veinId, entry] of this.activeOreBodies) {
+      if (entry.body.state.destroyed) {
+        this.activeOreBodies.delete(veinId);
+        continue;
+      }
+      entry.visual.frostCracks.visible = entry.body.state.temperature <= -30;
+    }
+
+    const pulse = 1 + 0.08 * Math.sin(time * 4.2);
+    for (const mesh of this.dropMeshes.values()) {
+      const ring = mesh.getObjectByName('drop_ring');
+      if (ring) ring.scale.setScalar(pulse);
+    }
+  }
+
+  public getOreBody(veinId: string): SandboxBody | undefined {
+    return this.activeOreBodies.get(veinId)?.body;
+  }
+
+  public getCaveObjects(): CaveBuildResult | undefined {
+    return this.cave;
+  }
+
+  public nearestDrop(
+    state: RecoverySnapshot,
+    feet: { x: number; y: number; z: number },
+    maxDist = 2.65
+  ): PendingDrop | null {
+    let best: PendingDrop | null = null;
+    let bestDist = maxDist;
+    for (const drop of state.pendingDrops) {
+      if (drop.inRecoveryBox || drop.qty <= 0) continue;
+      const d = Math.hypot(feet.x - drop.position.x, feet.z - drop.position.z);
+      if (d <= bestDist && Math.abs(feet.y - drop.position.y) <= 2.2) {
+        bestDist = d;
+        best = drop;
+      }
+    }
+    return best;
+  }
+
+  public dispose(): void {
+    if (this.cave) this.physics.scene.remove(this.cave.decorGroup);
+    this.physics.scene.remove(this.dropRoot);
+    this.dropMeshes.clear();
+    this.activeOreBodies.clear();
+  }
+}
