@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "id": "feOre",
+      "name": "赤铁原矿",
+      "category": "ore",
+      "stackMax": 20,
+      "starterProtected": true,
+      "color": "#b4533c",
+      "desc": "带赭红条层的浅层铁矿块，可在复合检修台直熔为铁锭。"
+    },
+    {
+      "id": "cuOre",
+      "name": "氧化铜矿",
+      "category": "ore",
+      "stackMax": 20,
+      "starterProtected": true,
+      "color": "#2f9e8f",
+      "desc": "含青绿氧化斑与铜色断面的铜矿块，可在复合检修台直熔为铜锭。"
+    },
+    {
+      "id": "fe",
+      "name": "铁锭",
+      "category": "ingot",
+      "stackMax": 20,
+      "starterProtected": true,
+      "color": "#cbd5e1",
+      "desc": "直熔浇铸的标准铁锭，用于压装水泵壳体与轴承件。"
+    },
+    {
+      "id": "cu",
+      "name": "铜锭",
+      "category": "ingot",
+      "stackMax": 20,
+      "starterProtected": true,
+      "color": "#d97745",
+      "desc": "直熔精炼的铜锭，用于绕组导线与密封阀件。"
+    },
+    {
+      "id": "kit",
+      "name": "水泵检修件",
+      "category": "component",
+      "stackMax": 20,
+      "starterProtected": true,
+      "color": "#facc15",
+      "desc": "由 4 铁锭与 2 铜锭压装而成的成套泵件，检修水泵共需 2 套。"
+    },
+    {
+      "id": "flowerSeedBag",
+      "name": "起始花种袋",
+      "category": "seed",
+      "stackMax": 20,
+      "starterProtected": false,
+      "color": "#4ade80",
+      "desc": "含三份基础播种量的金盏菊种袋，首泵通水后解锁发放。"
+    }
+  ]
+}

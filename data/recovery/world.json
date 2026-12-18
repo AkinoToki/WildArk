@@ -1,0 +1,59 @@
+{
+  "schemaVersion": 1,
+  "generatorVersion": 1,
+  "regionId": "service",
+  "tickMs": 100,
+  "defaultSeed": 202607,
+  "bag": {
+    "slots": 8,
+    "stackMax": 20
+  },
+  "bench": {
+    "outputCap": 16,
+    "maxQueue": 32
+  },
+  "battery": {
+    "initialJ": 180000,
+    "capJ": 240000,
+    "maxW": 6000,
+    "crankW": 3000,
+    "crankPressTicks": 10
+  },
+  "pump": {
+    "install": { "kit": 2 },
+    "sourceInitialMl": 30000,
+    "sourceCapMl": 30000,
+    "watts": 2000,
+    "rateMlPerTick": 100,
+    "targetMl": 10000
+  },
+  "deposits": [
+    { "id": "a", "itemId": "feOre", "units": 4, "label": "赤铁矿脉 A" },
+    { "id": "b", "itemId": "feOre", "units": 4, "label": "赤铁矿脉 B" },
+    { "id": "c", "itemId": "cuOre", "units": 4, "label": "青铜矿脉 C" }
+  ],
+  "fallbackAnchorIds": ["cave_w1", "cave_n1", "cave_e1"],
+  "anchors": [
+    { "id": "cave_w1", "x": 50.6, "y": 1.0, "z": -7.6, "normalX": 1, "normalZ": 0, "ok": true },
+    { "id": "cave_w2", "x": 50.6, "y": 1.0, "z": -11.4, "normalX": 1, "normalZ": 0, "ok": true },
+    { "id": "cave_n1", "x": 52.8, "y": 1.0, "z": -15.4, "normalX": 0, "normalZ": 1, "ok": true },
+    { "id": "cave_e1", "x": 54.9, "y": 1.0, "z": -8.0, "normalX": -1, "normalZ": 0, "ok": true },
+    { "id": "cave_e2", "x": 54.9, "y": 1.0, "z": -12.0, "normalX": -1, "normalZ": 0, "ok": true },
+    { "id": "cave_s1", "x": 54.4, "y": 1.0, "z": -14.8, "normalX": -0.7, "normalZ": 0.7, "ok": true }
+  ],
+  "yard": {
+    "origin": { "x": 52.8, "y": 0, "z": 5.5 },
+    "cavePortal": { "x": 52.8, "y": 0, "z": -4.2 },
+    "caveExit": { "x": 49.0, "y": 0, "z": -14.0 },
+    "caveCenter": { "x": 52.8, "y": 0, "z": -10.5 },
+    "boulderSpawn": { "x": 52.8, "y": 1.05, "z": -2.2 },
+    "crystalSpawn": { "x": 51.0, "y": 0.9, "z": -5.6 },
+    "bench": { "x": 55.2, "y": 0, "z": 1.8 },
+    "battery": { "x": 55.2, "y": 0, "z": 5.8 },
+    "tank": { "x": 50.2, "y": 0, "z": 5.8 },
+    "pump": { "x": 52.5, "y": 0, "z": 5.8 },
+    "pipeUnion": { "x": 52.5, "y": 0, "z": 8.9 },
+    "seedbed": { "x": 52.5, "y": 0, "z": 12.2 },
+    "recoveryBox": { "x": 56.2, "y": 0, "z": 3.8 }
+  }
+}

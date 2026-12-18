@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "tickMs": 100,
+  "recipes": [
+    {
+      "id": "fe",
+      "name": "直熔铁锭",
+      "station": "service_bench",
+      "ticks": 20,
+      "watts": 4000,
+      "input": { "feOre": 1 },
+      "output": { "fe": 1 }
+    },
+    {
+      "id": "cu",
+      "name": "直熔铜锭",
+      "station": "service_bench",
+      "ticks": 20,
+      "watts": 4000,
+      "input": { "cuOre": 1 },
+      "output": { "cu": 1 }
+    },
+    {
+      "id": "kit",
+      "name": "压装水泵检修件",
+      "station": "service_bench",
+      "ticks": 40,
+      "watts": 6000,
+      "input": { "fe": 4, "cu": 2 },
+      "output": { "kit": 1 }
+    }
+  ]
+}
