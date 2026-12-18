@@ -44,6 +44,8 @@ export function mountRoutes(panel:HTMLElement, select:(id:Tracking)=>void) {
       const detail=id==='east' && state.east ? '本次 '+state.east.found.size+'/4　'+(stop.done?'屋顶已开花':stop.name) :
         id==='passage' && state.trail ? (stop.done?'东线落地按 P 观鲸':
           '航标 '+state.trail.count+'/3　'+(state.trail.unlocked?'P 观鲸':stop.name)) :
+        id==='recovery' && state.recovery ? (stop.done?'已通水 10.0 L · 去树庭屋顶试种':
+          state.recovery.stageLabel+' · '+(state.recovery.waterMl/1000).toFixed(1)+'/10.0 L') :
         id==='slope' && hits>0 ? '最佳 '+hits+'/3 · '+peakSpeed.toFixed(1)+' m/s' : stop.tip;
       const locked = id==='sky' && !state.flight;
       return `<button type="button" data-stop="${id}" ${stop.done||locked ? 'disabled' : ''}>
@@ -71,8 +73,9 @@ function lineMap(book:Letters,feet:Vector3,trail:WhaleTrail|undefined,passage:bo
     <path fill="#536760" d="M62-5H90V15H62ZM98 3H143V15H98ZM98 31H143V45H98Z"/>
     <path stroke="#b5c5bc" opacity=".18" d="M-50 0H193M0-48V48M50-48V48M100-48V48M150-48V48"/>
     <path fill="none" stroke="#b2c5ab" stroke-dasharray="2 2" d="${passage ? 'M0 22L33 29L55 23H170L175-25L133-24L107-30L93-24' : 'M0 22L33 29L55 23H76V8M76 23H170V-26L133-24L107-30L95-26L107-30V-39H69L60-24L59 20L76 18V8'}"/>
+    <circle cx="52.8" cy="5.8" r="3" fill="#38bdf8"/>
     <g fill="#e9f2ec" font-size="7" font-weight="600"><text x="-36" y="-2">寒湖</text>
-      <text x="-10" y="37">起降坪</text><text x="-41" y="-34" fill="#9fc1cb">N ↑</text>${sites.join('')}</g>
+      <text x="-10" y="37">起降坪</text><text x="-41" y="-34" fill="#9fc1cb">N ↑</text><text x="34" y="13" fill="#7dd3fc">检修院</text>${sites.join('')}</g>
     <circle cx="${feet.x}" cy="${feet.z}" r="6" fill="#ffffff36"/>
     <circle cx="${feet.x}" cy="${feet.z}" r="3.2" stroke="#112534" fill="white"/>
   </svg><details class="wa-east-paper"><summary>东线手记　${book.archive.size} / 4　·　白点是你</summary>

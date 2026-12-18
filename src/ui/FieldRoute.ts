@@ -7,7 +7,7 @@ import type { CompassLandmark } from '../sandbox/SandboxArena';
 
 type Point = Readonly<{x:number; y:number; z:number}>;
 export const stops = {
-  east:['E-01','东线旧城'], passage:['W-01','候鲸航线'],
+  east:['E-01','东线旧城'], passage:['W-01','候鲸航线'], recovery:['R-01','首泵复苏'],
   lake:['Z-02','寒湖复航'], golf:['Z-01','裂谷爆破'], tower:['Z-04','观测风车'],
   slope:['Z-03','冰道保龄球'], combat:['Z-05','奇点遭遇'], sky:['SKY','浮空残骸'],
 } as const;
@@ -18,6 +18,7 @@ export interface RouteState {
   lake: Pick<LakeTrial,'solutions'|'nearLake'|'atConsole'|'count'>;
   east?: Letters;
   trail?: WhaleTrail;
+  recovery?: { point: Point; tip: string; done: boolean; stageLabel: string; waterMl: number; targetMl: number };
   core: HighlandTrials['world']['skyReward'];
   sky: Point;
   anchor:Point;
@@ -57,6 +58,11 @@ export function waypoint(stop:Stop, state:RouteState, feet:Point): Waypoint {
       const book=state.east ?? new Letters();
       const step=eastGuide(book,feet);
       return {stop,...step,done:book.complete};
+    }
+    case 'recovery': {
+      const rec = state.recovery;
+      if (!rec) return target({ x: 52.8, y: 0, z: 5.8 }, '前往 07 号站检修院与短矿硐');
+      return target(rec.point, rec.tip, rec.done);
     }
     case 'lake': {
       if (t.lake) return target(LAKE.hub,'南岸栈桥已连通',true);

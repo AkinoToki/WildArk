@@ -4,11 +4,13 @@ import { addRouteVerge } from './visuals/RouteVerge';
 import { BowlingHud, inBowlingLane } from './ui/BowlingHud';
 import { EAST_SEAM } from './east/Bounds';
 import { WhaleTrail, stations as passageSites } from './east/WhaleTrail';
-import { CourtView } from './east/CourtView';
+import { CourtView, courtHint } from './east/CourtView';
 import { WhaleView } from './east/WhaleView';
-import { Letters, eastStart } from './east/Letters';
+import { Letters, eastStart, letters, nearReceiver } from './east/Letters';
 import type { EastLine } from './east/EastLine';
 import { EastHud } from './ui/EastHud';
+import { RecoveryController } from './recovery/world/RecoveryController';
+import { RecoveryHud } from './recovery/view/RecoveryHud';
 import { BOWLING_RESET } from './sandbox/BowlingTrial';
 import { FieldRecords } from './core/FieldRecords';
 import { defaultGraphics, loadGraphics, FramePacer, RenderScale } from './core/GraphicsSettings';
@@ -185,6 +187,7 @@ async function bootstrap(): Promise<void> {
     sound.playImpact(e, position.distanceTo(player.position));
   }
 
+  let recovery: RecoveryController | undefined;
   const physics = new PhysicsWorld(scene, {
     onImpact: impact,
     onWeatherEffect: (phase,point,radius) => weatherBursts.trigger(phase,point,radius,physics.isInWater(point)),
@@ -198,6 +201,7 @@ async function bootstrap(): Promise<void> {
     },
     onSpRefill: (phase, amount) => energy.refill(phase, amount),
     onWaterRipple: (x, z, strength) => water?.addRipple(x, z, strength),
+    onBrittleFracture: (body, stimulus, position) => recovery?.bridge.onBrittleFracture(body, stimulus, position),
   },weather.state);
   await physics.init();
   const rainField = new RainField(scene,physics);
@@ -278,9 +282,21 @@ async function bootstrap(): Promise<void> {
     beacon.update(foliage.windTime, trial.levels, trial.restored);
   }
 
+  let recoveryHud!: RecoveryHud;
+  recovery = new RecoveryController(physics, {
+    onLog: (msg, phase) => hud.pushLog(msg, phase),
+    onSound: (kind) => {
+      if (kind === 'shatter') sound.playShatter();
+      else if (kind === 'ready') sound.playReady('cryo');
+      else sound.playUiSwitch();
+    },
+    onOpenBench: () => recoveryHud.openBench(),
+  });
+  recoveryHud = new RecoveryHud(app, recovery);
+
   let astral: AstraArts | undefined;
   let astralHud: AstraArtsHud | undefined;
-  function resetArena(): void {
+  function resetArena(isReset = false): void {
     astral?.reset();
     energy.resetCore();
     hud.clearTransient();
@@ -295,6 +311,7 @@ async function bootstrap(): Promise<void> {
     stopViewing();
     eastHud.reset();
     east?.reset();
+    recovery?.mount(isReset);
     enemies.reset();
     astra.reset();
     records.resetFight();
@@ -312,15 +329,18 @@ async function bootstrap(): Promise<void> {
       }
     }
   }
-  resetArena();
+  resetArena(false);
 
   const player = new PlayerController(scene, camera, physics, energy, sound);
   const skyTarget = arena.landmarks.find(mark=>mark.id==='sky')!.position;
   function routeState() {
     const guard = enemies.riftGuards.find((enemy,index) =>
       !highlands.world.destroyedByGameplay.has(`rift.guard.${index}`) && !enemy.body.state.destroyed);
+    const recGuide = recovery!.routeGuidance();
     return {
-      trials:highlands, lake:trial, east:journal, trail, core:highlands.world.skyReward, sky:skyTarget, anchor:astraLanding,
+      trials:highlands, lake:trial, east:journal, trail,
+      recovery: { ...recGuide, waterMl: recovery!.state.seedbed.waterMl, targetMl: recovery!.state.seedbed.capacityMl },
+      core:highlands.world.skyReward, sky:skyTarget, anchor:astraLanding,
       rotor:arena.rotor.mesh.position, wall:arena.riftWall.mesh.position,
       slope:BOWLING_RESET, bowling:bowlingHud.personalBest,
       guard:guard?.body.mesh.position, bossWon:!!astra.unit?.state.destroyed,
@@ -464,6 +484,7 @@ async function bootstrap(): Promise<void> {
     if (fromEast) hud.pushLog(trail.unlocked?'P 观鲸　·　J 路线图':'给明年的信　·　找四只黄匣　J 候鲸航线');
     if (start === 'field') hud.pushLog('WASD 移动　J 选择路线　H 查看操作');
     if (start === 'astra') hud.pushLog('星矢贴身时按 Space 闪避，或用凝霜打断蓄力');
+    if (recovery?.loadWarning) hud.pushLog(recovery.loadWarning);
     if (!(rig instanceof RabbitRig)) hud.pushLog('兔耳干员载入失败，已启用备用模型');
   };
 
@@ -484,11 +505,17 @@ async function bootstrap(): Promise<void> {
     return sound.enabled;
   };
 
-  hud.onPreviewDefeat = () => { graphics.close(); input.queueDefeatPreview(); };
+  hud.onPreviewDefeat = () => { graphics.close(); recoveryHud.close(); input.queueDefeatPreview(); };
   let restoreLook = false;
-  input.onEscapePressed=stopViewing;
+  input.onEscapePressed = () => {
+    stopViewing();
+    recoveryHud.close();
+  };
   input.onCodexPressed = () => {
-    if (!hud.isTitleVisible() && !graphics.open) codex.toggle();
+    if (!hud.isTitleVisible() && !graphics.open) {
+      recoveryHud.close();
+      codex.toggle();
+    }
   };
   codex.onToggle = graphics.onToggle = open => {
     if (graphics.open) graphics.measure(renderer.domElement);
@@ -497,13 +524,24 @@ async function bootstrap(): Promise<void> {
     input.clearHeldInputs();
     if (open) {
       stopViewing();
+      recoveryHud.close();
       hud.setWheelOpen(false, player.activePhase);
       restoreLook = input.isPointerLocked();
       input.exitLock();
     } else if (restoreLook) input.requestLock();
-    hud.setRelockPrompt(!open && !input.isPointerLocked());
+    hud.setRelockPrompt(!open && !codex.open && !graphics.open && !recoveryHud.open && !input.isPointerLocked());
   };
-  input.onPointerLockChange = locked => hud.setRelockPrompt(!locked && !codex.open && !graphics.open);
+  recoveryHud.onToggle = open => {
+    input.clearHeldInputs();
+    if (open) {
+      stopViewing();
+      hud.setWheelOpen(false, player.activePhase);
+      restoreLook = input.isPointerLocked();
+      input.exitLock();
+    } else if (restoreLook) input.requestLock();
+    hud.setRelockPrompt(!open && !codex.open && !graphics.open && !input.isPointerLocked());
+  };
+  input.onPointerLockChange = locked => hud.setRelockPrompt(!locked && !codex.open && !graphics.open && !recoveryHud.open);
 
   window.addEventListener('resize', () => {
     camera.aspect = window.innerWidth / window.innerHeight;
@@ -637,20 +675,33 @@ async function bootstrap(): Promise<void> {
       return;
     }
 
+    if (recoveryHud.open) {
+      if (fighting) {
+        recoveryHud.close();
+      } else {
+        recovery!.update(rawDt, rawDt, true);
+        recoveryHud.update(null, false, true);
+        draw(elapsed);
+        queueFrame();
+        return;
+      }
+    }
+
     if (snap.toggleHintsPressed) {
       hud.toggleHints();
     }
 
     if (snap.resetPressed) {
+      recoveryHud.close();
       operators.cancel();
-      resetArena();
+      resetArena(true);
       player.resetPosition();
       player.flight.configure(destination,trial.online);
       if (fromEast) startAtEast();
       if (destination === 'lake') startAtLake();
       if (destination === 'astra') startAtAstra(astra, player);
       playerWaterRippleTimer = 0;
-      hud.pushLog('PRTS 实验场已重置！所有物件、炮台与 SP 恢复初始状态');
+      hud.pushLog('PRTS 实验场已重置！所有物件、炮台与 SP 恢复初始状态（复苏账本已保留）');
       sound.playUiSwitch();
     } else if (retryAstra(astra, supplies, player, destination === 'astra', snap)) {
       snap = retryInput();
@@ -719,6 +770,7 @@ async function bootstrap(): Promise<void> {
     enemies.beforeStep(scaledDt, player, !!astra.unit, astra.pending);
     astral?.beforeStep(scaledDt);
     physics.step(scaledDt, player.damage);
+    recovery!.update(scaledDt, rawDt, true);
     const beacons=east?.step(trail,scaledDt,player)??0;
     const grew=east?.observe(journal)??false;
     if(beacons){
@@ -837,6 +889,26 @@ async function bootstrap(): Promise<void> {
     east?.update(journal,trail,foliage.windTime,rawDt,daylight,weather.state.rain,cutaway??camera,codex.tracking);
     eastHud.update(rawDt,player,journal,interact,alive && !wheelOpen && !cutaway && !fighting,
       grew,trail,beacons,codex.tracking);
+
+    // Arbitrate F interaction strictly after existing guide, bowling, Astra, consoles, letters, and seat.
+    const standing = player.locomotion === 'grounded' || player.locomotion === 'crouching';
+    const existingTarget = !!talking || arena.bowling.canReset(player) ||
+      (!astra.unit && !astra.pending && atAstraAnchor(player)) ||
+      (trial.atConsole && trial.count === 3 && !trial.online) ||
+      highlands.atConsole !== null ||
+      (standing && letters.some((_, i) => nearReceiver(player.position, i))) ||
+      (standing && !!courtHint(player));
+    const recEligible = alive && !wheelOpen && !cutaway && !fighting && standing && !existingTarget;
+    const recCandidate = recovery!.findInteractable(player.position, recEligible);
+    if (interact && recCandidate && !existingTarget) {
+      recovery!.performInteract(recCandidate);
+    }
+    const nearYard = player.position.x >= 42 && player.position.x <= 64 &&
+      player.position.z >= -22 && player.position.z <= 22;
+    const showRecMonitor = nearYard || codex.tracking === 'recovery' ||
+      !!recovery!.state.bench.activeJob || recovery!.state.pump.lastReason === 'RUNNING';
+    recoveryHud.update(recCandidate, showRecMonitor && !cutaway && !wheelOpen && alive, !hud.isTitleVisible());
+
     const route = routeState();
     const pin = codex.tracking;
     if (pin!=='auto' && pin!=='free' && waypoint(pin,route,player.position).done) codex.tracking='auto';
@@ -845,7 +917,11 @@ async function bootstrap(): Promise<void> {
       (pin==='slope' || pin==='auto' || pin==='free' || arena.bowling.canReset(player));
     bowlingHud.update(arena.bowling,player,atLane);
     const tracking = highlandHud.update(route,player,codex.tracking,canGuide && !atLane);
-    hud.update(rawDt, hudState, arena.landmarks, camera, tracking,
+    const compassLandmarks = [
+      ...arena.landmarks,
+      { id: 'recovery', label: '07号站检修院', shortCode: 'R-01', complete: recovery!.state.rewards.firstIrrigation, color: '#38bdf8', position: { x: 52.8, y: 1.5, z: 5.8 } },
+    ];
+    hud.update(rawDt, hudState, compassLandmarks, camera, tracking,
       canRetryAstra(astra,player,destination==='astra') || astra.pending);
     flightHud.update(player);
     if (astral) astralHud?.update(player,astral,wheelOpen);
