@@ -94,8 +94,8 @@ dialog.wa-rec-bench {
   border: 1px solid #ffffff2a;
   background: #101b22fa;
   color: #f4f8fa;
-  width: min(760px, 94vw);
-  max-height: 90vh;
+  width: min(820px, 94vw);
+  max-height: 92vh;
   overflow: auto;
   box-shadow: 0 24px 64px #00000099;
   font-family: var(--font-ui);
@@ -108,7 +108,7 @@ dialog.wa-rec-bench::backdrop {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 14px 18px;
+  padding: 10px 16px;
   background: #162630;
   border-bottom: 1px solid #ffffff1f;
 }
@@ -120,22 +120,22 @@ dialog.wa-rec-bench::backdrop {
 }
 .wa-rec-bench-head h2 {
   margin: 2px 0 0;
-  font-size: 18px;
+  font-size: 16px;
 }
 .wa-rec-bench-body {
   display: grid;
   grid-template-columns: 1.15fr 0.85fr;
-  gap: 14px;
-  padding: 16px 18px;
+  gap: 10px 12px;
+  padding: 12px 16px;
 }
 .wa-rec-card {
   background: #172731;
   border: 1px solid #ffffff18;
-  padding: 12px;
-  margin-bottom: 10px;
+  padding: 10px 11px;
+  margin-bottom: 8px;
 }
 .wa-rec-card h3 {
-  margin: 0 0 8px;
+  margin: 0 0 6px;
   font-size: 13px;
   color: var(--yellow);
   letter-spacing: 0.04em;
@@ -144,14 +144,14 @@ dialog.wa-rec-bench::backdrop {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin-top: 8px;
+  margin-top: 6px;
 }
 .wa-rec-bench button {
   cursor: pointer;
   border: 1px solid #ffffff2b;
   background: #1e3442;
   color: #f8fafc;
-  padding: 7px 11px;
+  padding: 6px 10px;
   font: 600 12px var(--font-ui);
   clip-path: var(--cut);
 }

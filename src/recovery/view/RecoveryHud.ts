@@ -265,6 +265,9 @@ export class RecoveryHud {
 
   public openBench(): void {
     if (this.open) return;
+    if (typeof document !== 'undefined' && document.pointerLockElement && document.exitPointerLock) {
+      document.exitPointerLock();
+    }
     this.syncDialog();
     this.dialog.showModal();
     this.onToggle?.(true);
