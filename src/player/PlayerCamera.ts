@@ -77,7 +77,8 @@ export class PlayerCamera {
 
     const anchor = this.follow(aiming, dt);
     const targetCamPos = camOffset.add(anchor);
-    targetCamPos.y = Math.max(0.8, targetCamPos.y);
+    const minCamY = anchor.y < -0.15 ? anchor.y + 0.55 : 0.8;
+    targetCamPos.y = Math.max(minCamY, targetCamPos.y);
     player.camera.position.lerp(targetCamPos, 1 - Math.exp(-17.25 * dt));
     this.traversal.constrainCamera(player.position, player.camera.position, low);
 

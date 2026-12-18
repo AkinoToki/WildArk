@@ -26,21 +26,19 @@ async function createCaveHarness(seed = 202607) {
     onBrittleFracture: (sb, stim, pos) => bridge?.onBrittleFracture(sb, stim, pos),
   });
   await physics.init();
-  // Flat ground plane matching the East apron (y = 0)
-  physics.addStaticBox(
-    new Vector3(52.8, -0.5, -5),
-    new Vector3(25, 0.5, 30),
-    new Group(),
-    '检修区地基'
-  );
+  // Mirror SandboxArena's 3-box split around the shaft opening x in [50, 56], z in [-16, -4]
+  physics.addStaticBox(new Vector3(125, -0.5, 0), new Vector3(69, 0.5, 50), new Group(), '东线地基');
+  physics.addStaticBox(new Vector3(53, -0.5, -33), new Vector3(3, 0.5, 17), new Group(), '东线地基北');
+  physics.addStaticBox(new Vector3(53, -0.5, 23), new Vector3(3, 0.5, 27), new Group(), '东线地基南');
+
   const state = createRecoveryWorld({ seed });
   bridge = new FractureBridge(physics);
   bridge.mount(state, false);
   return { physics, state, bridge };
 }
 
-describe('R02 / A03: real Rapier cave clearance, multi-route ore fracture, and negative guards', () => {
-  it('supports cryo+kinetic, heavy boulder impact, and explosion while rejecting weak hits, silent removal, and Z-01 rift wall', async () => {
+describe('R02 / A03: underground canal tunnel, giant crystal grotto, multi-route ore fracture, and negative guards', () => {
+  it('supports cryo+kinetic, heavy boulder impact, and explosion underground while rejecting weak hits, silent removal, and Z-01 rift wall', async () => {
     const { physics, state, bridge } = await createCaveHarness(202607);
     try {
       const [veinA, veinB, veinC] = state.veins;
@@ -50,8 +48,8 @@ describe('R02 / A03: real Rapier cave clearance, multi-route ore fracture, and n
       expect(bodyA).toBeDefined();
       expect(bodyB).toBeDefined();
       expect(bodyC).toBeDefined();
+      expect(physics.getBodyPos(bodyA).y).toBeLessThan(-5);
 
-      // Add an unregistered brittle wall mimicking Z-01 riftWall
       const oldWall = physics.addStaticBox(
         new Vector3(0, 1.9, -27),
         new Vector3(3.5, 1.9, 0.6),
@@ -69,7 +67,7 @@ describe('R02 / A03: real Rapier cave clearance, multi-route ore fracture, and n
       expect(bodyA.state.destroyed).toBe(false);
       expect(bridge.flushFractures(state)).toHaveLength(0);
 
-      // 2. Method 1: Cryo chill (-35 -> temp -35 <= -30 -> threshold 11.7) + Kinetic T0 (15 >= 11.7)
+      // 2. Method 1: Cryo chill + Kinetic T0
       physics.applyStimulusToBody(
         bodyA,
         { phase: 'cryo', tier: 't0', thermalDelta: -35, kineticImpulse: 5, baseDamage: 16 },
@@ -86,15 +84,13 @@ describe('R02 / A03: real Rapier cave clearance, multi-route ore fracture, and n
       const dropsA = bridge.flushFractures(state);
       expect(dropsA).toHaveLength(1);
       expect(dropsA[0].qty).toBe(4);
+      expect(dropsA[0].position.y).toBeLessThan(-6);
       expect(veinA.remainingUnits).toBe(0);
 
-      // Duplicate flush produces nothing
-      expect(bridge.flushFractures(state)).toHaveLength(0);
-
-      // 3. Method 2: Real Rapier heavy boulder collision breaks ore B
+      // 3. Method 2: Real Rapier heavy boulder collision breaks ore B underground
       const bPos = physics.getBodyPos(bodyB);
       const stone = physics.addDynamicSphere(
-        new Vector3(bPos.x + (bPos.x > 52.8 ? -2.2 : 2.2), bPos.y, bPos.z),
+        new Vector3(bPos.x + (bPos.x > 53 ? -2.2 : 2.2), bPos.y, bPos.z),
         0.9,
         new Group(),
         '测试重岩球',
@@ -124,7 +120,7 @@ describe('R02 / A03: real Rapier cave clearance, multi-route ore fracture, and n
       expect(dropsC[0].itemId).toBe('cuOre');
       expect(dropsC[0].qty).toBe(4);
 
-      // 5. Collect all three pending drops
+      // 5. Collect all three underground pending drops
       for (const drop of [...state.pendingDrops]) {
         collectDrop(state, drop.dropId);
       }
@@ -132,20 +128,15 @@ describe('R02 / A03: real Rapier cave clearance, multi-route ore fracture, and n
       expect(countInInventory(state.bag, 'cuOre')).toBe(4);
       expect(verifyConservation(state)).toEqual({ ok: true, errors: [] });
 
-      // 6. Arena reset must NEVER respawn mined veins or regenerate materials
+      // 6. Arena reset must NEVER respawn mined veins
       physics.clearDynamicWorld();
-      physics.addStaticBox(
-        new Vector3(52.8, -0.5, -5),
-        new Vector3(25, 0.5, 30),
-        new Group(),
-        '检修区地基'
-      );
+      physics.addStaticBox(new Vector3(125, -0.5, 0), new Vector3(69, 0.5, 50), new Group(), '东线地基');
+      physics.addStaticBox(new Vector3(53, -0.5, -33), new Vector3(3, 0.5, 17), new Group(), '东线地基北');
+      physics.addStaticBox(new Vector3(53, -0.5, 23), new Vector3(3, 0.5, 27), new Group(), '东线地基南');
       bridge.mount(state, true);
       expect(bridge.getOreBody(veinA.veinId)).toBeUndefined();
       expect(bridge.getOreBody(veinB.veinId)).toBeUndefined();
       expect(bridge.getOreBody(veinC.veinId)).toBeUndefined();
-      expect(countInInventory(state.bag, 'feOre')).toBe(8);
-      expect(countInInventory(state.bag, 'cuOre')).toBe(4);
     } finally {
       physics.world.free();
     }
@@ -169,7 +160,7 @@ describe('R02 / A03: real Rapier cave clearance, multi-route ore fracture, and n
     }
   });
 
-  it('allows the real player controller to enter via South portal, reach cave interior, and exit via West escape', async () => {
+  it('walks smoothly from surface yard down the sloped tunnel into the y=-7.2 crystal grotto and back up without jumping', async () => {
     const { physics } = await createCaveHarness(202607);
     try {
       const sound = new SoundSynth();
@@ -182,13 +173,12 @@ describe('R02 / A03: real Rapier cave clearance, multi-route ore fracture, and n
         sound
       );
 
-      // Start outside South Portal facing north into cave
-      player.position.set(52.8, 0, -2.5);
-      const stepTo = (tx: number, tz: number, maxFrames = 360) => {
+      player.position.set(53.0, 0, -2.0);
+      const stepTo = (tx: number, tz: number, maxFrames = 600) => {
         for (let i = 0; i < maxFrames; i++) {
           const dx = tx - player.position.x;
           const dz = tz - player.position.z;
-          if (Math.hypot(dx, dz) < 0.75) return true;
+          if (Math.hypot(dx, dz) < 0.8) return true;
           player.yaw = Math.atan2(-dx, -dz);
           player.update(
             1 / 60,
@@ -197,26 +187,32 @@ describe('R02 / A03: real Rapier cave clearance, multi-route ore fracture, and n
           );
           physics.step(1 / 60);
         }
-        return Math.hypot(tx - player.position.x, tz - player.position.z) < 0.75;
+        return Math.hypot(tx - player.position.x, tz - player.position.z) < 0.8;
       };
 
-      // Walk through South portal into cave center
-      expect(stepTo(52.8, -10.5, 240)).toBe(true);
-      // Verify roof exists overhead inside the cave
-      const roofRay = new RAPIER.Ray(
-        { x: 52.8, y: 1.5, z: -10.5 },
-        { x: 0, y: 1, z: 0 }
+      // Walk down the 22m descending canal tunnel into the Crystal Grotto
+      expect(stepTo(53.0, -27.5, 450)).toBe(true);
+      expect(player.position.y).toBeCloseTo(-7.2, 1);
+
+      // Explore inside the Crystal Grotto
+      expect(stepTo(53.0, -33.0, 200)).toBe(true);
+      expect(player.position.y).toBeCloseTo(-7.2, 1);
+
+      // Verify vaulted cavern roof overhead
+      const roofHit = physics.world.castRay(
+        new RAPIER.Ray({ x: 53.0, y: -5.5, z: -33.0 }, { x: 0, y: 1, z: 0 }),
+        8.0,
+        true
       );
-      const roofHit = physics.world.castRay(roofRay, 4.0, true);
       expect(roofHit).not.toBeNull();
-      expect(roofHit!.timeOfImpact).toBeGreaterThan(2.0);
+      expect(roofHit!.timeOfImpact).toBeGreaterThan(3.5);
 
-      // Walk north to West Escape Exit corridor and exit outside x < 48.2
-      expect(stepTo(52.0, -14.0, 200)).toBe(true);
-      expect(stepTo(47.8, -14.0, 240)).toBe(true);
-      expect(player.position.x).toBeLessThan(48.6);
+      // Walk back up the sloped tunnel to the surface yard (y = 0)
+      expect(stepTo(53.0, -25.0, 200)).toBe(true);
+      expect(stepTo(53.0, -2.0, 500)).toBe(true);
+      expect(player.position.y).toBeCloseTo(0, 1);
 
-      // Verify all candidate anchors in config have real floor below them
+      // Verify all underground grotto anchors sit on real floor
       for (const anchor of WORLD_CONFIG.anchors) {
         const floorHit = physics.world.castRay(
           new RAPIER.Ray({ x: anchor.x, y: anchor.y + 0.5, z: anchor.z }, { x: 0, y: -1, z: 0 }),

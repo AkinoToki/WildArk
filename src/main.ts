@@ -336,7 +336,7 @@ async function bootstrap(): Promise<void> {
   function routeState() {
     const guard = enemies.riftGuards.find((enemy,index) =>
       !highlands.world.destroyedByGameplay.has(`rift.guard.${index}`) && !enemy.body.state.destroyed);
-    const recGuide = recovery!.routeGuidance();
+    const recGuide = recovery!.routeGuidance(player.position);
     return {
       trials:highlands, lake:trial, east:journal, trail,
       recovery: { ...recGuide, waterMl: recovery!.state.seedbed.waterMl, targetMl: recovery!.state.seedbed.capacityMl },
@@ -903,8 +903,8 @@ async function bootstrap(): Promise<void> {
     if (interact && recCandidate && !existingTarget) {
       recovery!.performInteract(recCandidate);
     }
-    const nearYard = player.position.x >= 42 && player.position.x <= 64 &&
-      player.position.z >= -22 && player.position.z <= 22;
+    const nearYard = player.position.x >= 36 && player.position.x <= 64 &&
+      player.position.z >= -46 && player.position.z <= 22;
     const showRecMonitor = nearYard || codex.tracking === 'recovery' ||
       !!recovery!.state.bench.activeJob || recovery!.state.pump.lastReason === 'RUNNING';
     recoveryHud.update(recCandidate, showRecMonitor && !cutaway && !wheelOpen && alive, !hud.isTitleVisible());

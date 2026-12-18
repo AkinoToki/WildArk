@@ -2,12 +2,13 @@ import * as THREE from 'three';
 import type { StimulusPayload } from '../../arts/types';
 import type { PhysicsWorld, SandboxBody } from '../../physics/PhysicsWorld';
 import { advanceEpochForReset, observeFracture } from '../sim/engine';
-import type {
-  FractureReceipt,
-  ItemId,
-  PendingDrop,
-  RecoverySnapshot,
-  VeinState,
+import {
+  WORLD_CONFIG,
+  type FractureReceipt,
+  type ItemId,
+  type PendingDrop,
+  type RecoverySnapshot,
+  type VeinState,
 } from '../sim/types';
 import {
   buildDropPileMesh,
@@ -72,7 +73,7 @@ export class FractureBridge {
       fractured: true,
       silent: false,
       units: ref.units,
-      position: { x: position.x, y: Math.max(0, position.y - 0.85), z: position.z },
+      position: { x: position.x, y: position.y - 0.92, z: position.z },
       reason,
     });
   };
@@ -95,7 +96,23 @@ export class FractureBridge {
 
     this.cave = buildShortMineCave(this.physics);
 
+    // Remap any legacy surface cave_* anchors from earlier S1 saves onto the underground grotto floor
+    const legacyAnchorMap: Record<string, string> = {
+      cave_w1: 'grotto_w1',
+      cave_w2: 'grotto_w2',
+      cave_n1: 'grotto_n1',
+      cave_e1: 'grotto_e1',
+      cave_e2: 'grotto_e2',
+      cave_s1: 'grotto_c1',
+    };
+    const anchorsById = new Map(WORLD_CONFIG.anchors.map((a) => [a.id, a]));
     for (const vein of state.veins) {
+      const mappedId = legacyAnchorMap[vein.anchorId];
+      if (mappedId && anchorsById.has(mappedId)) {
+        const a = anchorsById.get(mappedId)!;
+        vein.anchorId = mappedId;
+        vein.position = { x: a.x, y: a.y, z: a.z };
+      }
       if (vein.remainingUnits <= 0) continue;
       this.spawnOreBody(vein);
     }

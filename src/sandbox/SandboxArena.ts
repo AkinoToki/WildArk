@@ -127,20 +127,39 @@ export class SandboxArena {
     buildMeadow(this.physics, this.mats);
 
     // A level apron, including beneath the old city's ramps and the dry dock.
+    // Leave a clean 6m x 12m shaft opening at x in [50, 56], z in [-16, -4] for the underground mine tunnel.
     const width=EAST_WALL-EAST_SEAM;
     const apron = new THREE.PlaneGeometry(width,100,width/2,50).rotateX(-Math.PI/2);
     apron.translate(0,.5,0);
+    const posAttr = apron.attributes.position;
     const shades=[];
-    for(let i=0;i<apron.attributes.position.count;i++) {
-      const z=apron.attributes.position.getZ(i), x=apron.attributes.position.getX(i)+width/2+EAST_SEAM;
+    for(let i=0;i<posAttr.count;i++) {
+      const z=posAttr.getZ(i), x=posAttr.getX(i)+width/2+EAST_SEAM;
       const grass = .93+.07*Math.cos(x*.37+z*.16);
       shades.push(.93*grass,grass,.9*grass);
     }
     apron.setAttribute('color',new THREE.Float32BufferAttribute(shades,3));
+    const idx = apron.index!;
+    const kept: number[] = [];
+    for (let i = 0; i < idx.count; i += 3) {
+      const a = idx.getX(i), b = idx.getX(i + 1), c = idx.getX(i + 2);
+      const cx = (posAttr.getX(a) + posAttr.getX(b) + posAttr.getX(c)) / 3 + width / 2 + EAST_SEAM;
+      const cz = (posAttr.getZ(a) + posAttr.getZ(b) + posAttr.getZ(c)) / 3;
+      if (cx > 50.01 && cx < 55.99 && cz > -15.99 && cz < -4.01) continue;
+      kept.push(a, b, c);
+    }
+    apron.setIndex(kept);
     const eastFloor=new THREE.Mesh(apron,this.mats.meadowGround);
     eastFloor.receiveShadow=true;
-    this.physics.addStaticBox(new THREE.Vector3(EAST_SEAM+width/2,-.5,0), new THREE.Vector3(width/2,.5,50),
-      eastFloor,'东线旧城地基');
+    eastFloor.position.set(EAST_SEAM+width/2,-.5,0);
+    this.decorGroup.add(eastFloor);
+    // Split east apron collider cleanly around x in [50, 56], z in [-16, -4]
+    this.physics.addStaticBox(new THREE.Vector3((56+EAST_WALL)/2,-.5,0), new THREE.Vector3((EAST_WALL-56)/2,.5,50),
+      new THREE.Group(),'东线旧城地基');
+    this.physics.addStaticBox(new THREE.Vector3(53,-.5,-33), new THREE.Vector3(3,.5,17),
+      new THREE.Group(),'东线旧城地基北');
+    this.physics.addStaticBox(new THREE.Vector3(53,-.5,23), new THREE.Vector3(3,.5,27),
+      new THREE.Group(),'东线旧城地基南');
     // Outer shelves begin flush with these perimeter walls.
     const wallSpecs: [number, number, number, number, number][] = [
       [0, 1.4, -49, 50, 1],

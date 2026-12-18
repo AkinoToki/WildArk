@@ -101,6 +101,18 @@ export class Traversal {
     }
     feet.y -= drop;
     if (feet.y > 0) return false;
+    // Allow genuine gravity/jumps in underground spaces that have a real static floor beneath.
+    const undergroundFloor = world.castRayAndGetNormal(
+      new RAPIER.Ray({ x: feet.x, y: feet.y + STEP, z: feet.z }, DOWN),
+      18,
+      false,
+      FIXED,
+      undefined,
+      undefined,
+      undefined,
+      this.solid
+    );
+    if (undergroundFloor && undergroundFloor.normal.y >= WALKABLE) return false;
     feet.y = velocity.y = 0;
     return true;
   }

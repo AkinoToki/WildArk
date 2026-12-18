@@ -538,7 +538,7 @@ export class RecoveryController {
    * Read-only dynamic route step for PRTS J-menu & compass tracking.
    * Derived strictly from verified physical, inventory, and water flow state.
    */
-  public routeGuidance(): {
+  public routeGuidance(feet?: { x: number; y: number; z: number }): {
     point: { x: number; y: number; z: number };
     tip: string;
     done: boolean;
@@ -546,6 +546,39 @@ export class RecoveryController {
   } {
     const s = this.state;
     const yCfg = WORLD_CONFIG.yard;
+    const underground = (feet?.y ?? 0) < -1.5;
+
+    const toSurface = (
+      target: { x: number; y: number; z: number },
+      tip: string,
+      stageLabel: string
+    ) => {
+      if (underground) {
+        return {
+          point: feet && feet.z < -25 ? yCfg.caveExit : yCfg.cavePortal,
+          tip: '沿地下隧道斜坡返回地上检修院',
+          done: false,
+          stageLabel,
+        };
+      }
+      return { point: target, tip, done: false, stageLabel };
+    };
+
+    const toUnderground = (
+      target: { x: number; y: number; z: number },
+      tip: string,
+      stageLabel: string
+    ) => {
+      if (feet && feet.y > -1.0 && (feet.z > -4.5 || Math.abs(feet.x - 53) > 4.5)) {
+        return {
+          point: yCfg.cavePortal,
+          tip: '从矿井入口沿隧道斜坡下探地下巨晶矿洞',
+          done: false,
+          stageLabel,
+        };
+      }
+      return { point: target, tip, done: false, stageLabel };
+    };
 
     if (s.rewards.firstIrrigation) {
       return {
@@ -556,121 +589,85 @@ export class RecoveryController {
       };
     }
 
-    // Any unclaimed drop in cave or recovery box?
     const groundDrop = s.pendingDrops.find((d) => !d.inRecoveryBox && d.qty > 0);
     if (groundDrop) {
       const name = ITEM_BY_ID.get(groundDrop.itemId)?.name ?? groundDrop.itemId;
-      return {
-        point: groundDrop.position,
-        tip: `按 F 拾取掉落的 ${name} ×${groundDrop.qty}`,
-        done: false,
-        stageLabel: '拾取矿石',
-      };
+      return toUnderground(
+        groundDrop.position,
+        `按 F 拾取掉落的 ${name} ×${groundDrop.qty}`,
+        '拾取矿石'
+      );
     }
 
     const boxDrop = s.pendingDrops.find((d) => d.inRecoveryBox && d.qty > 0);
     if (boxDrop) {
-      return {
-        point: yCfg.recoveryBox,
-        tip: '到找回箱按 F 领取遗失物资',
-        done: false,
-        stageLabel: '找回物资',
-      };
+      return toSurface(yCfg.recoveryBox, '到找回箱按 F 领取遗失物资', '找回物资');
     }
 
-    // Need pump kits installed?
     const kitsMissing = s.pump.requiredKits - s.pump.installedKits;
     if (kitsMissing > 0) {
       const carriedKits = countInInventory(s.bag, 'kit');
       if (carriedKits > 0) {
-        return {
-          point: yCfg.pump,
-          tip: `携带泵件到水泵按 F 安装 (${s.pump.installedKits}/${s.pump.requiredKits})`,
-          done: false,
-          stageLabel: '安装泵件',
-        };
+        return toSurface(
+          yCfg.pump,
+          `携带泵件到水泵按 F 安装 (${s.pump.installedKits}/${s.pump.requiredKits})`,
+          '安装泵件'
+        );
       }
 
       const trayKits = s.bench.output.kit ?? 0;
       if (trayKits > 0) {
-        return {
-          point: yCfg.bench,
-          tip: `到复合检修台领取已压装的水泵检修件 ×${trayKits}`,
-          done: false,
-          stageLabel: '领取泵件',
-        };
+        return toSurface(
+          yCfg.bench,
+          `到复合检修台领取已压装的水泵检修件 ×${trayKits}`,
+          '领取泵件'
+        );
       }
 
-      // Check if we have enough mined ore/ingots or still need to break veins
       const unmined = s.veins.find((v) => v.remainingUnits > 0);
       if (unmined) {
-        return {
-          point: unmined.position,
-          tip: `在短矿硐破开 ${unmined.label}（凝霜+动能、重岩撞击或爆破）`,
-          done: false,
-          stageLabel: '探索破矿',
-        };
+        return toUnderground(
+          unmined.position,
+          `在地下巨晶矿洞破开 ${unmined.label}（凝霜+动能、重岩撞击或爆破）`,
+          '探索破矿'
+        );
       }
 
       if (s.battery.energyJ < 400) {
-        return {
-          point: yCfg.battery,
-          tip: '电池余量不足，到电池箱按 F 手摇充能',
-          done: false,
-          stageLabel: '手摇充能',
-        };
+        return toSurface(yCfg.battery, '电池余量不足，到电池箱按 F 手摇充能', '手摇充能');
       }
 
-      return {
-        point: yCfg.bench,
-        tip: s.bench.activeJob
+      return toSurface(
+        yCfg.bench,
+        s.bench.activeJob
           ? `检修台加工中：${s.bench.lastDetail}`
           : '到复合检修台按 F 熔炼铁铜并压装 2 套泵件',
-        done: false,
-        stageLabel: '冶炼压装',
-      };
+        '冶炼压装'
+      );
     }
 
-    // Kits installed! Check pipe, valve, battery, power, water
     if (!s.pump.pipeConnected) {
-      return {
-        point: yCfg.pipeUnion,
-        tip: '引水管已断开，靠近接头按 F 接通管路',
-        done: false,
-        stageLabel: '接通管路',
-      };
+      return toSurface(yCfg.pipeUnion, '引水管已断开，靠近接头按 F 接通管路', '接通管路');
     }
     if (!s.pump.valveOpen) {
-      return {
-        point: yCfg.pump,
-        tip: '靠近水泵按 F 拧开引水阀',
-        done: false,
-        stageLabel: '开启水阀',
-      };
+      return toSurface(yCfg.pump, '靠近水泵按 F 拧开引水阀', '开启水阀');
     }
     if (!s.battery.switchOn || s.battery.energyJ < 200) {
-      return {
-        point: yCfg.battery,
-        tip: !s.battery.switchOn ? '打开电池箱总闸' : '电池电量不足，按 F 手摇充能',
-        done: false,
-        stageLabel: '接通电力',
-      };
+      return toSurface(
+        yCfg.battery,
+        !s.battery.switchOn ? '打开电池箱总闸' : '电池电量不足，按 F 手摇充能',
+        '接通电力'
+      );
     }
     if (!s.pump.powerOn) {
-      return {
-        point: yCfg.pump,
-        tip: '靠近水泵按 F 合闸通电开始供水',
-        done: false,
-        stageLabel: '通电供水',
-      };
+      return toSurface(yCfg.pump, '靠近水泵按 F 合闸通电开始供水', '通电供水');
     }
 
-    return {
-      point: yCfg.seedbed,
-      tip: `供水中 · 苗床水尺 ${(s.seedbed.waterMl / 1000).toFixed(1)} / 10.0 L`,
-      done: false,
-      stageLabel: '农田供水',
-    };
+    return toSurface(
+      yCfg.seedbed,
+      `供水中 · 苗床水尺 ${(s.seedbed.waterMl / 1000).toFixed(1)} / 10.0 L`,
+      '农田供水'
+    );
   }
 
   public advanceTicksForTest(ticks: number): StepResult[] {
