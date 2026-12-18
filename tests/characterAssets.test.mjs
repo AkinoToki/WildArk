@@ -45,3 +45,24 @@ it.each(['Rabbit','Astra'])('ships %s below 2 MB with unchanged geometry, rig an
   expect([atlas.readUIntLE(24,3)+1,atlas.readUIntLE(27,3)+1]).toEqual([2048,2048]);
   assert.deepStrictEqual(unpack(packed),unpack(source));
 });
+
+it('ships the window garden with bounded colour and vertex error, exact topology and materials',async()=>{
+  const { packProp }=await import('../scripts/prop-assets.mjs');
+  await MeshoptDecoder.ready;
+  const source=readFileSync('src/assets/environment/garden-station/GardenStation.glb');
+  const packed=await packProp(source);
+  expect(packed.byteLength).toBeLessThan(240_000);
+  const {accessors:before,...model}=unpack(source);
+  const {accessors:after,...runtime}=unpack(packed);
+  assert.deepStrictEqual(model,runtime);
+  const positions=new Set(model.mesh.flatMap(m=>m.primitives.map(p=>p.attributes.POSITION)));
+  before.forEach(({metadata,raw},i)=>{
+    const decoded=after[i];
+    if(metadata.type==='SCALAR') return assert.deepStrictEqual(decoded,before[i]);
+    expect(decoded.raw.length).toBe(raw.length);
+    let error=0;
+    for(let j=0;j<raw.length;j+=4)
+      error=Math.max(error,Math.abs(raw.readFloatLE(j)-decoded.raw.readFloatLE(j)));
+    expect(error).toBeLessThan(positions.has(i)?.000031:.000123);
+  });
+});

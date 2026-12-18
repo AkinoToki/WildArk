@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { FieldRecords } from '../core/FieldRecords';
 import type { AstraGauge } from './AstraGauge';
 import { astraLanding, type AstraEncounter } from '../combat/AstraEncounter';
 import { atAstraAnchor, canRetryAstra } from '../combat/AstraRetry';
@@ -10,7 +11,7 @@ export class AstraHud {
   private readonly hud: HTMLElement;
   private gauge?: AstraGauge;
   private readonly tip = document.createElement('div');
-  constructor(app: HTMLElement, scene: THREE.Scene) {
+  constructor(app: HTMLElement, scene: THREE.Scene, private readonly records: FieldRecords) {
     this.hud = app.querySelector<HTMLElement>('#wa-hud')!;
     this.tip.className = 'wa-astra-tip';
     this.tip.hidden = true;
@@ -33,7 +34,7 @@ export class AstraHud {
 
   async prepare() {
     const { AstraGauge } = await import('./AstraGauge');
-    this.gauge ??= new AstraGauge(this.hud);
+    this.gauge ??= new AstraGauge(this.hud,this.records);
   }
 
   showAnchor(show: boolean, time: number) {
@@ -48,15 +49,16 @@ export class AstraHud {
     this.showAnchor(available || !!encounter.unit?.state.destroyed, time);
     const alive = player.hp > 0 && player.locomotion !== 'defeated';
     const near = atAstraAnchor(player);
-    this.gauge?.update(encounter,player);
+    const reviewing = this.gauge?.update(encounter,player,retry,asAstra,time);
     const pct = encounter.loadProgress;
     const progress = pct === 100 ? '正在准备 Astra…' :
       pct === undefined ? '正在载入 Astra…' : '正在载入 Astra　' + pct + '%';
     this.tip.classList.toggle('loading', encounter.pending && pct !== undefined);
     if (encounter.pending && pct !== undefined) this.tip.style.setProperty('--progress', pct + '%');
-    const prompt = encounter.pending && alive ? progress :
+    const prompt = reviewing ? '' : encounter.pending && alive ? progress :
       available && near ? (encounter.failed ? '载入失败　F 重新载入' : 'F　挑战 Astra') :
-      retry && alive && unlocked ? (asAstra ? 'B　切回 PRISM' : 'B　操控 Astra') + (near ? '　·　F / N　再战' : '　·　N　再战') :
+      retry && alive && !near ? '' :
+      retry && alive && unlocked ? (asAstra ? 'B　切回 PRISM' : 'B　操控 Astra') + '　·　F / N　再战' :
       retry ? (near ? 'F / N　再战 Astra · 保留探索进度' : 'N　再战 Astra · 保留探索进度') : '';
     this.tip.hidden = !prompt;
     if (this.tip.textContent !== prompt) this.tip.textContent = prompt;

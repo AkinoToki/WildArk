@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { flareDuration, flareRelease, type AstraClip } from '../combat/AstraBrain';
 import type { PlayerController } from '../player/PlayerController';
+import type { AdminRig } from './AdminRig';
 import { AstraRig } from './AstraRig';
 import { AstraFlare } from './AstraFlare';
 import { fieldCloth, makeSail } from './FieldOperator';
@@ -56,7 +57,7 @@ export class AstraOperator {
   private readonly facing = new THREE.Group();
   private readonly pivot = new THREE.Group();
   private readonly sigil = hoverSigil();
-  private readonly rig: AstraRig;
+  private readonly rig: AstraRig | AdminRig;
   private readonly flare = new AstraFlare();
   private readonly skin: THREE.SkinnedMesh;
   private readonly crystals;
@@ -72,20 +73,21 @@ export class AstraOperator {
   private time = 0;
 
   constructor(private readonly player: PlayerController, asset: Pick<GLTF,'scene'|'animations'>,
-    lights?: OperatorLights) {
-    const skin = asset.scene.getObjectByName('WA_Astra');
+    lights?: OperatorLights, admin?:AdminRig) {
+    const skin = admin?.skin ?? asset.scene.getObjectByName('WA_Astra');
     if (!(skin instanceof THREE.SkinnedMesh)) throw new Error('Missing Astra skin');
     this.skin = skin;
     asset.scene.updateMatrixWorld(true);
     this.motion = new OperatorMotion(skin.skeleton,true);
-    this.crystals = crystalJoints(skin.skeleton);
+    this.crystals = admin ? [] : crystalJoints(skin.skeleton);
     this.points = supports(this.skin.geometry);
     this.stance = new SlopeStance(this.skin.skeleton,player.physics);
     this.grip = new StaffGrip(player,this.motion,this.stance);
-    this.rig = new AstraRig({scene:asset.scene,animations:asset.animations.map(ornaments)},lights);
-    this.root.name = 'Astra operator';
+    this.rig = admin ?? new AstraRig({scene:asset.scene,animations:asset.animations.map(ornaments)},lights);
+    this.root.name = admin ? 'Administrator operator' : 'Astra operator';
     this.root.add(this.facing,this.sigil);
-    this.facing.add(this.pivot,this.flare.root);
+    this.facing.add(this.pivot);
+    if (!admin) this.facing.add(this.flare.root);
     // At player scale the forward glint crosses the chest, below the eyes.
     this.flare.root.scale.setScalar(.84);
     this.flare.root.position.y = .012;
@@ -171,10 +173,13 @@ export class AstraOperator {
 
     // Let the crystals open on charge while keeping the hem off the heels.
     const fan = Math.max(m.fold,m.ride,hover*(.66+.05*pulse)*(1-.86*p.chargeRatio));
-    for (const crystal of this.crystals) crystal.pose(fan,.12,0,crystal.spread);
+    for (const crystal of this.crystals) {
+      if (m.seated) crystal.pose(1,.505+.035*sin(this.time*2),0,.53*crystal.spread);
+      else crystal.pose(fan,.12,0,crystal.spread);
+    }
 
-    if (!ground) this.stance.reset();
-    if (ground || rolling || down) this.plant(ground,dt);
+    if (!ground || m.seated) this.stance.reset();
+    if ((ground && !m.seated) || rolling || down) this.plant(ground,dt);
     for (const sail of this.sails) {
       const s = Math.sign(sail.position.x);
       sail.visible = glide || (m.glide > .04 && jump);
@@ -184,7 +189,7 @@ export class AstraOperator {
       sail.rotation.z = bank+s*(-.12+.05*sin(3.8*this.time)-.69*(1-m.glide));
     }
     p.staffGroup.visible = !(down || rolling);
-    if (p.staffGroup.visible) this.grip.update(dt,turn,this.time);
+    if (p.staffGroup.visible && !m.seated) this.grip.update(dt,turn,this.time);
     this.arc.update(m,p.staffGroup,p.castSocket,p.activePhase);
     this.wake.update(dt,p,this.sails,ride ? m.ride : m.glide);
   }

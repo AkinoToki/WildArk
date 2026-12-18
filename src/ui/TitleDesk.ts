@@ -1,12 +1,14 @@
+import { readPages } from '../east/Letters';
 import { experimentCount, formatBest, type FieldRecords } from '../core/FieldRecords';
 import { DeploymentProgress } from '../core/DeploymentProgress';
 import './title.css';
 
-export type Destination = 'field' | 'lake' | 'astra';
+export type Destination = 'field' | 'lake' | 'astra' | 'east';
 
 const entries = [
   ['field','deploy','自由沙盒','SANDBOX','M1 19 9 5l5 9 3-5 6 10H1Zm6-10 3 3 2-2'],
   ['lake','lake','寒湖复航','FROST LAKE','M3 16q3-3 6 0t6 0 6 0M3 20q3-3 6 0t6 0 6 0M8 13l2-6h4l2 6M8 7l4-4 4 4H8ZM2 5l3 1m14 0 3-1'],
+  ['east','east','东线旧城','EAST LINE','M3 21V8l7-4v17m0-9 6-3v12m0-7 5 2v5M1 21h22M6 11v2m0 2v2'],
   ['astra','astra','首领挑战','ASTRA','M11 3l2 7 8 2-8 2-2 8-2-8-7-2 7-2zM19 1v6m-3-3h6'],
 ] as const;
 
@@ -60,6 +62,8 @@ export class TitleDesk {
           实验发现 <b>${discoveries}<small> / ${experimentCount}</small></b></div>
         <div data-mode="lake">${icon('M5 20h14m-12 0 4-12h2l4 12M9 15h6M8 4a5 5 0 0 0 0 6m8-6a5 5 0 0 1 0 6M5 2a8 8 0 0 0 0 10M19 2a8 8 0 0 1 0 10')}
           高原信标 <b>${beacons}<small> / 3</small></b></div>
+        <div data-mode="east">${icon('M4 21V7l8-4v18m0-10 8-3v13M1 21h22')}
+          东线手记 <b id="wa-east-record">${readPages().size}<small> / 4</small></b></div>
         <div data-mode="astra">${icon('M9 2h6M12 9v5l3 1m2-8 2-2M4 14a8 8 0 1 1 16 0 8 8 0 0 1-16 0')}
           Astra 最快 <b>${formatBest(bestMs)}</b></div>
       </aside>

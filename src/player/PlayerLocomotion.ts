@@ -1,3 +1,4 @@
+import { EAST_WALL, EAST_SEAM } from '../east/Bounds';
 import * as THREE from 'three';
 import rules from '../../data/chemistry_rules.json';
 import { PHASE_CONFIGS } from '../arts/EnergyCircuit';
@@ -125,7 +126,10 @@ export class PlayerLocomotion {
     }
 
     // R-Key Anti-Gravity Arts Skimmer flight
-    const ascending = player.locomotion === 'riding' && input.jumpHeld && !input.descendHeld && player.position.y < FLIGHT_CEILING;
+    // Keep the highland ceiling. On the way back from tall roofs, descend
+    // through the capsule sweep instead of snapping through the roof below.
+    const ceiling=FLIGHT_CEILING+36*THREE.MathUtils.smoothstep(player.position.x,EAST_SEAM,102);
+    const ascending = player.locomotion === 'riding' && input.jumpHeld && !input.descendHeld && player.position.y < ceiling;
     const lift = player.flight.advance(dt, ascending, inUpdraft, player.physics.climate.state.wind);
     if (player.locomotion === 'riding') {
       const speed = input.sprint ? 21 : 13.5;
@@ -134,11 +138,12 @@ export class PlayerLocomotion {
       player.velocity.x = THREE.MathUtils.lerp(player.velocity.x, targetVx, 6 * dt);
       player.velocity.z = THREE.MathUtils.lerp(player.velocity.z, targetVz, 6 * dt);
       const climb = input.descendHeld && !input.jumpHeld ? -1 : lift;
-      const targetVy = climb !== 0 ? climb * 9.5 : Math.sin(elapsed * 3) * 0.4;
+      const above=Math.max(0,player.position.y-ceiling);
+      const targetVy = climb !== 0 ? climb * 9.5 : above>0 ? -Math.min(9.5,above*4) : Math.sin(elapsed * 3) * 0.4;
       player.velocity.y = THREE.MathUtils.lerp(player.velocity.y, targetVy, 5 * dt);
 
       if (this.traversal.move(player.position, player.velocity, dt, false)) player.flight.refill();
-      player.position.y = Math.max(1.2, Math.min(FLIGHT_CEILING, player.position.y));
+      player.position.y = Math.max(1.2, Math.min(ceiling+above, player.position.y));
       if (Math.random() < 0.35) {
         const cfg = PHASE_CONFIGS[player.activePhase];
         player.physics.spawnBurst(
@@ -303,7 +308,7 @@ export class PlayerLocomotion {
 
   private clampArenaBounds(): void {
     const { position } = this.player;
-    position.x = Math.max(-47, Math.min(47, position.x));
+    position.x = Math.max(-47, Math.min(EAST_WALL-1, position.x));
     position.z = Math.max(-47, Math.min(47, position.z));
   }
 }

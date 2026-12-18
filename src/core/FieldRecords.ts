@@ -17,7 +17,8 @@ export class FieldRecords {
   private readonly lit = new Set<typeof landmarks[number]>();
   private readonly finds = new Set<string>();
   private bestMs: number | null = null;
-  private readonly seen = new WeakSet<object>();
+  // Only the personal best is saved. A result belongs to one physical opponent.
+  private readonly seen = new WeakMap<object, {ms: number, previousMs: number | null} | null>();
   private current?: object;
   private seconds = 0;
   private cleared = false;
@@ -85,6 +86,8 @@ export class FieldRecords {
     return true;
   }
 
+  finishFor(unit: object) { return this.seen.get(unit); }
+
   resetFight() {
     this.current = undefined;
     this.seconds = 0;
@@ -96,7 +99,7 @@ export class FieldRecords {
     if (unit !== this.current) {
       this.resetFight();
       if (!unit || this.seen.has(unit)) return;
-      this.seen.add(unit);
+      this.seen.set(unit,null);
       if (!active || won) return;
       this.current = unit;
     }
@@ -109,6 +112,7 @@ export class FieldRecords {
     const ms = Math.round(this.seconds * 1000);
     this.resetFight();
     if (!Number.isSafeInteger(ms) || ms <= 0) return;
+    this.seen.set(unit, {ms, previousMs: this.bestMs});
     const improved = this.bestMs === null || ms < this.bestMs;
     if (improved) {
       this.bestMs = ms;

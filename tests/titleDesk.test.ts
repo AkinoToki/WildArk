@@ -11,7 +11,7 @@ function setup() {
   doc.activeElement = doc.body;
   vi.stubGlobal('document',doc);
   vi.stubGlobal('window',globalThis);
-  const buttons = ['field','lake','astra'].map(() => ({
+  const buttons = ['field','lake','east','astra'].map(() => ({
     disabled:true, current:'', onfocus() {}, onclick() {}, onpointerleave() {},
     onpointerenter(_e:{pointerType:string}) {},
     setAttribute(key:string,value:string) { if (key === 'aria-current') this.current = value; },
@@ -47,7 +47,7 @@ afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 describe('live destination previews', () => {
   it('ignores crossing the menu quickly, touch hover and movement while loading', () => {
     const {desk,buttons,rows,start} = setup();
-    const [,lake,astra] = buttons;
+    const [,lake,east,astra] = buttons;
     lake.onpointerenter({pointerType:'mouse'});
     vi.advanceTimersByTime(250);
     desk.complete();
@@ -56,11 +56,15 @@ describe('live destination previews', () => {
     lake.onpointerleave();
     vi.advanceTimersByTime(250);
     expect(desk.preview).toBe('field');
+    east.onpointerenter({pointerType:'mouse'});
+    vi.advanceTimersByTime(250);
+    expect(desk.preview).toBe('east');
+    expect(rows[2].classList.toggle).toHaveBeenLastCalledWith('current',true);
     astra.onpointerenter({pointerType:'mouse'});
     vi.advanceTimersByTime(250);
     expect(desk.preview).toBe('astra');
-    expect(buttons.map(b=>b.current)).toEqual(['false','false','true']);
-    expect(rows[2].classList.toggle).toHaveBeenLastCalledWith('current',true);
+    expect(buttons.map(b=>b.current)).toEqual(['false','false','false','true']);
+    expect(rows[3].classList.toggle).toHaveBeenLastCalledWith('current',true);
     expect(start).not.toHaveBeenCalled();
     lake.onpointerenter({pointerType:'mouse'});
     lake.click();

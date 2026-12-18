@@ -44,6 +44,34 @@ describe('highland showers', () => {
     expect(batch.visible).toBe(false);
   });
 
+  it('keeps separate rain cover across old town, the terraces and the highland after a world reset',async()=>{
+    const scene=new THREE.Scene();
+    const physics=new PhysicsWorld(scene,{
+      onFloatingNumber:vi.fn(), onReactionLog:vi.fn(), onSpRefill:vi.fn(), onSound:vi.fn(),
+    });
+    await physics.init();
+    try {
+      const field=new RainField(scene,physics);
+      const camera=new THREE.PerspectiveCamera();
+      const cover=(x:number,y:number)=>physics.addStaticBox(new V(x,y-.5,3),new V(3,.5,5),new THREE.Group(),'roof');
+      cover(-24,3);cover(76,13.5);cover(176,17);cover(150,6);
+      field.update(.016,camera,wet,true);
+      const map=rainRoof.value!.image;
+      const n=map.width;
+      const height=(x:number)=>{
+        const i=Math.floor((.5+x/100)*n);
+        const j=Math.floor(n*.53)+n*Math.floor(i/n);
+        return (map.data as Float32Array)[i%n+n*j];
+      };
+      expect(map.height).toBe(n*3);
+      expect([-24,76,176,149,151].map(height)).toEqual([3,13.5,17,6,6]);
+      physics.clearDynamicWorld();
+      cover(76,7);
+      field.update(.016,camera,wet,true);
+      expect([76,176,149,151].map(height)).toEqual([7,0,0,0]);
+    } finally { physics.world.free(); }
+  });
+
   it('clips rain to the highest static surface including a compound roof and a late ramp', async () => {
     const scene = new THREE.Scene();
     const physics = new PhysicsWorld(scene, {

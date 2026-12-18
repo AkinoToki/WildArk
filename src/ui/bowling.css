@@ -1,0 +1,15 @@
+.wa-bowl-pins,.wa-bowl-ice { display:flex; gap:4px; align-items:center; margin-top:8px; }
+.wa-bowl-pins i { font:700 11px/21px var(--font-ui); flex:1; background:#536470a1; text-align:center; }
+.wa-bowl-pins i.lit { background:var(--yellow); color:var(--ink); }
+.wa-bowl-pins b { padding-left:3px; font:700 12px var(--font-mono); }
+.wa-bowl-ice { color:#d4dee5; font-size:11px; }
+.wa-bowl-ice i { height:4px; background:#677179; flex:1; transform:skew(-18deg); }
+.wa-bowl-ice i.lit { background:#95faff; }
+.wa-bowl-reset { margin-top:6px; }
+.wa-bowl-reset kbd { font:800 13px/16px var(--font-mono); padding-inline:5px; color:var(--ink); background:var(--yellow); }
+.wa-bowl.strike .wa-mission-title span,.wa-bowl.strike .wa-mission-tip { color:var(--yellow); }
+.wa-hud:has(.wa-bowl:not([hidden])) .wa-highland-note, .wa-hints:not(.hidden) ~ .wa-bowl { display:none; }
+@media(max-width:650px) {
+  .wa-hud:has(.wa-bowl:not([hidden])) .wa-compass { display:none; }
+  .wa-bowl-pins b { font-size:10px; }
+}

@@ -1,16 +1,14 @@
-import { planet } from './Planet';
+import { EAST_SHIFT } from '../east/Horizon';
 import { canopyLight } from './CanopyLight';
 import { treeline } from './Treeline';
-import { cloudLight, cloudUniforms, moveClouds, setCloudLight } from './CloudLight';
-import skyRadiance from './SkyRadiance.glsl?raw';
-import cloudscape from './Cloudscape.glsl?raw';
+import { moveClouds, setCloudLight } from './CloudLight';
+import { skyUniforms, weatherUniforms, skyField, visibilityRange } from './SkyField';
 import { DRY, type WeatherState } from '../core/Weather';
 import { createWindbreak } from './Windbreak';
 import * as THREE from 'three';
 import { addRuinedSkyline, type SkylineReflection } from './RuinedSkyline';
 import { reflectInLake } from './LakeReflection';
 import valleyAir from './ValleyAir.glsl?raw';
-import { getBrushField } from './BrushField';
 import { buildEscarpments, escarpmentFragment } from './Escarpments';
 
 export interface SkyPalette {
@@ -24,38 +22,30 @@ export interface SkyPalette {
   night: number;
 }
 
-// Tileable value noise, baked once. The sky and two belts of mountain mist
-// can drift at different rates without evaluating noise octaves per pixel.
-function cloudNoise(): THREE.DataTexture {
-  const side = 256;
-  const density = new Float32Array(side * side);
-  let seed = 472;
-  for (let cells = 4; cells <= 128; cells *= 2) {
-    const lattice = new Float32Array(cells * cells);
-    for (let i = 0; i < lattice.length; i++) {
-      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-      lattice[i] = seed / 4294967296 - 0.5;
-    }
-    const sample = (x: number, y: number) => lattice[(y % cells) * cells + x % cells];
-    const fade = (n: number) => THREE.MathUtils.smoothstep(n % 1, 0, 1);
-    const weight = 0.84 * Math.pow(4 / cells, 0.8);
-    for (let i = 0; i < density.length; i++) {
-      const u = i % side * cells / side;
-      const v = Math.floor(i / side) * cells / side;
-      const x = Math.floor(u), y = Math.floor(v);
-      const a = THREE.MathUtils.lerp(sample(x, y), sample(x + 1, y), fade(u));
-      const b = THREE.MathUtils.lerp(sample(x, y + 1), sample(x + 1, y + 1), fade(u));
-      density[i] += THREE.MathUtils.lerp(a, b, fade(v)) * weight;
-    }
+// The western half stays circular. Ease the north and south banks into
+// semicircles around the new district, keeping haze beyond the new walls.
+function arcShift(sine: number): number {
+  return EAST_SHIFT * THREE.MathUtils.smoothstep(sine,0,.33);
+}
+
+export function hazeBank(radius: number, height: number): THREE.BufferGeometry {
+  const geo = new THREE.CylinderGeometry(radius, radius, height, 96, 1, true);
+  const { position, uv } = geo.attributes;
+  const repeats = radius > 120 ? 5 : 4;
+  const cycles = Math.round(repeats * EAST_SHIFT / (Math.PI*radius));
+  for (let i=0; i<position.count; ++i) {
+    const x = position.getX(i);
+    const shift = arcShift(x / radius);
+    // Push the inner bank clear of the new rooftop and cliff views.
+    const outer = radius === 45 ? 72 : radius === 64 ? 79 : radius;
+    const expand = 1 + (outer/radius - 1) * shift / EAST_SHIFT;
+    position.setXYZ(i,x*expand + shift,position.getY(i),position.getZ(i)*expand);
+    // Carry the extra texture length along the straight banks, retaining
+    // the original noise frequency on the two arcs.
+    const distance = uv.getX(i) < .25 ? shift : 2*EAST_SHIFT - shift;
+    uv.setX(i, uv.getX(i) + cycles / repeats * distance / (2*EAST_SHIFT));
   }
-  const data = Uint8Array.from(density, n => THREE.MathUtils.clamp(127 + n * 255, 0, 255));
-  const tex = new THREE.DataTexture(data, side, side, THREE.RedFormat);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.generateMipmaps = true;
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
-  tex.magFilter = THREE.LinearFilter;
-  tex.needsUpdate = true;
-  return tex;
+  return geo;
 }
 
 // Low ground skirt behind the city. It seals the open edges seen in
@@ -68,7 +58,8 @@ export function buildRidges(): THREE.BufferGeometry {
     const a = 2*Math.PI*i/segments;
     const x = Math.sin(a), z = -Math.cos(a);
     const h = 6 + 1.8*Math.sin(4*a) + 1.2*Math.cos(7*a+.5) + .48*Math.sin(17*a);
-    positions.push(78*x,-22,78*z, 173*x,h,173*z);
+    const shift = arcShift(x);
+    positions.push(78*x+shift,-22,78*z, 173*x+shift,h,173*z);
     const u = i*2, w = (u+2) % (segments*2);
     indices.push(u,w,u+1,w,w+1,u+1);
   }
@@ -78,23 +69,21 @@ export function buildRidges(): THREE.BufferGeometry {
   return geometry;
 }
 
-const skyUniforms = `
-  uniform sampler2D uNoise, uPigment;
-  uniform float uTime, uDusk, uNight;
-  uniform vec3 uHorizon, uZenith, uGround, uSunDir, uSunColor, uCloud;
+const skyFragment = skyField + `
+  varying vec3 vRay;
+  void main() {
+    gl_FragColor = vec4(skyForRay(normalize(vRay),1.),1.);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }
 `;
 
-// The same weather vector is shared with ValleyAir.glsl, which is also
-// compiled by the separate skyline material.
-const weatherUniforms = skyUniforms + cloudLight + 'uniform vec4 uWeather;\n';
-const skyFragment = weatherUniforms + skyRadiance + cloudscape;
-
-const ridgesFragment = skyUniforms + cloudLight + valleyAir + `
+const ridgesFragment = skyField + valleyAir + `
   varying vec3 vWorld;
   void main() {
     vec3 base = mix(uGround,uZenith,.67)*.36;
     vec3 col = throughValley(base,vWorld,3.6);
-    col = mix(col,uHorizon,.42*smoothstep(-4.,10.,vWorld.y));
+    col = intoSky(col,vWorld);
     gl_FragColor = vec4(col, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -105,7 +94,8 @@ const mistFragment = weatherUniforms + `
   varying vec3 vWorld;
   varying vec2 vUv;
   void main() {
-    float outer = step(120.0, length(vWorld.xz));
+    vec2 local = vWorld.xz - vec2(clamp(vWorld.x,0.,${EAST_SHIFT.toFixed(1)}),0.);
+    float outer = step(120.0, length(local));
     vec2 uv = vUv * vec2(4.0 + outer, 1.15) + outer * vec2(0.22, 0.7);
     uv.x -= (uTime + 2.1*uWeather.w) * (0.005 - 0.002 * outer);
     float base = texture2D(uNoise, uv).r;
@@ -275,31 +265,14 @@ export class EnvironmentBackdrop {
   private readonly shafts: ReturnType<typeof canopyLight>;
   private readonly slopes = buildEscarpments();
   treeline(spring: THREE.BufferGeometry) {
-    return treeline(this.slopes, spring, this.uniforms, skyUniforms + cloudLight + valleyAir);
+    return treeline(this.slopes, spring, this.uniforms, weatherUniforms + valleyAir);
   }
   readonly skyline: SkylineReflection;
   // Shared by reference, so a weather transition or a temporary dry PMREM
   // capture never leaves the visible lake on a different sky.
   readonly optics = new THREE.Vector4(0,0,1,0);
   readonly reflectionScene = new THREE.Scene();
-  private readonly uniforms = {
-    ...cloudUniforms,
-    uFine: { value: true },
-    uPlanet: planet,
-    uSkyOptics: { value: this.optics },
-    uNoise: { value: cloudNoise() },
-    uPigment: { value: getBrushField() },
-    uTime: { value: 0 },
-    uWeather: { value: new THREE.Vector4(0,0,0,0) },
-    uDusk: { value: 0 },
-    uNight: { value: 0 },
-    uZenith: { value: new THREE.Color() },
-    uHorizon: { value: new THREE.Color() },
-    uGround: { value: new THREE.Color() },
-    uSunDir: { value: new THREE.Vector3() },
-    uSunColor: { value: new THREE.Color() },
-    uCloud: { value: new THREE.Color() },
-  };
+  readonly uniforms = skyUniforms(this.optics);
 
   constructor(scene: THREE.Scene, sun: THREE.DirectionalLight) {
     this.skyline = addRuinedSkyline(scene, this.uniforms);
@@ -347,7 +320,7 @@ export class EnvironmentBackdrop {
           vWorld = position;
           gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.);
         }`,
-      fragmentShader: skyUniforms + cloudLight + valleyAir + escarpmentFragment,
+      fragmentShader: weatherUniforms + valleyAir + escarpmentFragment,
     }));
     reflectInLake(shelves);
     const ridges = new THREE.Mesh(buildRidges(), new THREE.ShaderMaterial({
@@ -377,7 +350,7 @@ export class EnvironmentBackdrop {
     scene.add(this.shafts);
     for (const radius of [151, 85, 64, 45]) {
       const height = radius > 80 ? 72 : 24;
-      const bank = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, height, 64, 1, true), radius > 80 ? mist : valley);
+      const bank = new THREE.Mesh(hazeBank(radius,height), radius > 80 ? mist : valley);
       bank.position.y = height / 2;
       bank.renderOrder = -radius;
       if (radius > 80) reflectInLake(bank);
@@ -411,6 +384,7 @@ export class EnvironmentBackdrop {
     // well as droplets, so both steady rain and a dry bank suppress it.
     const bow = THREE.MathUtils.smoothstep(weather.wet - weather.rain, .05, .72) * clear * (1-p.night) ** 3;
     this.optics.set(p.dusk, p.night, clear, bow);
+    visibilityRange(weather, u.uVisibility.value);
     u.uWeather.value.set(weather.rain, weather.mist, weather.wind, u.uWeather.value.w);
     this.updateShafts();
   }

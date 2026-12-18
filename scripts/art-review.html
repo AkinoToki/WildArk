@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WildArk · 实机画面对照</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#eef1e8;background:#101616;font:14px/1.6 system-ui,"Microsoft YaHei",sans-serif;--accent:#f7d277;--edge:#374340}
+main{max-width:1000px;margin:auto;padding:24px 20px 32px}
+header,footer,.options,nav,.facts,aside{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+header,footer{justify-content:space-between}
+h1{font-weight:600;font-size:19px;letter-spacing:.08em;margin:0}
+h1 i{color:var(--accent);font:bold italic 21px Arial;letter-spacing:.02em;border-right:1px solid var(--edge);padding-right:18px;margin-right:17px}
+small,aside,footer{color:#a9bab6;font-size:12px}
+small{font-variant-numeric:tabular-nums}
+nav{gap:7px;margin:18px 0 12px;border-top:1px solid var(--edge);padding-top:16px}
+button{background:transparent;color:#d2dfda;padding:7px 12px;font:inherit;border:1px solid var(--edge);cursor:pointer;border-radius:3px}
+button:hover{border-color:var(--accent);color:var(--accent)}
+button[aria-pressed=true]{color:#141c1b;background:var(--accent);border-color:var(--accent);font-weight:600}
+figure{margin:0;position:relative;overflow:hidden;background:#27312e;--cut:27%;user-select:none}
+figure:focus-within,button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+img,input{position:absolute;inset:0;width:100%;height:100%;margin:0;display:block}
+#older{clip-path:inset(0 calc(100% - var(--cut)) 0 0)}
+.line{position:absolute;top:0;bottom:0;background:#fff;width:2px;box-shadow:0 0 6px #0007;left:var(--cut);transform:translateX(-50%)}
+.line:before{content:'‹  ›';position:absolute;white-space:pre;text-align:center;font:bold 19px/35px Arial;top:50%;left:50%;transform:translate(-50%,-50%);width:35px;background:#fff;border-radius:50%;color:#151918;box-shadow:0 1px 12px #0004}
+input{opacity:0;cursor:ew-resize;touch-action:pan-y}
+.tag{position:absolute;top:12px;font-size:12px;background:#0b1010cf;padding:3px 9px;border-radius:2px}
+#left{left:12px}#right{right:12px;color:var(--accent)}
+aside{justify-content:space-between;margin:12px 0 18px}
+.options{gap:3px}
+.options button{padding:4px 13px}
+.facts{border-block:1px solid var(--edge);padding:16px 0;gap:16px 36px;font-size:16px;font-variant-numeric:tabular-nums}
+.facts span{display:block;margin-bottom:3px;font-size:12px;color:#acbfbb;letter-spacing:.06em}
+.facts strong{color:var(--accent);font-weight:500}
+footer{margin-top:14px}
+@media(max-width:600px){
+ main{padding:18px 12px}header,aside{gap:6px}h1{font-size:17px}button{font-size:12px;padding:6px 9px}
+ nav{margin-top:10px;padding-top:12px}aside{margin-bottom:9px}.facts{font-size:14px;gap:12px 15px;padding:10px 0}
+ .tag{top:6px;font-size:10px}#left{left:6px}#right{right:6px}
+}
+</style>
+<main>
+  <header><h1><i>WILDARK</i>实机画面对照</h1><small id="info"></small></header>
+  <nav aria-label="选择机位"></nav>
+  <figure>
+    <img id="newer" alt="本版"><img id="older" alt="上版">
+    <span class="tag" id="left">上版</span><span class="tag" id="right">本版</span>
+    <div class="line"></div><input type="range" aria-label="上版画面占比" min="0" max="100" value="27">
+  </figure>
+  <aside>
+    <div class="options"><button data-pct="100">上版</button><button data-pct="50">左右对照</button><button data-pct="0">本版</button></div>
+    <span>左右拖动分界线，或选中画面后按方向键微调</span>
+  </aside>
+  <div class="facts" aria-live="polite">
+    <div><span>本帧提交三角面</span><b id="tris"></b></div>
+    <div><span>三角面变化</span><strong id="change"></strong></div>
+    <div><span>绘制调用</span><b id="calls"></b></div>
+  </div>
+  <footer>统计包含阴影及已启用的渲染通道。绘制量变化不能直接换算成帧率。</footer>
+</main>
+<script>
+const {slides,settings:s,before,after}=/*REVIEW*/;
+const $=q=>document.querySelector(q);
+const names=['','风过高原','寒湖映天','远山云海','树庭事务所','倒悬街谷','逐云台地','光隙船坞','白汀湾','空中水庭'];
+const cn={fig:'树庭雾色',join:'高楼接缝',verge:'街口草甸',under:'东侧回望',garden:'水庭上空',bank:'引水渠',chute:'泄水口',district:'白汀湾',avenue:'住宅街角',balcony:'窗台近景',wheel:'归港号船桥',viaduct:'高架断面',dockWide:'船坞远景',gulf:'街谷上空',
+  window:'窗边育种台',lobby:'门厅',roof:'屋顶花园',desk:'前台',day:'白昼',night:'星夜',dusk:'黄昏',clear:'晴朗',rain:'阵雨',mist:'雾',wind:'风'};
+$('#info').textContent=[s.width+' × '+s.height,cn[s.time],cn[s.weather],s.gi?'GI+':'默认光影',s.software?'软件渲染':'浏览器渲染'].join('　/　');
+$('figure').style.aspectRatio=s.width+'/'+s.height;
+const range=$('input'), buttons=document.querySelectorAll('.options button');
+if(before && before!==after){
+  const pass={mass:'体块',grid:'立面',paint:'完成效果'};
+  $('#left').textContent=buttons[0].textContent=$('#older').alt=pass[before];
+  $('#right').textContent=buttons[2].textContent=$('#newer').alt=pass[after];
+  range.setAttribute('aria-label',pass[before]+'画面占比');
+}
+function cut(n){
+  range.value=n;
+  $('figure').style.setProperty('--cut',n+'%');
+  $('.line').hidden=n===0||n===100;
+  $('#left').hidden=n<17;
+  $('#right').hidden=n>83;
+  buttons.forEach((b,i)=>b.setAttribute('aria-pressed',[n===100,n>0&&n<100,n===0][i]));
+}
+range.oninput=()=>cut(+range.value);
+buttons.forEach(b=>b.onclick=()=>cut(+b.dataset.pct));
+const fmt=n=>n.toLocaleString('zh-CN');
+function show(frame,button){
+  const {images,triangles,calls,delta:d}=frame, old=triangles-d.triangles;
+  for(const b of $('nav').children)b.setAttribute('aria-pressed',b===button);
+  $('#older').src='data:image/png;base64,'+images[0];
+  $('#newer').src='data:image/png;base64,'+images[1];
+  $('#tris').textContent=fmt(old)+' → '+fmt(triangles);
+  $('#change').textContent=(d.triangles>0?'+':'')+(100*d.triangles/old).toFixed(1)+'%';
+  $('#calls').textContent=fmt(calls-d.calls)+' → '+fmt(calls);
+}
+for(const frame of slides){
+  const id=frame.id, b=document.createElement('button');
+  b.textContent=cn[id]||(id.startsWith('walk')?'通行 '+id.slice(4):names[parseInt(id)]+(id.endsWith('f')?' · 纯景':''));
+  b.onclick=()=>show(frame,b);
+  $('nav').appendChild(b);
+}
+cut(27);
+$('nav button').click();
+</script>
+</html>

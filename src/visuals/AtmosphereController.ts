@@ -117,9 +117,12 @@ export class AtmosphereController {
   private transitionProgress = 1;
   private readonly transitionDuration = 4.6; // Smooth 4.6s cinematic sky shift
 
+  private readonly shadowRight = new THREE.Vector3();
+  private readonly shadowUp = new THREE.Vector3();
   private readonly backdrop: EnvironmentBackdrop;
   setCloudDetail(fine: boolean) { this.backdrop.setCloudDetail(fine); }
   addTreeline(spring: THREE.BufferGeometry) { this.scene.add(this.backdrop.treeline(spring)); }
+  get skyUniforms() { return this.backdrop.uniforms; }
   get optics() { return this.backdrop.optics; }
   get skyline() { return this.backdrop.skyline; }
   private starMat!: THREE.ShaderMaterial;
@@ -181,7 +184,7 @@ export class AtmosphereController {
     this.sunLight.shadow.camera.bottom = -62;
     this.sunLight.shadow.camera.near = 1;
     this.sunLight.shadow.camera.far = 170;
-    this.scene.add(this.sunLight);
+    this.scene.add(this.sunLight,this.sunLight.target);
 
     this.rimLight = new THREE.DirectionalLight(PRESETS.day.rimColor, PRESETS.day.rimIntensity);
     this.rimLight.position.set(-40, 28, 48);
@@ -402,6 +405,24 @@ export class AtmosphereController {
     this.scene.add(this.fireflyPoints);
   }
 
+  /** Follow the eastern route without sliding the light's texel grid across
+   * static buildings. Quantise in the shadow camera's two axes, not world X. */
+  focusShadows(x: number) {
+    const sun = this.sunLight;
+    const {camera, mapSize} = sun.shadow;
+    const target = sun.target.position.set(Math.max(0,x-23),0,0);
+    if (target.x > 0) {
+      const right = this.shadowRight.crossVectors(camera.up,this.liveSunDir).normalize();
+      const up = this.shadowUp.crossVectors(this.liveSunDir,right);
+      const dx = (camera.right-camera.left) / mapSize.x;
+      const dy = (camera.top-camera.bottom) / mapSize.y;
+      const u = right.dot(target), v = up.dot(target);
+      target.addScaledVector(right, Math.round(u/dx)*dx-u);
+      target.addScaledVector(up, Math.round(v/dy)*dy-v);
+    }
+    sun.position.copy(this.liveSunDir).multiplyScalar(85).add(target);
+  }
+
   public setMode(mode: TimeOfDayMode): void {
     if (mode === this.currentMode) return;
     // Snapshot current live values as starting preset for seamless mid-transition switching
@@ -511,7 +532,7 @@ export class AtmosphereController {
 
     this.sunLight.color.copy(p.sunColor);
     this.sunLight.intensity = p.sunIntensity;
-    this.sunLight.position.copy(this.liveSunDir).multiplyScalar(85);
+    this.sunLight.position.copy(this.liveSunDir).multiplyScalar(85).add(this.sunLight.target.position);
 
     this.hemiLight.color.copy(p.hemiSky);
     this.hemiLight.groundColor.copy(p.hemiGround);

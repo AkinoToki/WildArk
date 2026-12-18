@@ -1,6 +1,7 @@
 import { Vector3, type Camera } from 'three';
 import { stations, type LakeTrial } from '../sandbox/LakeTrial';
 import { LAKE } from '../sandbox/LakePlan';
+import { routeReading } from './FieldRoute';
 import './lake.css';
 
 const objectives = [...stations, {...LAKE.hub, number: '✦', name: '信标'}];
@@ -73,14 +74,14 @@ export class LakeHud {
     this.action = this.root.querySelector('.wa-activate')!;
   }
 
-  update(trial: LakeTrial, feet: Vector3, camera: Camera, visible: boolean, cutaway: boolean) {
+  update(trial: LakeTrial, feet: Vector3, camera: Camera, visible: boolean, cutaway: boolean, yawDeg = 0) {
     this.hud.classList.toggle('wa-ferry-view', cutaway);
     if (this.active !== trial.nearLake) {
       this.active = trial.nearLake;
       this.generalTip.hidden = this.active;
       this.help.hidden = !this.active;
     }
-    this.root.hidden = !visible || !this.active;
+    this.root.hidden = !visible || !this.active || (trial.restored>=1 && !cutaway);
     if (this.root.hidden) return;
     if (cutaway) {
       this.text(this.summary, trial.solutions.join('　/　'));
@@ -129,9 +130,12 @@ export class LakeHud {
       this.badges[i]?.classList.toggle('current', i===current);
       this.marks[i].classList.toggle('current', i===current);
     }
+    const bearing = routeReading(feet,objectives[current],yawDeg);
+    const offscreen = this.marks[current].hidden && bearing.distance>3 && !trial.online && !trial.atConsole;
+    const cue = offscreen ? bearing.direction+' '+bearing.distance+'m · ' : '';
     this.text(this.hint, trial.online ? (trial.restored<1 ? '南岸栈桥正在升起' : '南岸栈桥已连通')
-      : ready ? (trial.atConsole ? '三路已接通' : '前往湖心岛，在信标旁落地')
-      : stations[current].hint + '　[H]');
+      : ready ? (trial.atConsole ? '三路已接通' : cue+'前往湖心信标旁落地')
+      : cue+stations[current].hint+'　[H]');
   }
 
   private text(node: Element, value: string) {

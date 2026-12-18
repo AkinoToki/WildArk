@@ -1,6 +1,7 @@
 import type { PlayerController } from '../player/PlayerController';
 import { beacons, type HighlandTrials } from '../sandbox/HighlandTrials';
 import './highland.css';
+import { chooseRoute, routeReading, routeMarker, type RouteState, type Tracking } from './FieldRoute';
 
 type Objective = Pick<HighlandTrials, 'rift' | 'tower' | 'wallBroken' | 'guardsLeft' |
   'riftReady' | 'rotorStopped' | 'onRoof' | 'atConsole'>;
@@ -12,7 +13,7 @@ export function highlandHint(trials: Objective, feet: PlayerController['position
   if (!trials.rift && Math.abs(x-rift.x) < 10 && y < rift.y+7 && z > rift.z-10 && z < rift.z+21) {
     const activate = trials.riftReady && trials.atConsole === 'rift';
     const text = !trials.wallBroken ? '击碎靶场尽头的脆岩墙'
-      : !trials.riftReady ? `击败或击飞守卫　剩余 ${trials.guardsLeft}`
+      : !trials.riftReady ? `击败或击飞巡逻源石虫 · 剩 ${trials.guardsLeft}`
       : activate ? '启动裂谷信标' : '在岩墙后方的信标旁落地';
     return {zone:'Z-01', text, activate};
   }
@@ -28,8 +29,10 @@ export function highlandHint(trials: Objective, feet: PlayerController['position
 }
 
 export class HighlandHud {
+  private readonly cue = document.createElement('div');
   private readonly progress = document.createElement('span');
   private readonly note = document.createElement('div');
+  private readonly count = document.createElement('span');
   private readonly tag = document.createElement('small');
   private readonly title = document.createElement('b');
   private readonly message = document.createElement('span');
@@ -47,24 +50,58 @@ export class HighlandHud {
     tip.className = 'wa-mission-tip';
     tip.innerHTML = '<kbd>F</kbd>';
     tip.append(this.message);
-    this.note.append(heading,tip);
+    this.cue.className = 'wa-route-cue';
+    this.cue.innerHTML = '<i></i><b></b><span>J　切换路线</span>';
+    heading.append(this.count);
+    this.note.append(heading,tip,this.cue);
     hud.append(this.note);
   }
 
-  update(trials: HighlandTrials, player: PlayerController): void {
-    const progress = `信标复苏 ${trials.count}/3`;
+  update(state:RouteState, player:PlayerController, tracking:Tracking, visible:boolean) {
+    const { trials } = state;
+    const progress = '信标复苏 '+[trials.lake,trials.rift,trials.tower].filter(Boolean).length+'/3';
     if (this.progress.textContent !== progress) this.progress.textContent = progress;
-    const hint = player.hp > 0 ? highlandHint(trials,player.position) : null;
-    if (!hint) {
-      if (!this.note.hidden) this.note.hidden = true;
+    if (!visible || player.hp<=0 || player.locomotion==='defeated') {
+      this.note.hidden = true;
       return;
     }
-    if (this.note.hidden) this.note.hidden = false;
-    if (this.message.textContent !== hint.text) {
+    const feet = player.position;
+    const hint = highlandHint(trials,feet);
+    const region = state.lake.nearLake && !trials.lake ? 'lake' :
+      hint?.zone==='Z-01' ? 'golf' : hint ? 'tower' : null;
+    // Armed consoles always take priority, even while exploring without a pin.
+    const mode = hint?.activate || (state.lake.atConsole && state.lake.count===3 && !trials.lake)
+      ? 'auto' : tracking;
+    const route = chooseRoute(mode,region,state,feet);
+    this.text(this.count,route?.stop==='east' && state.east ? state.east.found.size+'/4':
+      route?.stop==='passage' && state.trail ? state.trail.count+'/3':'');
+    if (route && (region!=='lake' || route.stop!=='lake')) {
+      this.note.hidden = false;
+      const ready = !!hint?.activate;
+      this.note.classList.toggle('ready',ready);
+      this.text(this.tag,route.code);
+      this.text(this.title,route.name);
+      this.text(this.message,route.tip);
+      this.cue.hidden = ready;
+      if (!ready) {
+        const {direction,angle,distance,above} = routeReading(feet,route.point,-player.yaw*180/Math.PI);
+        const arrow = this.cue.firstElementChild as HTMLElement;
+        arrow.hidden = above || direction==='附近';
+        arrow.style.transform = 'rotate('+Math.round(angle)+'deg)';
+        this.text(arrow.nextElementSibling!,direction+' · '+distance+' m');
+      }
+    } else if (!route && hint) {
+      this.note.hidden = false;
       this.note.classList.toggle('ready',hint.activate);
-      this.tag.textContent = hint.zone;
-      this.title.textContent = hint.zone === 'Z-01' ? '裂谷爆破' : '观测风车';
-      this.message.textContent = hint.text;
-    }
+      this.text(this.tag,hint.zone);
+      this.text(this.title,hint.zone==='Z-01' ? '裂谷爆破' : '观测风车');
+      this.text(this.message,hint.text);
+      this.cue.hidden = true;
+    } else this.note.hidden = true;
+    return route ? routeMarker(route) : undefined;
+  }
+
+  private text(node:Element,value:string) {
+    if (node.textContent!==value) node.textContent=value;
   }
 }

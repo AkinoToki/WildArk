@@ -1,3 +1,4 @@
+import { EAST_SHIFT } from '../east/Horizon';
 import { shelter } from './Treeline';
 import * as THREE from 'three';
 
@@ -23,9 +24,12 @@ export function buildEscarpments(): THREE.BufferGeometry {
     const a = THREE.MathUtils.degToRad(bearing);
     const c = Math.cos(a), s = Math.sin(a);
     const point = (x: number, y: number, depth: number, top: number) => {
-      positions.push(x*c + depth*s, y, x*s - depth*c);
+      const east = bearing === 68 || bearing === 88;
+      const px = x*c + depth*s + (east ? EAST_SHIFT : 0);
+      const pz = x*s - depth*c;
+      positions.push(px, y, pz);
       levels.push(top);
-      cover.push(shelter(x*c + depth*s, x*s - depth*c));
+      cover.push(shelter(px, pz));
     };
     const count = Math.ceil(width * 1.7);
     for (let i = 0; i <= count; i++) {

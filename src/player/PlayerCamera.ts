@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { houseFraming } from '../east/HouseFraming';
 import type { InputSnapshot } from '../core/InputManager';
 import type { PlayerController } from './PlayerController';
 import type { Traversal } from './Traversal';
@@ -11,6 +12,10 @@ export class PlayerCamera {
   private cameraDrop = 0;
   private readonly anchor = new THREE.Vector3();
   private tracking = false;
+  private room = 0;
+  private readonly goal = new THREE.Vector3();
+  private readonly focus = new THREE.Vector3();
+  private readonly forward = new THREE.Vector3();
   private readonly sensitivity = .0024;
 
   constructor(private readonly player: CameraSubject, private readonly traversal: Pick<Traversal, 'constrainCamera'>) {}
@@ -20,6 +25,7 @@ export class PlayerCamera {
     this.player.pitch = .08;
     this.cameraDrop = 0;
     this.tracking = false;
+    this.room = 0;
   }
 
   look(input: Pick<InputSnapshot, 'mouseDX' | 'mouseDY'>): void {
@@ -51,18 +57,26 @@ export class PlayerCamera {
     const player = this.player;
     const low = player.locomotion === 'crouching' || player.locomotion === 'rolling';
     this.cameraDrop = THREE.MathUtils.damp(this.cameraDrop, low ? .56 : 0, 12, dt);
-    const dist = aiming ? 4.4 : player.locomotion === 'riding' ? 9.5 : 7.8;
-    const shoulderRight = aiming ? 1.15 : 0.35;
-    const heightOffset = (aiming ? 2.15 : 2.55) - this.cameraDrop;
+    // Contract before a turn, then let the outdoor orbit unfold gently.
+    // The ordinary collision sweep still has final say over the position.
+    const indoor = houseFraming(player.position, player.pitch);
+    if (this.room || indoor) {
+      this.room = THREE.MathUtils.damp(this.room, indoor, indoor > this.room ? 13 : 4, dt);
+      if (this.room < .001) this.room = 0;
+    }
+    const openReach = player.locomotion === 'riding' ? 9.5 : 7.8;
+    const dist = aiming ? 4.4 : THREE.MathUtils.lerp(openReach, 3.15, this.room);
+    const shoulderRight = aiming ? 1.15 : .35;
+    const heightOffset = (aiming ? 2.15 : 2.55 - .45 * this.room) - this.cameraDrop;
 
-    const camOffset = new THREE.Vector3(
+    const camOffset = this.goal.set(
       Math.sin(player.yaw) * Math.cos(player.pitch) * dist + Math.cos(player.yaw) * shoulderRight,
       Math.sin(player.pitch) * dist + heightOffset,
       Math.cos(player.yaw) * Math.cos(player.pitch) * dist - Math.sin(player.yaw) * shoulderRight
     );
 
     const anchor = this.follow(aiming, dt);
-    const targetCamPos = anchor.clone().add(camOffset);
+    const targetCamPos = camOffset.add(anchor);
     targetCamPos.y = Math.max(0.8, targetCamPos.y);
     player.camera.position.lerp(targetCamPos, 1 - Math.exp(-17.25 * dt));
     this.traversal.constrainCamera(player.position, player.camera.position, low);
@@ -71,13 +85,13 @@ export class PlayerCamera {
     const reach = player.camera.position.distanceTo(player.position);
     const close = aiming ? 0 : 1 - THREE.MathUtils.smoothstep(reach, 2.4, 5.8);
     const focusHeight = player.hp <= 0 ? 1.03 : 1.75 - this.cameraDrop - .52 * close;
-    const lookAt = anchor.clone();
+    const lookAt = this.focus.copy(anchor);
     lookAt.y += focusHeight;
     if (player.lockedTarget && !player.lockedTarget.state.destroyed && !aiming) {
       const tPos = player.physics.getBodyPos(player.lockedTarget);
       lookAt.lerp(tPos, 0.45 - .24 * close);
     } else if (aiming) {
-      const forward = new THREE.Vector3(
+      const forward = this.forward.set(
         -Math.sin(player.yaw) * Math.cos(player.pitch),
         -Math.sin(player.pitch),
         -Math.cos(player.yaw) * Math.cos(player.pitch)

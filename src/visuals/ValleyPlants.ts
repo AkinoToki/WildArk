@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { PlantRange, plantDetail } from './PlantRange';
 import { isGrass, meadowHeight, roadX } from '../physics/MeadowReactions';
 import { cloudUniforms } from './CloudLight';
 import { highlandWind } from './HighlandWind';
@@ -84,6 +85,7 @@ function plantMaterial(uniforms: Record<string,THREE.IUniform>) {
       attribute vec4 ink;
       varying vec3 stroke;
       varying vec3 paint, glow;
+      ${plantDetail}
       ${highlandWind}
       ${meadowWave}
       ${meadowShade}
@@ -112,7 +114,7 @@ function plantMaterial(uniforms: Record<string,THREE.IUniform>) {
         branch.xz += (wind + lean*.38) * bend * (1.-ice);
         branch.y -= .54 * uFieldWeather.x * dot(wind,wind) * bend * (1. - ice);
         branch.y *= 1. - .68*press;
-        vec4 worldPosition = vec4(root + branch*(1.-.96*ash),1.);
+        vec4 worldPosition = vec4(root + branch*((1.-.96*ash)*plantDetail(root)),1.);
         vec4 mvPosition = viewMatrix*worldPosition;
 
         // Use the same cloud wash as the grass, but let the broad leaves
@@ -178,6 +180,7 @@ function drift(uniforms: Record<string,THREE.IUniform>, plumes: THREE.InstancedM
       uniform vec3 uSun, uAmbient;
       varying vec2 coord;
       varying vec4 tint;
+      ${plantDetail}
       ${highlandWind}
       ${meadowReactions}
       void main(){
@@ -198,7 +201,7 @@ function drift(uniforms: Record<string,THREE.IUniform>, plumes: THREE.InstancedM
         coord = uv*2.-1.;
         mv.xy += mat2(cos(a),sin(a),-sin(a),cos(a))*position.xy*vec2(.086,.129);
         gl_Position = projectionMatrix*mv;
-        tint = vec4(uSun*1.34 + uAmbient*.48,fade*.82*(1. - .95*uFieldWeather.z));
+        tint = vec4(uSun*1.34 + uAmbient*.48,fade*.82*(1. - .95*uFieldWeather.z)*plantDetail(root));
       }
     `,
     fragmentShader: `
@@ -226,6 +229,7 @@ function drift(uniforms: Record<string,THREE.IUniform>, plumes: THREE.InstancedM
 
 export class ValleyPlants {
   readonly group = new THREE.Group();
+  private readonly range = new PlantRange();
   private readonly time = {value:0};
   private readonly player = new THREE.Vector3();
   private readonly light = new THREE.Vector3();
@@ -281,6 +285,7 @@ export class ValleyPlants {
           pose.rotation.y = rand()*Math.PI*2;
           pose.position.set(x,meadowHeight(x,z)-.024,z);
           pose.scale.set(size,size*(.83 + .21*rand()),size);
+          this.range.add(pose.position);
           pose.updateMatrix();
           plants.setMatrixAt(plants.count++,pose.matrix);
         }
@@ -290,6 +295,10 @@ export class ValleyPlants {
       this.group.add(plants);
       if (type==='plume') this.group.add(drift(uniforms,plants));
     }
+  }
+
+  focusView(eye: THREE.Vector3): void {
+    this.group.visible = this.range.inView(eye);
   }
 
   update(time: number, player: THREE.Vector3, sun: THREE.Color, ambient: THREE.Color, light: THREE.Vector3) {

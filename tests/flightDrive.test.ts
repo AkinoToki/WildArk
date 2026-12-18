@@ -65,6 +65,21 @@ describe('Staff flight in the sandbox', () => {
     for (let i = 0; i < frames; i++) player.update(1 / 60, sample, false);
   }
 
+  it('can launch from a tall eastern roof without clipping through it, then eases down over the seam',()=>{
+    physics.addStaticBox(new V(126,61.51,13),new V(2,.15,1.4),new THREE.Group(),'检修台');
+    physics.world.updateSceneQueries();
+    player.position.set(126,61.66,13);
+    tick({ridePressed:true});
+    expect(player.position.y).toBeGreaterThan(61.66);
+    tick({jumpHeld:true},90);
+    expect(player.position.y).toBeCloseTo(70);
+    player.position.x=49;
+    tick({});
+    expect(player.position.y).toBeGreaterThan(69.8);
+    tick({},300);
+    expect(player.position.y).toBeLessThanOrEqual(34.1);
+  });
+
   it('explains a locked R without lifting, then allows takeoff when the beacon is online', () => {
     player.flight.configure('lake', false);
     tick({ ridePressed: true });

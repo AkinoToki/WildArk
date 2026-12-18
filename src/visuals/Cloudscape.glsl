@@ -1,6 +1,5 @@
 // A finite world-space layer. The wind translates the main body while
 // smaller curls turn over inside it. The two tiers share the same silhouette.
-varying vec3 vRay;
 uniform bool uFine;
 
 // The low frequencies vary slowly along a short ray. Reconstruct them
@@ -144,22 +143,27 @@ vec3 afterShower(vec3 sky, float mu, vec3 ray) {
          (.46*spectrum + .086*spectrum.bgr - .072*outer*sky);
 }
 
-void main() {
-  vec3 ray = normalize(vRay);
+vec3 skyForRay(vec3 ray, float detail) {
   float elevation = max(ray.y,0.);
   float mu = clamp(dot(ray,uSunDir),-1.,1.);
   float halo = pow(max(0.,mu),17.);
   vec3 sky = skyRadiance(elevation,mu,uHorizon,uZenith,uSunColor);
   sky = mix(sky,uGround,smoothstep(.0,.42,-ray.y));
-  if (uNight>0.) {
-    float arc = dot(ray,vec3(.67,.53,.52))+.14;
-    float dust = texture2D(uNoise,ray.xy*.81+ray.z*.25).r;
-    sky += uNight * vec3(.025,.051,.10)*exp(-49.*arc*arc)*smoothstep(.08,.49,elevation)*dust;
+  if (detail>0.) {
+    vec3 broad = sky;
+    if (uNight>0.) {
+      float arc = dot(ray,vec3(.67,.53,.52))+.14;
+      float dust = textureLod(uNoise,ray.xy*.81+ray.z*.25,0.).r;
+      sky += uNight * vec3(.025,.051,.10)*exp(-49.*arc*arc)*smoothstep(.08,.49,elevation)*dust;
+    }
+    sky = giant(sky,ray,uSunDir,uPigment,uFine ? .75 : 2.);
+    sky += luminary(ray,mu);
+    sky = cloudscape(ray,sky,halo);
+    sky = afterShower(sky,mu,ray);
+    sky = mix(broad,sky,detail);
   }
-  sky = giant(sky,ray,uSunDir,uPigment,uFine ? .75 : 2.);
-  sky += luminary(ray,mu);
-  sky = cloudscape(ray,sky,halo);
-  gl_FragColor = vec4(afterShower(sky,mu,ray),1.);
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
+  // The shallow layer of mist hides the lower cloud edges. Keep its
+  // angular falloff continuous above and below the skyline in flight.
+  float veil = (.78*uWeather.y+.16*uWeather.x)*(1.-smoothstep(.085,.65,abs(ray.y)));
+  return mix(sky,uHorizon,veil);
 }

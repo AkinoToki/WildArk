@@ -43,34 +43,41 @@ export function boughs(roots: number[], sprays: number[], light: Record<string,T
   geo.setAttribute('root',new THREE.InstancedBufferAttribute(new Float32Array(roots),3));
   geo.setAttribute('spray',new THREE.InstancedBufferAttribute(new Float32Array(sprays),4));
   geo.instanceCount = sprays.length/4;
-  geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(),94);
+  // The patch's own vertices say nothing about this world-space instanced grove.
+  let radius = 0;
+  for (let i=0; i<geo.instanceCount; ++i) {
+    radius = Math.max(radius, Math.hypot(roots[i*3],roots[i*3+1],roots[i*3+2]) + 2*sprays[i*4]);
+  }
+  geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(),radius);
   const uniforms = { ...light, uBrush:{value:atlas}, uFieldWeather:fieldWeather };
   const canopy = new THREE.Mesh(geo, new THREE.ShaderMaterial({
-    side:THREE.DoubleSide, uniforms,
+    side:THREE.DoubleSide, fog:true, uniforms:{...uniforms,...THREE.UniformsUtils.clone(THREE.UniformsLib.fog)},
     vertexShader:`
       ${bend}
       ${cloudLight}
       uniform sampler2D uPigment;
       uniform vec3 uSunDir;
       varying vec3 vLight;
-      varying float vReach;
+      #include <fog_pars_vertex>
       void main(){
         vec3 p = bough();
         vec3 offset = (p-root)/spray.x;
         vec3 view = cameraPosition-p;
-        vReach = length(view);
+
         float back = smoothstep(.12,.96,dot(-normalize(view),uSunDir));
         float face = dot(offset,uSunDir);
         float sky = .34*spray.z + .28*fract(spray.w*3.7) + .87*offset.y + .52*face;
         vLight = vec3(sky,cloudVisibility(uPigment,p),back);
-        gl_Position = projectionMatrix*viewMatrix*vec4(p,1.);
+        vec4 mvPosition=viewMatrix*vec4(p,1.);
+        gl_Position=projectionMatrix*mvPosition;
+        #include <fog_vertex>
       }`,
     fragmentShader:`
       varying vec2 vUv;
       varying vec3 vLight;
-      varying float vReach;
+      #include <fog_pars_fragment>
       uniform float uNight, uDusk;
-      uniform vec3 uSunColor, uHorizon;
+      uniform vec3 uSunColor;
       uniform vec4 uFieldWeather;
       uniform sampler2D uBrush;
       void main(){
@@ -89,10 +96,10 @@ export function boughs(roots: number[], sprays: number[], light: Record<string,T
         leaf *= mix(vec3(1.), vec3(.72,.81,.86),uFieldWeather.y);
         leaf += vec3(.17,.22,.16)*uFieldWeather.y*glow*glow;
         leaf = mix(leaf,vec3(.004,.010,.022)+vec3(.011,.023,.041)*(sky+.7*glow),uNight);
-        vec3 air = uHorizon*vec3(.42,.53,.66);
-        gl_FragColor = vec4(mix(leaf,air,smoothstep(25.,113.,vReach)*.31),1.);
+        gl_FragColor=vec4(leaf,1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
+        #include <fog_fragment>
       }`,
   }));
   canopy.name = 'Highland boughs';

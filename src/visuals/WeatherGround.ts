@@ -4,8 +4,18 @@ import type { WeatherState } from '../core/Weather';
 // Share the particle height field. Interpolate visibility, not the roof
 // heights: otherwise a tall pier casts a wetness shadow beyond its edge.
 export const rainWidth = 100;
+// Stack 100 m squares vertically so the original valley keeps its texel grid.
+export const rainTiles = 3;
+export const rainCoords = `
+  vec2 roofUV(vec2 p) {
+    vec2 q=.5+p/${rainWidth}.;
+    float tile=clamp(floor(q.x),0.,${rainTiles-1}.);
+    return vec2(q.x-tile,(clamp(q.y,.002,.998)+tile)/${rainTiles}.);
+  }
+`;
 export const rainRoof = { value: null as DataTexture | null };
 export const rainAccess = `
+  ${rainCoords}
   uniform sampler2D uRainRoof;
   float openSky(ivec2 xy, float y) {
     ivec2 limit = textureSize(uRainRoof,0) - 1;
@@ -14,7 +24,7 @@ export const rainAccess = `
   }
   float exposedWetness(float wet, vec3 p) {
     if (wet <= 0.) return 0.;
-    vec2 uv = .5 + p.xz / ${rainWidth}.;
+    vec2 uv = roofUV(p.xz);
     if (any(greaterThan(abs(uv-.5),vec2(.5)))) return wet;
     vec2 tap = uv * vec2(textureSize(uRainRoof,0)) - .5;
     ivec2 q = ivec2(floor(tap));

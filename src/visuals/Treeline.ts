@@ -101,7 +101,11 @@ export function treeline(ledges: THREE.BufferGeometry, spring: THREE.BufferGeome
   geo.setAttribute('root',new THREE.InterleavedBufferAttribute(data,3,0));
   geo.setAttribute('crown',new THREE.InterleavedBufferAttribute(data,4,3));
   geo.instanceCount = data.count;
-  geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(),160);
+  // Root positions are instanced in world space, including the eastern shelves.
+  const sites = new THREE.Box3(), site = new THREE.Vector3();
+  for (let i=0; i<trees.length; i+=7) sites.expandByPoint(site.fromArray(trees,i));
+  geo.boundingSphere = sites.getBoundingSphere(new THREE.Sphere());
+  geo.boundingSphere.radius += 8;
   const shader = new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
     uniforms: {...sky, uGrove:{value:canopyAtlas()}},

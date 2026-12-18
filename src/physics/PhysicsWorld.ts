@@ -43,6 +43,10 @@ export interface SandboxBody {
   isIceConstruct?: boolean;
   isIceFloe?: boolean;
   burnRemaining?: number;
+  /** Heavy sleds use the ice film instead of averaging it with dry concrete. */
+  iceRunner?: boolean;
+  /** Optional receiver for a confirmed high-speed impact, before damage or removal. */
+  onMomentumHit?: (source: SandboxBody, speed: number) => void;
   prevVel: THREE.Vector3;
   lastPadBounceTime: number;
 }
@@ -892,6 +896,7 @@ export class PhysicsWorld {
    * destroyBody normally leaves a tombstone for persistent world objectives. */
   public retireBody(sb: SandboxBody): void {
     if (this.bodyByHandle.get(sb.collider.handle) === sb) this.destroyBody(sb, true);
+    sb.onMomentumHit = undefined;
     const index = this.bodies.indexOf(sb);
     if (index >= 0) this.bodies.splice(index, 1);
     if (this.pendingTetherTarget === sb) this.pendingTetherTarget = null;
@@ -1096,6 +1101,10 @@ export class PhysicsWorld {
         }
         sb.collider.setFriction(onIce ? RULES.sandbox.iceFriction : RULES.sandbox.defaultFriction);
 
+        if (sb.iceRunner) {
+          sb.collider.setFrictionCombineRule(onIce ? RAPIER.CoefficientCombineRule.Min : RAPIER.CoefficientCombineRule.Average);
+        }
+
         // Save velocity pre-step for impact damage detection
         const lv = sb.body.linvel();
         sb.prevVel.set(lv.x, lv.y, lv.z);
@@ -1126,7 +1135,7 @@ export class PhysicsWorld {
       }
 
       // High-speed movable object colliding with CombatUnit or BrittleRock
-      if (sb.isDynamic && !sb.selfPropelled && sb.prevVel.length() >= RULES.damage.impactMinSpeed) {
+      if (sb.isDynamic && !sb.selfPropelled && !sb.state.isStasis && sb.prevVel.length() >= RULES.damage.impactMinSpeed) {
         const curPos = new THREE.Vector3(t.x, t.y, t.z);
         for (const other of [...this.bodies]) {
           if (other === sb || other.state.destroyed) continue;
@@ -1134,15 +1143,29 @@ export class PhysicsWorld {
           const oPos = this.getBodyPos(other);
           const dist = curPos.distanceTo(oPos);
           const rock = other.state.traits.has('BrittleRock');
-          if (rock || dist < 2.25) {
+          if (rock || other.onMomentumHit || dist < 2.25) {
             // A wide wall can be hit at either edge. Its centre distance cannot
             // prove contact. Also exclude glancing misses on moving enemies.
-            if (rock || other.selfPropelled !== undefined || (!other.isDynamic && other.body.isKinematic())) {
+            if (rock || other.onMomentumHit || other.selfPropelled !== undefined || (!other.isDynamic && other.body.isKinematic())) {
               let touching = false;
-              this.world.contactPair(sb.collider, other.collider, manifold => {
-                if (manifold.numSolverContacts() > 0) touching = true;
+              let impact = false;
+              this.world.contactPair(sb.collider, other.collider, (manifold, flipped) => {
+                if (!manifold.numSolverContacts()) return;
+                touching = true;
+                if (!other.onMomentumHit) return;
+                // Reject tangents and positive-gap predictions. CCD can report an
+                // overlap one step before the contact impulse becomes available.
+                const normal = manifold.normal();
+                const sign = flipped ? -1 : 1;
+                const approach = sb.prevVel.dot(normal) * sign;
+                const retreat = other.state.isStasis ? 0 : other.prevVel.dot(normal) * sign;
+                if (approach < RULES.damage.impactMinSpeed || approach <= retreat) return;
+                for (let i = 0; i < manifold.numContacts(); ++i) {
+                  if (manifold.contactDist(i) <= 0 || manifold.contactImpulse(i) > 0) impact = true;
+                }
               });
-              if (!touching) continue;
+              if (!touching || (other.onMomentumHit && !impact)) continue;
+              if (impact) other.onMomentumHit?.(sb, sb.prevVel.length());
             }
             const speed = sb.prevVel.length();
             if (other.state.traits.has('BrittleRock')) {

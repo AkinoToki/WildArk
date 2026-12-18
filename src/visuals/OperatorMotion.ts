@@ -3,6 +3,9 @@ import type { PlayerController } from '../player/PlayerController';
 
 const { clamp, damp, lerp, smoothstep } = THREE.MathUtils;
 const { sin, cos, PI } = Math;
+// Slightly lift the heavier crystal end so both the tip and pommel touch.
+const laidStaff = new THREE.Quaternion().setFromEuler(new THREE.Euler(PI/2,.18,PI/2,'YXZ'))
+  .multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(-.04,0,0)));
 
 // Ease into the last few degrees of flexion. At full tuck the calf would
 // otherwise cross the thigh band, and the band would enter the waistband.
@@ -101,6 +104,7 @@ export class OperatorMotion {
   fold = 0;
   bank = 0;
 
+  seated = false;
   hover = 0;
   private fall = 0;
 
@@ -148,9 +152,72 @@ export class OperatorMotion {
     this.aim = p.chargeRatio;
   }
 
+  // The seat origin is the top front edge of the deck. In the GLB frame
+  // the thighs point along +Z and the pelvis stays just behind that edge.
+  private sit(p: PlayerController, t: number) {
+    const breath = sin(2.22*t), breeze = sin(1.72*t);
+    const lap = this.astra ? -.79 : -.70;
+    this.hips.position.set(0, this.astra ? .075 : .072, this.astra ? -.063 : .014);
+    this.spine(-.04+.012*breath);
+    this.chest(-.02, .036*breeze);
+    this.neck(.065, .039*breeze);
+    this.head(.21+.024*sin(1.4*t), .076*sin(.81*t), .022*sin(1.27*t));
+    for (const digit of this.digits) digit(.09);
+    for (const leg of this.limbs) {
+      const s = leg.sign;
+      // Keep the knees supported. Swing only the shins and toes, with
+      // slightly different rhythms on each side and a soft pointed foot.
+      const thigh = -PI/2-leg.upperAngle+.06+.021*s;
+      const swing = -.225+.15*sin((2.67+s*.09)*t+1.25*s);
+      leg.thigh(thigh,0,s*.028);
+      leg.shin(swing-thigh-leg.lowerAngle);
+      leg.ankle(.28-.45*swing,0,-s*.028);
+      leg.shoulder(0,.035*s,-.13*s);
+      leg.arm(.14,0,-.20*s);
+      leg.elbow(-.16);
+      leg.hand(-.26,0,.249*s);
+      leg.skirtFront(lap,0,.09*s);
+      leg.skirtBack(.84,0,.18*s);
+      leg.lapel(lap,0,.15*s);
+      leg.cuff(.24);
+      leg.coat(.83,0,.42*s);
+      if (leg.sides) {
+        leg.sides.front(-.63,0,.32*s);
+        leg.sides.back(.75,0,.33*s);
+        leg.sides.opening(-.65,0,.38*s);
+        leg.sides.hem(.68,0,.35*s);
+      }
+      leg.ear?.(-.17+.036*sin(2*t+s),0,.035*s*breeze);
+      leg.tip?.(-.08+.066*sin(3*t+.5*s));
+      leg.lock(.07+.065*sin(2*t+s));
+      leg.end(.1*sin(2*t+s-.43));
+    }
+    this.skirt?.[0](-.65);
+    this.skirt?.[1](.85);
+    this.coat?.[0](.96);
+    this.coat?.[1](.18);
+    for (let i=0;i<this.tail.length;i++) {
+      this.tail[i](i===0 ? .25 : .046,0,.12+.06*sin(2.2*t-.55*i));
+    }
+    const staff = p.staffGroup;
+    staff.scale.setScalar(.74);
+    staff.position.set(.115,.07,1.01);
+    staff.quaternion.copy(laidStaff);
+    p.staffCrystalMat.emissiveIntensity = .65;
+  }
+
   update(p: PlayerController, dt: number) {
     const t = this.clock += dt;
     const { velocity: v, locomotion: state, mantleProgress: mantle } = p;
+    const seated = p.seated && state === 'grounded';
+    if (this.seated !== seated) {
+      this.seated = seated;
+      this.resume(p);
+      this.curl = this.fold = this.strike = this.release = this.turn = 0;
+      // Vista previews can return to standing without a controller tick.
+      if (!seated && p.staffGroup.quaternion.equals(laidStaff)) p.staffGroup.rotation.set(.15,0,-.12);
+    }
+    if (seated) return this.sit(p,t);
     const angle = p.group.rotation.y, speed = Math.hypot(v.x,v.z);
     const low = state === 'crouching', roll = state === 'rolling' ? p.rollProgress : 0;
     const ground = state === 'grounded' || low, climbing = state === 'climbing';

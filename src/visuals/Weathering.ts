@@ -82,8 +82,10 @@ export function weatherSurface(mat: THREE.MeshLambertMaterial | THREE.MeshStanda
         totalEmissiveRadiance += waRockSky*patina*seam*.104;
       } else if (vSurfacePaint < 3.5) {
         // Thin vertical run-off, broad damp patches and a few mineral flecks.
-        vec4 wash = texture2D(uPigment, vec2(along * .095, p.y * .022) + vec2(.11, .45));
-        vec4 brush = texture2D(uPigment, vec2(along, p.y + .10 * p.z) / 28.);
+        // A vertical streak collapses to a line on a horizontal slab.
+        vec2 runUV = mix(vec2(along * .095, p.y * .022), p.xz * .087, shelf);
+        vec4 wash = texture2D(uPigment, runUV + vec2(.11, .45));
+        vec4 brush = texture2D(uPigment, mix(vec2(along, p.y + .10 * p.z), p.zx, shelf) / 28.);
         float damp = smoothstep(.39, .64, .59 * wash.r + .41 * brush.r + (wash.g - .5) * .25);
         float lichen = smoothstep(.64, .79, site.r + (site.g - .5) * .18) * (.36 + .64 * shelf);
         diffuseColor.rgb *= mix(vec3(.54, .64, .70), vec3(1.04, 1.025, .97), damp);

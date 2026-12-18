@@ -13,7 +13,7 @@ function title() {
   const launch = button(), previous = button(), next = button(), clean = button(), back = button(), frame = { ...button(), textContent: "V 纯景" };
   const label = {textContent:''};
   const caption = {textContent:''};
-  const stops = Array.from({length:3}, () => ({...button(), setAttribute:vi.fn()}));
+  const stops = Array.from({length:9}, () => ({...button(), setAttribute:vi.fn()}));
   const nav = {
     querySelectorAll: () => [previous,next,clean,frame,back,...stops],
     querySelector: (selector:string) => selector === 'b' ? label : caption,
@@ -39,17 +39,25 @@ beforeEach(() => { vi.stubGlobal('document', new EventTarget()); });
 afterEach(() => { vi.unstubAllGlobals(); });
 
 describe('title viewing controls', () => {
-  it('cycles the three presets in both directions and restores title shortcuts on exit', () => {
+  it('cycles the highland and east presets in both directions and restores title shortcuts on exit', () => {
     const {vista, launch, next, previous, label, back} = title();
     expect(key('ArrowRight')).toBe(false);
     expect(key('KeyP')).toBe(true);
     expect(vista.active).toBe(true);
     expect(label.textContent).toBe('风过高原');
     expect(key('ArrowLeft')).toBe(true);
-    expect(label.textContent).toBe('远山云海');
+    expect(label.textContent).toBe('空中水庭');
+    previous.onclick();
+    expect(label.textContent).toBe('白汀湾');
+    previous.onclick();
+    expect(label.textContent).toBe('光隙船坞');
+    for (const name of ['逐云台地','倒悬街谷','树庭事务所','远山云海']) {
+      previous.onclick();
+      expect(label.textContent).toBe(name);
+    }
     previous.onclick();
     expect(label.textContent).toBe('寒湖映天');
-    next.onclick();
+    for (let i=0;i<7;i++) next.onclick();
     key('ArrowRight');
     expect(vista.index).toBe(0);
     back.onclick();
@@ -65,10 +73,10 @@ describe('title viewing controls', () => {
     launch.onclick();
     stops[2].onclick();
     expect(vista.index).toBe(2);
-    expect(caption.textContent).toBe('VISTA 03 / 03 · 旅人');
+    expect(caption.textContent).toBe('VISTA 03 / 09 · 旅人');
     frame.onclick();
     stops[1].onclick();
-    expect(caption.textContent).toBe('VISTA 02 / 03 · 纯景');
+    expect(caption.textContent).toBe('VISTA 02 / 09 · 纯景');
     expect(label.textContent).toBe('寒湖映天');
     expect('traveller' in vista.shot).toBe(false);
     key('ArrowLeft');
@@ -77,20 +85,21 @@ describe('title viewing controls', () => {
     expect(label.textContent).toBe(vista.shot.name);
   });
 
-  it('pairs labels with three distinct, stable camera poses', () => {
+  it('pairs labels with nine distinct, stable camera poses', () => {
     const {vista, label} = title();
     key('KeyP');
     const first = vista.shot;
     const views = new Set<string>();
-    for (let i=0; i<3; i++) {
+    for (let i=0; i<9; i++) {
       const {name,position,target,fov} = vista.shot;
       expect(name).toBe(label.textContent);
-      expect(target[1]).toBeGreaterThan(position[1]);
+      if(name==='空中水庭')expect(target[1]).toBeLessThan(position[1]);
+      else expect(target[1]).toBeGreaterThan(position[1]);
       expect(fov).toBeLessThan(70);
       views.add(position.join(','));
       key('ArrowRight');
     }
-    expect(views.size).toBe(3);
+    expect(views.size).toBe(9);
     expect(vista.shot).toBe(first);
   });
 

@@ -17,6 +17,8 @@ function knoll(dx: number, dz: number, rx: number, rz: number, rise: number, ske
 }
 
 function relief(x: number, z: number): number {
+  // Taper the old perimeter verge into the grade of the eastern concourse.
+  if (x >= 50) return 0;
   const side = Math.max(
     smooth(x, 38, 48), smooth(-x, 42, 48),
     smooth(-z, 42, 48), smooth(z, 34, 46),
@@ -27,7 +29,7 @@ function relief(x: number, z: number): number {
   // Stagger the two shoulders across the bend. The island appears to
   // the left of the first one before the boulders come into view.
   const roadside = smooth(Math.abs(x-roadX(z)), 4.55, 6.25);
-  return Math.max(verge,
+  return (1-smooth(x,41,50))*Math.max(verge,
     roadside * knoll(x+5.8, z+1.5, 5.1, 5.5, 2.15, .42),
     roadside * knoll(x-10.7, z-1.4, 4.8, 6.3, 2.26, -.21),
     smooth(x, 6, 11) * knoll(x-13.6, z-30, 9.9, 11.9, 3.47, -.29),

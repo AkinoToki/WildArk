@@ -4,6 +4,7 @@ import { canCombatUnitAct } from '../arts/ChemistryEngine';
 import { meadowHeight } from '../physics/MeadowReactions';
 import type { PhysicsWorld, SandboxBody } from '../physics/PhysicsWorld';
 import type { PlayerController } from '../player/PlayerController';
+import { SlugRig, slugTemplate } from '../visuals/SlugRig';
 import { EnemyModel } from '../visuals/EnemyModels';
 import { EnemyAI, ENEMY_LEASH, SLUG_LUNGE, type EnemyKind } from './EnemyAI';
 
@@ -67,11 +68,30 @@ class Fighter {
  * unobstructed ground slam can hit, after this tick's control effects resolve. */
 export class FieldEnemies {
   readonly riftGuards = [new Fighter('slug',-5.2,-33), new Fighter('slug',5.2,-33)];
-  private readonly units = [...this.riftGuards, new Fighter('slug',-13,32.5), new Fighter('guard',-24,34)];
+  private readonly guard = new Fighter('guard',-24,34);
+  private readonly units = [...this.riftGuards, new Fighter('slug',-13,32.5), this.guard];
   private readonly end = new THREE.Vector3();
   private readonly direction = new THREE.Vector3();
 
+  private slugReady?: Promise<void>;
+  private guardReady?: Promise<void>;
+
   constructor(private readonly physics: PhysicsWorld) {}
+
+  prepareGuard(load: () => Promise<THREE.Group>) {
+    return this.guardReady ??= load().then(scene => {
+      this.guard.model.installGuard(scene);
+    }).catch(error => console.warn('Using the field guard fallback',error));
+  }
+
+  prepareSlugs(load: () => Promise<THREE.Group>) {
+    return this.slugReady ??= load().then(scene => {
+      const template = slugTemplate(scene);
+      for (const unit of this.units) {
+        if (unit.ai.kind === 'slug') unit.model.installSlug(new SlugRig(template));
+      }
+    }).catch(error => console.warn('Using the field slug fallback',error));
+  }
 
   reset() {
     for (const unit of this.units) unit.reset(this.physics);

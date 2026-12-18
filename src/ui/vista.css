@@ -35,3 +35,20 @@
   .wa-title nav > div:not(.wa-view) { width:min(94vw,340px); }
   .wa-title nav > div:not(.wa-view) button { flex:1; padding:0; height:40px; }
 }
+.wa-title nav .wa-spots { min-width:0; overflow-x:auto; scrollbar-width:thin; }
+.wa-view-actions { flex:none; }
+@media (max-width:1450px) {
+  .wa-title nav .wa-spots button { padding:0 11px; font-size:13px; }
+  .wa-spots span { margin-right:6px; }
+}
+@media (max-width:1220px) {
+  .wa-title nav .wa-spots button { padding:0 9px; }
+  .wa-spots span { display:none; }
+}
+@media (max-width:1020px) {
+  .wa-title nav .wa-spots button { padding:0 11px; font-size:0; }
+  .wa-spots span { display:inline; font-size:13px; margin:0; }
+}
+@media (max-width:650px) {
+  .wa-title nav .wa-spots button { padding:0; }
+}

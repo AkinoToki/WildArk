@@ -1,0 +1,43 @@
+.wa-codex[open] { display:flex; }
+.wa-codex section { flex:none; }
+.wa-codex .wa-route-tab { display:none; }
+.wa-codex .wa-route-list {
+  width:354px; padding:24px 20px; background:#121e27f5; overflow:auto;
+  border-left:1px solid #ffffff24; color:white; scrollbar-width:thin;
+}
+.wa-route-list>div:first-child { display:grid; grid-template-columns:1fr auto; align-items:center; gap:12px; }
+.wa-route-list small { font:800 12px var(--font-mono); color:var(--yellow); letter-spacing:.04em; }
+.wa-route-list>div>small { grid-column:1/-1; font-size:11px; letter-spacing:.12em; }
+.wa-route-list h3 { margin:0; font-size:24px; letter-spacing:.08em; }
+.wa-route-list span { font:700 12px var(--font-mono); }
+.wa-route-list p { font-size:13px; color:#d2e2eb; margin:10px 0 20px; }
+.wa-codex .wa-route-list button {
+  font:600 14px var(--font-ui); width:100%; border:1px solid transparent;
+  text-align:left; background:#ffffff0f; padding:11px; align-items:center;
+}
+.wa-codex .wa-routes button {
+  display:grid; grid-template-columns:46px 1fr auto; gap:5px; margin-bottom:4px;
+  clip-path:var(--cut);
+}
+.wa-route-list em { font:500 12px/18px var(--font-ui); color:#bfced6; grid-column:2/-1; }
+.wa-route-list footer { display:flex; gap:5px; margin-top:18px; }
+.wa-codex .wa-route-list footer button { justify-content:center; }
+.wa-codex .wa-route-list button:disabled { cursor:default; color:#92b5b5; background:#0d1922; }
+.wa-route-list button:disabled :is(small,em) { color:inherit; }
+.wa-codex .wa-route-list button:enabled:is(:hover,:focus-visible) { border-color:var(--yellow); outline:none; }
+.wa-codex .wa-route-list button:enabled[aria-pressed=true] { color:var(--ink); background:var(--yellow); }
+.wa-route-list button[aria-pressed=true] :is(small,em) { color:inherit; }
+@media(max-width:790px) {
+  .wa-codex .wa-route-tab { display:block; justify-self:start; grid-column:1/-1; }
+  .wa-codex:not(.routes) .wa-route-list,.wa-codex.routes section>:not(header),
+  .wa-codex.routes header>:is(h2,.wa-codex-count,.wa-codex-meter) { display:none; }
+  .wa-codex.routes { flex-direction:column; }
+  .wa-codex.routes section { height:auto; }
+  .wa-codex.routes .wa-route-list { width:min(100%,414px); flex:1; padding:12px 14px; }
+}
+.wa-compass-mark.tracked { color:var(--yellow); background:#101b21cf; padding:1px 5px; line-height:13px; }
+.wa-route-cue { display:flex; align-items:center; gap:7px; color:#d0eef4; margin-top:7px; font-size:11px; }
+.wa-route-cue i { width:11px; height:12px; background:var(--yellow); clip-path:polygon(50% 0,100% 100%,50% 73%,0 100%); }
+.wa-route-cue b { color:white; font:700 12px var(--font-mono); }
+.wa-route-cue span { margin-left:auto; color:#cedce2; }
+.wa-route-cue[hidden] { display:none; }

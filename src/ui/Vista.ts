@@ -42,6 +42,7 @@ export class Vista {
     const go = (index: number) => {
       this.index = (index + vistas.length) % vistas.length;
       render();
+      stops[this.index].scrollIntoView?.({inline:'nearest',block:'nearest'});
       if (stops.includes(document.activeElement as HTMLButtonElement)) stops[this.index].focus();
     };
     stops.forEach((button,i) => button.onclick = () => go(i));

@@ -150,7 +150,7 @@ export class HighlightBloom {
     u.clipToWorld.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse);
     u.worldToSun.value.copy(sun.shadow.matrix);
     u.eye.value.setFromMatrixPosition(camera.matrixWorld);
-    u.lightDir.value.copy(sun.position).normalize();
+    u.lightDir.value.subVectors(sun.position,sun.target.position).normalize();
     this.combine.uniforms.airTint.value.copy(sun.color).multiplyScalar(
       sun.shadow.map ? .176 * Math.min(1, sun.intensity / 4) * (1-cloudUniforms.waDeck.value.w*.86) * (1-cloudUniforms.waDeck.value.z*.81) : 0);
     this.quad.material = this.bright;

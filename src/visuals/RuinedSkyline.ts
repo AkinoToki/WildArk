@@ -1,17 +1,22 @@
-import { cloudLight } from './CloudLight';
+import { EAST_SHIFT } from '../east/Horizon';
+import { skyField } from './SkyField';
 import * as THREE from 'three';
 import { landscapeLod } from './LandscapeLod';
 import ruinsUrl from '../assets/HighriseRuins.webp?url';
 import { reflectInLake } from './LakeReflection';
 import valleyAir from './ValleyAir.glsl?raw';
 
-// Bearing from north, distance, height, atlas tile, depth layer.
+// Bearing from north, distance, height, atlas tile, depth layer, optional local origin X.
 // The first two buildings flank the lake and are reflected in its surface.
 const districts = [
   [-29, 101, 79, 0, 0], [-52, 135, 74, 1, 1], [-6, 142, 48, 1, 1],
-  [37, 136, 80, 2, .85], [62, 104, 39, 1, .15],
-  [107, 110, 62, 0, .15], [135, 143, 64, 1, 1],
+  [37, 136, 80, 2, .85], [78, 111, 61, 1, .15, EAST_SHIFT],
+  [107, 129, 77, 0, .15, EAST_SHIFT], [135, 143, 64, 1, 1],
   [190, 119, 68, 2, .45], [217, 137, 52, 1, .9], [271, 126, 60, 2, .6],
+  // Office windows look out over the southern districts. Leave the northern
+  // opening clear for the floating islands and the white ring.
+  [187, 108, 50, 0, .77, 67], [150, 139, 74, 2, .81, 95],
+  [114, 135, 47, 1, .74, 114], [61, 139, 53, 2, .93, EAST_SHIFT],
 ] as const;
 
 export interface SkylineReflection {
@@ -93,7 +98,7 @@ export function buildSkylineGeometry(): THREE.BufferGeometry {
   const normals: number[] = [];
   const box = new THREE.BoxGeometry();
   const p = new THREE.Vector3(), n = new THREE.Vector3(), frame = new THREE.Matrix4();
-  for (const [bearing, radius, height, tile, layer] of districts) {
+  for (const [bearing, radius, height, tile, layer, originX = 0] of districts) {
     const a = THREE.MathUtils.degToRad(bearing);
     const back = new THREE.Vector3(Math.sin(a),0,-Math.cos(a));
     const right = new THREE.Vector3(Math.cos(a),0,Math.sin(a));
@@ -103,7 +108,7 @@ export function buildSkylineGeometry(): THREE.BufferGeometry {
         .setY(-6+height*v).multiplyScalar(scale);
     };
     function vertex(u: number, v: number, depth: number) {
-      positions.push(p.x,p.y,p.z);
+      positions.push(p.x+originX,p.y,p.z);
       normals.push(n.x,n.y,n.z);
       uv.push((tile + .002 + .996 * u) / 3, .012 + .988 * v);
       layers.push(layer + depth * .018);
@@ -170,13 +175,11 @@ export function addRuinedSkyline(scene: THREE.Scene, lighting: Record<string, TH
         gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.);
       }`,
     fragmentShader: `
-      uniform sampler2D uAtlas, uNoise, uPigment;
-      uniform vec3 uZenith, uHorizon, uSunColor, uSunDir;
-      uniform float uTime, uDusk, uNight;
+      uniform sampler2D uAtlas;
       varying float vLayer, vRib;
       varying vec2 vUv;
       varying vec3 vWorld;
-      ${cloudLight}
+      ${skyField}
       ${valleyAir}
       float windowDistance(vec2 offset) {
         vec2 d = abs(offset) / vec2(.012, .005);
@@ -257,7 +260,7 @@ export function addRuinedSkyline(scene: THREE.Scene, lighting: Record<string, TH
           facade = iron * mix(vec3(.42,.53,.79),vec3(1.),sunbreak) * (1.-.91*uNight);
         }
         vec3 color = throughValley(facade, vWorld, vLayer);
-        gl_FragColor = vec4(color, 1.);
+        gl_FragColor = vec4(intoSky(color,vWorld), 1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,

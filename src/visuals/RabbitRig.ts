@@ -134,8 +134,8 @@ export class RabbitRig {
     this.pivot.rotation.set(2*PI*smoothstep(roll,.12,.89),0,.15*m.curl*sin(2*PI*roll));
     this.pivot.position.set(0,.36,0);
     const planted = p.locomotion === 'grounded' || p.locomotion === 'crouching';
-    if (!planted) this.stance.reset();
-    if (down || roll > 0 || planted) this.groundSkin(roll > 0, planted, dt);
+    if (!planted || m.seated) this.stance.reset();
+    if (down || roll > 0 || (planted && !m.seated)) this.groundSkin(roll > 0, planted, dt);
     // The hinges bank as one surface. A quick flare near full extension
     // catches the air, then the tips settle into a slower shared flex.
     const bank = m.bank*m.glide;
@@ -148,7 +148,7 @@ export class RabbitRig {
       wing.rotation.z = bank+s*(-.11+.05*sin(3.8*this.time)-.72*(1-m.glide)+.24*flare);
     }
     p.staffGroup.visible = !down && m.curl < .94;
-    if (!down) this.grip.update(dt,turn,this.time);
+    if (!down && !m.seated) this.grip.update(dt,turn,this.time);
     this.arc.update(m,p.staffGroup,p.castSocket,p.activePhase);
     this.wake.update(dt,p,this.sails,p.locomotion === 'riding' ? m.ride : m.glide);
   }

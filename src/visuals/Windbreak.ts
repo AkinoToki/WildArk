@@ -1,3 +1,4 @@
+import { EAST_SHIFT } from '../east/Horizon';
 import { boughs } from './Boughs';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -86,16 +87,17 @@ export function createWindbreak(light: Record<string, THREE.IUniform>, atlas?: T
   tree(-54,19,13,.36);
   tree(-12,-55,9.5,.04);
   tree(32,-56,12.7,-.21);
-  tree(55,18,13,.38);
+  tree(55+EAST_SHIFT,18,13,.38);
   tree(16,54,10,.32);
   // Narrow groups of lower scrub obscure sections of the concrete parapet.
   for (const [x,z] of [[-48.8,-32],[-48.8,-17],[-48.8,7],[-48.8,34],
-    [-39,-48.8],[-14,-48.8],[-2,-48.8],[15,-48.8],[37,-48.8],[48.8,28],[37,48.8]]) {
+    [-39,-48.8],[-14,-48.8],[-2,-48.8],[15,-48.8],[37,-48.8],[48.8+EAST_SHIFT,28],[37,48.8],[76,48.8],[123,48.8],[159,48.8],[89,-48.8]]) {
     for (let i = 0; i < 11; i++) {
       const offset = (rand()-.5)*15, size = 1.35+rand()*4.3;
       const height = 2.45 + size * (.10 + .18*rand());
-      cluster(x+(Math.abs(x)>48 ? 0 : offset),height,
-        z+(Math.abs(z)>48 ? 0 : offset),size,.31+.26*rand(),4);
+      const lateral = Math.abs(z) > 48;
+      cluster(x+(lateral ? offset : 0),height,
+        z+(lateral ? 0 : offset),size,.31+.26*rand(),4);
     }
   }
   // A younger tree has taken root just above the cut in the north wall.
@@ -124,8 +126,9 @@ function windblownLeaves(light: Record<string, THREE.IUniform>): THREE.Mesh {
   geometry.instanceCount = 92;
   geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(-26,6,-16),44);
   return new THREE.Mesh(geometry, new THREE.ShaderMaterial({
-    uniforms: {...light, uFieldWeather:fieldWeather}, side: THREE.DoubleSide, forceSinglePass: true,
+    fog:true, uniforms: {...light, uFieldWeather:fieldWeather,...THREE.UniformsUtils.clone(THREE.UniformsLib.fog)}, side: THREE.DoubleSide, forceSinglePass: true,
     vertexShader: `
+      #include <fog_pars_vertex>
       uniform vec4 uFieldWeather;
       varying vec2 vFold;
       void main(){
@@ -151,10 +154,13 @@ function windblownLeaves(light: Record<string, THREE.IUniform>): THREE.Mesh {
         vFold = vec2(fold+.5*position.x,seed);
         float scale = smoothstep(0.,.13,t)*(1.-smoothstep(.76,1.,t));
         scale *= (.54+.59*seed)*(id<74.?1.:.62);
-        gl_Position = projectionMatrix*viewMatrix*vec4(root+scale*p,1.);
+        vec4 mvPosition=viewMatrix*vec4(root+scale*p,1.);
+        gl_Position=projectionMatrix*mvPosition;
+        #include <fog_vertex>
       }`,
     fragmentShader: `
       varying vec2 vFold;
+      #include <fog_pars_fragment>
       uniform vec3 uSunColor;
       uniform float uNight;
       void main(){
@@ -163,6 +169,7 @@ function windblownLeaves(light: Record<string, THREE.IUniform>): THREE.Mesh {
         gl_FragColor = vec4(leaf*uSunColor*(1.-.9*uNight),1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
+        #include <fog_fragment>
       }`,
   }));
 }

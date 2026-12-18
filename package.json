@@ -10,6 +10,7 @@
     "build:offline": "npm run build -- --mode offline && node scripts/offline.mjs",
     "textures": "node scripts/refresh-atlases.mjs",
     "preview": "vite preview",
+    "review": "python scripts/art-review.py",
     "test": "vitest run"
   },
   "dependencies": {

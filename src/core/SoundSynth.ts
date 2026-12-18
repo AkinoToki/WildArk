@@ -63,6 +63,17 @@ export class SoundSynth {
     this.layer(ctx, 'sine', f * 1.5, f * 1.5, .15, .13, .04);
   }
 
+  /** A brief three-note answer from the old navigation lights. */
+  public playPassage():void {
+    const ctx=this.ensureContext();
+    if(!ctx)return;
+    for(const [i,f] of [293.66,440,659.25].entries()) {
+      this.layer(ctx,'sine',f*.99,f,1.52,.14,.14+i*.25);
+      this.layer(ctx,'sine',f*2,f*2,.51,.044,.16+i*.25);
+    }
+    this.layer(ctx,'sine',110,146.83,2.14,.12,.32);
+  }
+
   public playWindup(kind: 'slug' | 'guard'): void {
     const ctx = this.ensureContext();
     if (!ctx) return;

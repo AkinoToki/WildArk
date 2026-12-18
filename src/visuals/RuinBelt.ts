@@ -1,3 +1,4 @@
+import { EAST_SHIFT } from '../east/Horizon';
 import { LedgeIvy, swayIvy } from './LedgeIvy';
 import { SurfacePaint, weatherSurface } from './Weathering';
 import * as THREE from 'three';
@@ -391,7 +392,7 @@ export function createRuinBelt(lamps: THREE.MeshStandardMaterial): THREE.Group {
     tree(...p(-17.51, 0.30, -1.92), 2.48, 0.27);
   }
 
-  function finish(angle: number): void {
+  function finish(side: number): void {
     const geo = new THREE.BufferGeometry();
     growth.append(geo,batch.positions,batch.colors,batch.paint);
     growth = new LedgeIvy(true);
@@ -400,7 +401,8 @@ export function createRuinBelt(lamps: THREE.MeshStandardMaterial): THREE.Group {
     geo.setAttribute('surfacePaint', new THREE.Uint8BufferAttribute(batch.paint, 1));
     geo.computeVertexNormals();
     const mesh = new THREE.Mesh(geo, mat);
-    mesh.rotation.y = angle;
+    mesh.rotation.y = side * Math.PI / 2;
+    if (side === 3) mesh.position.x = EAST_SHIFT;
     mesh.castShadow = mesh.receiveShadow = true;
     swayIvy(mesh);
     landscapeLod(mesh, nearOnly);
@@ -461,7 +463,7 @@ export function createRuinBelt(lamps: THREE.MeshStandardMaterial): THREE.Group {
         ridge(-30, 20, 9);
         break;
     }
-    finish(side * Math.PI / 2);
+    finish(side);
   }
 
   const bulbs = new THREE.InstancedMesh(new THREE.BoxGeometry(0.72, 0.22, 0.12), lamps, lampPositions.length);

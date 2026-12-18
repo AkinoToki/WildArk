@@ -11,7 +11,10 @@ const mix = (a:Point,b:Point,t:number): Point =>
 // A face is sampled from left to right and from its lip down the wall.
 // The tangent sets leaf orientation even on a sloping, rotated rock edge.
 export class LedgeIvy {
-  constructor(private readonly distant = false) {}
+  // Optional cut points let a large garden remove complete leaves while
+  // retaining their supporting strand. Offsets are local vertex counts.
+  constructor(private readonly distant = false,
+    private readonly mark?:(end:number,strand:number,leafLength?:number)=>void) {}
 
   private points: number[] = [];
   private pigment: number[] = [];
@@ -64,6 +67,7 @@ export class LedgeIvy {
     const leader = Math.floor(long*count);
     const second = leader>count*.5 ? leader-3 : leader+3;
     for (let i=0;i<count;i++) {
+      const strand = this.points.length/3;
       const u = (i+.13+.74*roll())/count, phase = 6.28*roll();
       const trail = Math.max(.1,1-Math.abs(u-long)*1.39);
       const reach = i===leader ? 1 : i===second ? .43+.38*roll() : trail*(.27+.64*roll());
@@ -90,6 +94,7 @@ export class LedgeIvy {
         const h = offset(prev,w,0,0), k = offset(p,w,0,0);
         this.tri(prev,p,k,0x465733,1,tension,flex,flex);
         this.tri(prev,k,h,0x465733,1,tension,flex,tension);
+        this.mark?.(this.points.length/3,strand);
         prev=p;
         tension=flex;
         if (t>.52 && roll()<.24 && j!==n) continue;
@@ -106,6 +111,7 @@ export class LedgeIvy {
         if (this.distant) {
           this.tri(p,tip,top,tone,value*1.17,flex);
           this.tri(p,low,tip,tone,value*.76,flex);
+          this.mark?.(this.points.length/3,strand,length);
           continue;
         }
         const vein = offset(mix(p,tip,.51),0,.02,.15*length);
@@ -114,6 +120,7 @@ export class LedgeIvy {
           this.tri(top,vein,tip,tone,value*1.31,flex);
           this.tri(p,low,vein,tone,value*.7,flex);
           this.tri(low,tip,vein,tone,value*.88,flex);
+          this.mark?.(this.points.length/3,strand,length);
           continue;
         }
         const shoulder = blade(.86,.24+droop,.27), heel = blade(.15,.72+droop*.52,.26);
@@ -122,6 +129,7 @@ export class LedgeIvy {
         this.tri(p,low,vein,tone,value*.68,flex);
         this.tri(low,heel,vein,tone,value*.76,flex);
         this.tri(heel,tip,vein,tone,value*.91,flex);
+        this.mark?.(this.points.length/3,strand,length);
       }
     }
   }

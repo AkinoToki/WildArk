@@ -1,5 +1,8 @@
 import { experiments } from '../core/Experiments';
 import './codex.css';
+import { mountRoutes } from './RouteDesk';
+import type { Tracking, RouteState } from './FieldRoute';
+import type { Vector3 } from 'three';
 
 /** Only the featured reactions count here. The HUD also tracks other finds. */
 export function readCodex(discovered: ReadonlySet<string>) {
@@ -13,17 +16,21 @@ export function readCodex(discovered: ReadonlySet<string>) {
 export class DiscoveryCodex {
   private readonly trigger = document.createElement('button');
   private readonly panel = document.createElement('dialog');
+  private readonly renderRoutes: ReturnType<typeof mountRoutes>;
+  tracking:Tracking = 'auto';
+
   onToggle?: (open: boolean) => void;
 
-  constructor(app: HTMLElement, private readonly discovered: ReadonlySet<string>) {
+  constructor(app: HTMLElement, private readonly discovered: ReadonlySet<string>,
+    private readonly readRoute: () => {state:RouteState;feet:Vector3}) {
     const status = app.querySelector('#wa-core-status')!;
     const count = app.querySelector('#wa-combos')!;
     const { trigger, panel } = this;
     trigger.type = 'button';
     trigger.className = 'wa-codex-tab';
-    trigger.title = '打开 PRTS 实验手册 [J]';
+    trigger.title = '外勤路线与实验手册 [J]';
     trigger.setAttribute('aria-haspopup','dialog');
-    trigger.setAttribute('aria-label','打开 PRTS 实验手册');
+    trigger.setAttribute('aria-label','外勤路线与实验手册');
     trigger.setAttribute('aria-expanded','false');
     trigger.setAttribute('aria-keyshortcuts','J');
     trigger.innerHTML = '<kbd>J</kbd>';
@@ -44,6 +51,7 @@ export class DiscoveryCodex {
         </header>
         <ol tabindex="0" aria-label="实验线索与发现"></ol>
       </section>`;
+    this.renderRoutes = mountRoutes(panel, id => { this.tracking=id; this.close(); });
     app.append(panel);
     for (const node of [trigger,panel]) {
       for (const type of ['pointerdown','pointerup','mousedown','mouseup','click']) {
@@ -75,6 +83,8 @@ export class DiscoveryCodex {
         <div><b>${title}</b><p>${text}</p></div>
         <i role="img" aria-label="${done ? '已发现' : '待发现'}"></i>
       </li>`).join('');
+    const {state,feet} = this.readRoute();
+    this.renderRoutes(state,feet,this.tracking);
     this.panel.showModal();
     this.trigger.setAttribute('aria-expanded','true');
     this.onToggle?.(true);

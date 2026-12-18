@@ -16,7 +16,21 @@ export class OperatorSwitch {
 
   constructor(private readonly load: () => Promise<Rig>) {}
 
-  get asAstra() { return !!this.current; }
+  private guide?: Rig;
+  get asGuide() { return !!this.guide; }
+  toggleGuide(rig: Rig) {
+    if (this.pending) return;
+    if (this.guide) {
+      this.guide.deactivate();
+      this.guide = undefined;
+      this.current?.activate();
+    } else {
+      this.current?.deactivate();
+      this.guide = rig;
+      rig.activate();
+    }
+  }
+  get asAstra() { return !!this.current && !this.guide; }
   get pending() { return this.wanted && !this.rig; }
 
   cancel() {
@@ -25,6 +39,7 @@ export class OperatorSwitch {
   }
 
   toggle() {
+    if (this.guide) return;
     this.wanted = !this.wanted;
     this.failed = false;
     if (this.wanted && !this.rig && !this.loading) {
@@ -45,7 +60,7 @@ export class OperatorSwitch {
       this.failed = false;
       return 'failed';
     }
-    if (this.pending || this.wanted === this.asAstra) return;
+    if (this.guide || this.pending || this.wanted === this.asAstra) return;
     if (this.wanted) {
       this.rig!.activate();
       this.current = this.rig;
@@ -57,6 +72,6 @@ export class OperatorSwitch {
   }
 
   update(dt: number, sun: Color, base: { update(dt:number, sun:Color):void }) {
-    (this.current ?? base).update(dt,sun);
+    (this.guide ?? this.current ?? base).update(dt,sun);
   }
 }

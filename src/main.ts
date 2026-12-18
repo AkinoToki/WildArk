@@ -1,7 +1,16 @@
 import type { AstraArts } from './player/AstraArts';
 import type { AstraArtsHud } from './ui/AstraArtsHud';
 import { addRouteVerge } from './visuals/RouteVerge';
-import { FieldRecords, formatBest } from './core/FieldRecords';
+import { BowlingHud, inBowlingLane } from './ui/BowlingHud';
+import { EAST_SEAM } from './east/Bounds';
+import { WhaleTrail, stations as passageSites } from './east/WhaleTrail';
+import { CourtView } from './east/CourtView';
+import { WhaleView } from './east/WhaleView';
+import { Letters, eastStart } from './east/Letters';
+import type { EastLine } from './east/EastLine';
+import { EastHud } from './ui/EastHud';
+import { BOWLING_RESET } from './sandbox/BowlingTrial';
+import { FieldRecords } from './core/FieldRecords';
 import { defaultGraphics, loadGraphics, FramePacer, RenderScale } from './core/GraphicsSettings';
 import { GraphicsPanel } from './ui/GraphicsPanel';
 import { SpeedFringe } from './visuals/SpeedFringe';
@@ -29,6 +38,7 @@ import { OperatorSwitch } from './player/OperatorSwitch';
 import { PlayerController } from './player/PlayerController';
 import { LakeHud } from './ui/LakeHud';
 import { ContextHint } from './ui/ContextHint';
+import { waypoint } from './ui/FieldRoute';
 import { DiscoveryCodex } from './ui/DiscoveryCodex';
 import { FlightHud } from './ui/FlightHud';
 import { HighlandHud } from './ui/HighlandHud';
@@ -53,12 +63,17 @@ import type { OperatorRig } from './visuals/OperatorRig';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import rabbitUrl from './assets/characters/wildark-rabbit/Web/WildArk-Rabbit-Web.glb?url';
+import guardUrl from './assets/characters/wildark-guard/Web/WildArk-Guard-Web.glb?url';
+import slugUrl from './assets/characters/wildark-slug/Web/WildArk-Slug-Web.glb?url';
+import type { FieldGuide } from './player/FieldGuide';
+import adminUrl from './assets/characters/wildark-admin/Web/WildArk-Admin-Web.glb?url';
 import astraUrl from './assets/characters/wildark-astra/Web/WildArk-Astra-Web.glb?url';
 import { modelUrl } from './core/ModelAsset';
 import { AstraSupplies } from './combat/AstraSupplies';
 import { FieldEnemies } from './combat/FieldEnemies';
-import { AstraEncounter } from './combat/AstraEncounter';
-import { atAstraAnchor, retryAstra, startAtAstra } from './combat/AstraRetry';
+import { AstraEncounter, astraLanding } from './combat/AstraEncounter';
+import { recoverField } from './sandbox/FieldRecovery';
+import { atAstraAnchor, canRetryAstra, retryAstra, startAtAstra } from './combat/AstraRetry';
 import { AstraHud } from './ui/AstraHud';
 import { RabbitRig } from './visuals/RabbitRig';
 import { ImpactFeedback } from './visuals/ImpactFeedback';
@@ -99,9 +114,15 @@ async function bootstrap(): Promise<void> {
   let fringe: SpeedFringe | undefined;
   let painted = false;
   let redraw = false;
+  const reviewing = import.meta.env.DEV && import.meta.env.MODE === 'review';
+  let renderStep = true;
   function draw(dt: number, view = camera, speed = 0): void {
+    if (reviewing && !renderStep) return;
     const next = scale.sample(dt,settings.fps);
     if (next !== undefined) renderer.setPixelRatio(next);
+    atmosphere.focusShadows(view.position.x);
+    foliage.focusView(view.position);
+    plants.focusView(view.position);
     rainField.update(dt,view,weather.state,highEffects);
     falls.update(dt,view,weather.state);
     if (bloom) {
@@ -202,8 +223,10 @@ async function bootstrap(): Promise<void> {
   const arena = new SandboxArena(scene, physics, mats);
   foliage.shadeStructures(addRouteVerge(scene,mats));
   const enemies = new FieldEnemies(physics);
+  const loadGuard = async () => (await characterLoader.loadAsync(await modelUrl(guardUrl))).scene;
+  const loadSlug = async () => (await characterLoader.loadAsync(await modelUrl(slugUrl))).scene;
   const operatorLighting = { sun: atmosphere.sunLight, flash: feedback.light, lights: feedback.lights };
-  const astraHud = new AstraHud(app, scene);
+  const astraHud = new AstraHud(app, scene, records);
   const loadAstra = astraModels(async progress => characterLoader.loadAsync(await modelUrl(astraUrl),progress));
   const astra = new AstraEncounter(physics, async progress => {
     const [asset,{ AstraRig }] = await Promise.all([
@@ -215,10 +238,33 @@ async function bootstrap(): Promise<void> {
   const supplies = new AstraSupplies(physics);
   const lakeHud = new LakeHud(app);
   const flightHud = new FlightHud(app);
-  const codex = new DiscoveryCodex(app,hud.discoveredCombos);
   const contextHint = new ContextHint(app,physics);
+  const bowlingHud = new BowlingHud(app,physics);
   const highlandHud = new HighlandHud(app);
   const highlands = new HighlandTrials();
+  const journal=new Letters();
+  const trail=new WhaleTrail();
+  const whaleView=new WhaleView();
+  const courtView=new CourtView();
+  function stopViewing() {
+    whaleView.close();
+    courtView.close();
+    eastHud.viewing(false);
+  }
+  const eastHud=new EastHud(app);
+  let east: EastLine | undefined;
+  let eastLoading=false, fromEast=false;
+  // Keep the old title's first paint independent of the four new districts.
+  function enterEast() {
+    if(east || eastLoading) return;
+    eastLoading=true;
+    void import('./east/EastLine').then(({EastLine})=>{
+      east=new EastLine(physics,mats,characterLoader,atmosphere.skyUniforms);
+    }).catch(error=>{
+      console.error('East line unavailable',error);
+      hud.pushLog('未能载入东线旧城，请刷新后重试');
+    });
+  }
   const highlandBeacons = new HighlandBeacons(scene);
   const machines = new LakeMachinery(scene);
   const trial = new LakeTrial();
@@ -244,6 +290,11 @@ async function bootstrap(): Promise<void> {
     foliage.wind.reset();
     sound.reset();
     arena.rebuild();
+    journal.reset();
+    trail.reset();
+    stopViewing();
+    eastHud.reset();
+    east?.reset();
     enemies.reset();
     astra.reset();
     records.resetFight();
@@ -264,6 +315,20 @@ async function bootstrap(): Promise<void> {
   resetArena();
 
   const player = new PlayerController(scene, camera, physics, energy, sound);
+  const skyTarget = arena.landmarks.find(mark=>mark.id==='sky')!.position;
+  function routeState() {
+    const guard = enemies.riftGuards.find((enemy,index) =>
+      !highlands.world.destroyedByGameplay.has(`rift.guard.${index}`) && !enemy.body.state.destroyed);
+    return {
+      trials:highlands, lake:trial, east:journal, trail, core:highlands.world.skyReward, sky:skyTarget, anchor:astraLanding,
+      rotor:arena.rotor.mesh.position, wall:arena.riftWall.mesh.position,
+      slope:BOWLING_RESET, bowling:bowlingHud.personalBest,
+      guard:guard?.body.mesh.position, bossWon:!!astra.unit?.state.destroyed,
+      bossActive:!!astra.unit && !astra.unit.state.destroyed, flight:player.flight.unlocked,
+    };
+  }
+  const codex = new DiscoveryCodex(app,hud.discoveredCombos, () => ({state:routeState(),feet:player.position}));
+  let guide: FieldGuide | undefined;
   const operators = new OperatorSwitch(async () => {
     const [asset,{AstraOperator},{AstraArts},{AstraArtsHud}] = await Promise.all([
       loadAstra(),import('./visuals/AstraOperator'),import('./player/AstraArts'),import('./ui/AstraArtsHud'),
@@ -354,7 +419,20 @@ async function bootstrap(): Promise<void> {
     player.setPhase('cryo');
   }
 
+  function startAtEast() {
+    player.position.copy(eastStart);
+    player.yaw=-.85;
+    player.pitch=-.095;
+    player.group.rotation.y=player.yaw;
+    player.group.position.copy(player.position);
+    camera.position.set(54.5,1.86,37.4);
+    camera.lookAt(76,1.75,14);
+    codex.tracking='east';
+  }
+
   hud.onStartClick = (start) => {
+    player.seated=false;
+    enterEast();
     void prepareVfxMasks();
     void import('./visuals/FieldEffects').then(({ FieldEffects }) => {
       effects ??= new FieldEffects(physics);
@@ -362,12 +440,20 @@ async function bootstrap(): Promise<void> {
     }).catch(error => console.warn('Field effects unavailable', error));
     // Keep title-screen lighting changes out of the field reaction log.
     hud.clearTransient();
-    destination = start;
+    fromEast=start==='east';
+    void Promise.all([import('./player/FieldGuide'),modelUrl(adminUrl).then(url=>characterLoader.loadAsync(url))])
+      .then(([{FieldGuide},asset])=>{
+        guide=new FieldGuide(app,scene,asset,player,operatorLighting,start);
+        if (guide.recruited) hud.pushLog('U　切换管理员');
+      }).catch(error=>{ console.warn(error);hud.pushLog('管理员载入失败'); });
+    destination = start==='east'?'field':start;
+    codex.tracking = start==='astra' ? 'free' : 'auto';
     player.flight.configure(destination,trial.online);
     player.group.visible = true;
     camera.fov = settings.fov;
     camera.updateProjectionMatrix();
-    if (start === 'lake') startAtLake();
+    if (fromEast) startAtEast();
+    else if (start === 'lake') startAtLake();
     else if (start === 'astra') startAtAstra(astra, player);
     else camera.position.set(.35, 4.55, 29.78);
     player.group.position.copy(player.position);
@@ -375,10 +461,10 @@ async function bootstrap(): Promise<void> {
     input.requestLock();
     sound.playUiSwitch();
     if (records.astraUnlocked) hud.pushLog('B　切换干员 · Astra 已解锁');
-    if (start === 'field') hud.pushLog('C 蹲行　V 翻滚　向前贴墙攀爬　H 查看操作');
+    if (fromEast) hud.pushLog(trail.unlocked?'P 观鲸　·　J 路线图':'给明年的信　·　找四只黄匣　J 候鲸航线');
+    if (start === 'field') hud.pushLog('WASD 移动　J 选择路线　H 查看操作');
     if (start === 'astra') hud.pushLog('星矢贴身时按 Space 闪避，或用凝霜打断蓄力');
     if (!(rig instanceof RabbitRig)) hud.pushLog('兔耳干员载入失败，已启用备用模型');
-    else if (start === 'field') hud.pushLog('在 Z-05 靠近蓝色晶体，按 F 挑战 Astra');
   };
 
   hud.onSelectPhaseFromWheel = (phase) => {
@@ -400,6 +486,7 @@ async function bootstrap(): Promise<void> {
 
   hud.onPreviewDefeat = () => { graphics.close(); input.queueDefeatPreview(); };
   let restoreLook = false;
+  input.onEscapePressed=stopViewing;
   input.onCodexPressed = () => {
     if (!hud.isTitleVisible() && !graphics.open) codex.toggle();
   };
@@ -409,6 +496,7 @@ async function bootstrap(): Promise<void> {
     pacer.reset();
     input.clearHeldInputs();
     if (open) {
+      stopViewing();
       hud.setWheelOpen(false, player.activePhase);
       restoreLook = input.isPointerLocked();
       input.exitLock();
@@ -429,6 +517,20 @@ async function bootstrap(): Promise<void> {
     input.clearHeldInputs();
   });
 
+  function retryInput() {
+    operators.cancel();
+    astral?.reset();
+    records.resetFight();
+    input.clearHeldInputs();
+    hud.clearTransient();
+    effects?.reset();
+    feedback.reset();
+    sound.reset();
+    playerWaterRippleTimer = 0;
+    sound.playUiSwitch();
+    return input.sample(0);
+  }
+
   // 5. Main Simulation & Rendering Loop
   let lastTime = performance.now();
   let titleTime = 0;
@@ -437,7 +539,7 @@ async function bootstrap(): Promise<void> {
 
   function frame(now: number): void {
     if (document.hidden || !pacer.accept(now,settings.fps)) {
-      requestAnimationFrame(frame);
+      queueFrame();
       return;
     }
     const elapsed = Math.max(0, (now - lastTime) / 1000);
@@ -447,7 +549,7 @@ async function bootstrap(): Promise<void> {
     // Reading should never cost the operator a hit or run down a timed relay.
     if (codex.open || (graphics.open && !hud.isTitleVisible())) {
       if (redraw) draw(0);
-      requestAnimationFrame(frame);
+      queueFrame();
       return;
     }
     let snap = input.sample(rawDt);
@@ -470,7 +572,11 @@ async function bootstrap(): Promise<void> {
     }
 
     // Keep the 4.6 s sky blend independent of the simulation timestep clamp.
-    if (hud.vista.active || !hud.isTitleVisible()) void prepareSurfaces();
+    if (hud.vista.active || !hud.isTitleVisible()) {
+      void prepareSurfaces();
+      void enemies.prepareSlugs(loadSlug);
+      void enemies.prepareGuard(loadGuard);
+    }
     updateSurfaces(rawDt);
     updateVfxMasks(rawDt);
     weather.update(elapsed);
@@ -481,6 +587,20 @@ async function bootstrap(): Promise<void> {
     setGroundWeather(weather.state, atmosphere.liveHorizonColor);
     water.setWeather(weather.state);
     arena.updateDecor(rawDt, hud.isTitleVisible());
+    const onTitle=hud.isTitleVisible();
+    const shot=hud.vista.active ? hud.vista.shot : titleShots[hud.desk.preview];
+    const viewsEast=onTitle && shot.position[0]>=EAST_SEAM;
+    if(viewsEast) enterEast();
+    const daylight=THREE.MathUtils.smoothstep(atmosphere.sunLight.intensity,1.22,4.5);
+    const mayWatch=!onTitle && !!east && !astra.engaged && !astra.pending && player.hp>0 &&
+      player.position.x>=EAST_SEAM && (player.locomotion==='grounded'||player.locomotion==='crouching');
+    const seated=courtView.frame(player,snap,rawDt,camera.aspect,mayWatch && !whaleView.active && !operators.pending);
+    const watching=seated ?? whaleView.frame(snap,rawDt,camera.aspect,mayWatch && trail.unlocked,east?.orbitTime);
+    eastHud.viewing(!!watching,!!seated);
+    if (watching) guide?.hide();
+    if(!onTitle && snap.watchPressed && !watching && (!mayWatch || !trail.unlocked)) {
+      hud.pushLog(!trail.unlocked ? '按 J 追踪候鲸航线，恢复三处航标后可观鲸' : '在东线旧城安全落地后按 P 观鲸');
+    }
     water.update(
       rawDt,
       atmosphere.liveHorizonColor,
@@ -491,16 +611,29 @@ async function bootstrap(): Promise<void> {
     foliage.update(rawDt, player.position, atmosphere.liveSunColor, atmosphere.hemiLight.color, atmosphere.liveSunDir);
 
     plants.update(foliage.windTime, player.position, atmosphere.liveSunColor, atmosphere.hemiLight.color, atmosphere.liveSunDir);
+    if(watching){
+      east?.update(journal,trail,foliage.windTime,rawDt,daylight,weather.state.rain,watching,null);
+      const wasVisible=player.group.visible;
+      if(seated) operators.update(rawDt,atmosphere.liveSunColor,rig);
+      else player.group.visible=false;
+      draw(elapsed,watching);
+      player.group.visible=wasVisible;
+      queueFrame();
+      return;
+    }
     if (hud.isTitleVisible()) {
       updateLakeVisuals();
       if (!hud.vista.active) titleTime += Math.min(elapsed, .1);
       const preview = hud.desk.preview;
       astraHud.showAnchor(!hud.vista.active && preview === 'astra', titleTime);
-      frameVista(camera, player.group, hud.vista.active ? hud.vista.shot : titleShots[preview], titleTime);
+      const previewFrame=viewsEast && !east ? titleShots.field : shot;
+      player.seated='seated' in previewFrame && previewFrame.seated===true;
+      frameVista(camera,player.group,previewFrame,titleTime);
+      east?.update(journal,trail,foliage.windTime,rawDt,daylight,weather.state.rain,camera,null);
       if (!rig) player.group.visible = false;
       else if (player.group.visible) rig.update(rawDt,atmosphere.liveSunColor);
       draw(elapsed);
-      requestAnimationFrame(frame);
+      queueFrame();
       return;
     }
 
@@ -513,33 +646,38 @@ async function bootstrap(): Promise<void> {
       resetArena();
       player.resetPosition();
       player.flight.configure(destination,trial.online);
+      if (fromEast) startAtEast();
       if (destination === 'lake') startAtLake();
       if (destination === 'astra') startAtAstra(astra, player);
       playerWaterRippleTimer = 0;
       hud.pushLog('PRTS 实验场已重置！所有物件、炮台与 SP 恢复初始状态');
       sound.playUiSwitch();
     } else if (retryAstra(astra, supplies, player, destination === 'astra', snap)) {
-      operators.cancel();
-      astral?.reset();
-      records.resetFight();
-      input.clearHeldInputs();
-      snap = input.sample(0);
-      hud.clearTransient();
-      effects?.reset();
-      feedback.reset();
-      sound.reset();
-      playerWaterRippleTimer = 0;
+      snap = retryInput();
       hud.pushLog('Astra 再战　生命与技力已恢复，探索进度已保留');
-      sound.playUiSwitch();
+    } else if (snap.retryPressed && !snap.tabHeld && player.hp<=0 && !astra.pending) {
+      const site = recoverField(player,highlands.world,destination==='lake',fromEast);
+      snap = retryInput();
+      hud.pushLog('已返回'+site+'　生命与技力已恢复，探索进度已保留');
     }
 
-    if (snap.previewDefeatPressed && !snap.resetPressed && !operators.asAstra && rig instanceof RabbitRig) {
+    if (snap.previewDefeatPressed && !snap.resetPressed && !operators.asGuide && !operators.asAstra && rig instanceof RabbitRig) {
       player.toggleDefeatPreview();
     }
     const canSwitch = !snap.resetPressed && player.locomotion !== 'defeated' && player.hp > 0;
     if (!canSwitch) input.cancelWheel();
     const wheelOpen = snap.tabHeld && canSwitch;
-    if (snap.operatorPressed && canSwitch && !wheelOpen) {
+    if (snap.guidePressed && canSwitch && !wheelOpen && !operators.pending) {
+      if (!guide?.recruited) hud.pushLog('在自由沙盒、寒湖或东线起点与管理员交谈后解锁');
+      else {
+        operators.toggleGuide(guide.operator);
+        hud.setOperator(operators.asAstra,operators.asGuide);
+        sound.playUiSwitch();
+        hud.pushLog(operators.asGuide ? '管理员接替　U 切回上一位干员' : '交接完成');
+      }
+    } else if (snap.operatorPressed && canSwitch && !wheelOpen && operators.asGuide) {
+      hud.pushLog('按 U 结束管理员交接，再按 B 切换 Astra');
+    } else if (snap.operatorPressed && canSwitch && !wheelOpen) {
       if (!records.astraUnlocked) hud.pushLog('击败 Z-05 的 Astra 后可切换干员');
       else {
         void operators.toggle();
@@ -581,6 +719,16 @@ async function bootstrap(): Promise<void> {
     enemies.beforeStep(scaledDt, player, !!astra.unit, astra.pending);
     astral?.beforeStep(scaledDt);
     physics.step(scaledDt, player.damage);
+    const beacons=east?.step(trail,scaledDt,player)??0;
+    const grew=east?.observe(journal)??false;
+    if(beacons){
+      passageSites.forEach((site,i)=>{
+        if((beacons & (1<<i))===0)return;
+        sound.playReady(site.phase);
+        hud.pushLog(site.message+'　候鲸航线 '+trail.count+'/3',site.phase);
+      });
+      if(trail.complete) sound.playPassage();
+    }
     enemies.afterStep(scaledDt, player);
     astra.afterStep(scaledDt, player, atmosphere.liveSunColor, highEffects);
     // Resolve enemy counterplay first if both fields catch the same object.
@@ -590,14 +738,23 @@ async function bootstrap(): Promise<void> {
     const wasUnlocked = records.astraUnlocked;
     const alive = player.hp > 0 && player.locomotion !== 'defeated';
     if (unit) {
-      const finish = records.fight(activeUnit === unit ? elapsed : 0, unit, astra.inRange(player.position),
+      records.fight(activeUnit === unit ? elapsed : 0, unit, astra.inRange(player.position),
         unit.state.destroyed && !unit.removedSilently && unit.state.hp <= 0,
         !alive);
-      if (finish) hud.pushLog(`Astra　${formatBest(finish.ms)}　${finish.improved ? '刷新最快纪录' : '挑战完成'}`);
     }
     records.observeAstra(unit,alive);
     if (!wasUnlocked && records.astraUnlocked) hud.pushLog('干员解锁 · Astra　按 B 切换操控');
-    const interact = snap.interactPressed && !wheelOpen && !snap.resetPressed;
+    const use = snap.interactPressed && !wheelOpen && !snap.resetPressed;
+    const talking = guide?.frame(rawDt,atmosphere.liveSunColor,player.position,canSwitch && !wheelOpen && !fighting,
+      operators.asGuide,use,highlands,records.astraUnlocked);
+    const interact = use && !talking;
+    if (interact && arena.bowling.canReset(player)) {
+      const reset=arena.bowling.reset(player);
+      if (reset==='reset') {
+        sound.playUiSwitch('cryo');
+        hud.pushLog('已重摆球道 · 信标和探索进度保留','cryo');
+      } else if (reset==='blocked') hud.pushLog('箱位或靶位被挡住了，移开物体再重摆');
+    }
     if (interact && !astra.unit && !astra.pending && atAstraAnchor(player)) void astra.summon();
     astraHud.update(astra, player, foliage.windTime, destination === 'astra', records.astraUnlocked, operators.asAstra);
     const previousCount = highlands.count;
@@ -676,19 +833,51 @@ async function bootstrap(): Promise<void> {
     hudState.castLabel = astral?.placing ? (astral.placementValid ? '松开 Z 投放' : '无落点') : effects?.preview.label ?? '';
     if (astral?.placing || effects?.preview.blocked) hudState.castCost = 0;
     hud.setWheelOpen(wheelOpen && player.hp > 0, candidate ?? player.activePhase);
-    hud.update(rawDt, hudState, arena.landmarks, camera);
+    const cutaway = reveal.update(rawDt, snap, feedback.motion, camera.aspect);
+    east?.update(journal,trail,foliage.windTime,rawDt,daylight,weather.state.rain,cutaway??camera,codex.tracking);
+    eastHud.update(rawDt,player,journal,interact,alive && !wheelOpen && !cutaway && !fighting,
+      grew,trail,beacons,codex.tracking);
+    const route = routeState();
+    const pin = codex.tracking;
+    if (pin!=='auto' && pin!=='free' && waypoint(pin,route,player.position).done) codex.tracking='auto';
+    const canGuide = !cutaway && !wheelOpen && !astra.pending && !fighting && alive;
+    const atLane = canGuide && inBowlingLane(player.position) &&
+      (pin==='slope' || pin==='auto' || pin==='free' || arena.bowling.canReset(player));
+    bowlingHud.update(arena.bowling,player,atLane);
+    const tracking = highlandHud.update(route,player,codex.tracking,canGuide && !atLane);
+    hud.update(rawDt, hudState, arena.landmarks, camera, tracking,
+      canRetryAstra(astra,player,destination==='astra') || astra.pending);
     flightHud.update(player);
     if (astral) astralHud?.update(player,astral,wheelOpen);
-    highlandHud.update(highlands,player);
-    const cutaway = reveal.update(rawDt, snap, feedback.motion, camera.aspect);
-    lakeHud.update(trial, player.position, camera, !wheelOpen && player.locomotion !== 'defeated', !!cutaway);
+    const localLake = !tracking || tracking.id==='lake' || (trial.online && trial.restored<1);
+    lakeHud.update(trial, player.position, camera, (localLake || !!cutaway) && !wheelOpen && player.locomotion !== 'defeated', !!cutaway, hudState.yawDeg);
     contextHint.update(player,!cutaway && !wheelOpen && !snap.aimHeld,astral?.placing && astral.placementValid);
     draw(elapsed, cutaway, cutaway ? 0 : feedback.speedFeel);
     feedback.restoreCamera(camera);
-    requestAnimationFrame(frame);
+    queueFrame();
   }
 
-  requestAnimationFrame(frame);
+  function queueFrame() {
+    if (!reviewing) requestAnimationFrame(frame);
+  }
+
+  // Dedicated local Vite mode only. Playwright advances the actual frame loop
+  // with a fixed clock and the usual title, weather, rigs and renderer.
+  if (import.meta.env.DEV && import.meta.env.MODE === 'review') {
+    const { mountReview } = await import('./review/ArtReview');
+    enterEast();
+    sound.enabled = false;
+    mountReview({
+      renderer, settings, atmosphere, weather, hud, player, camera, applyGraphics, supportsGi,
+      ready: () => !!rig && !!east,
+      waitForProps: async () => { await Promise.all([east!.ready, enemies.prepareSlugs(loadSlug), enemies.prepareGuard(loadGuard)]); },
+      step(paint) {
+        renderStep = paint;
+        frame(lastTime + 1000/60);
+      }
+    });
+  }
+  queueFrame();
 }
 
 bootstrap().catch((err) => {

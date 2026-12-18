@@ -14,8 +14,8 @@ const bearings = ['N','NE','E','SE','S','SW','W','NW'];
 const movement = {grounded:'地面', crouching:'蹲行', rolling:'翻滚', airborne:'滞空',
   gliding:'滑翔', climbing:'攀爬', riding:'御杖', dodging:'闪避'};
 
-export function actionHint(state: Pick<PlayerHudState,'hp'|'locomotion'|'pendingTetherLabel'|'lockedTargetLabel'>) {
-  if (state.hp === 0) return '演练中断　Backspace 重置全图';
+export function actionHint(state: Pick<PlayerHudState,'hp'|'locomotion'|'pendingTetherLabel'|'lockedTargetLabel'>, inDuel=false) {
+  if (state.hp === 0) return inDuel ? '' : 'N　保留进度复归　·　Backspace 会重置全图';
   if (state.locomotion === 'defeated') return '';
   if (state.locomotion === 'climbing') return 'W S 上下　A D 横移　Space 蹬跳　C 松手';
   if (state.pendingTetherLabel) return `已锚定 ${state.pendingTetherLabel}　对第二个物体蓄力施术`;
@@ -56,7 +56,7 @@ export class PrtsHud {
 
   public discoveredCombos = new Set<string>();
   private floatingLabels: FloatingLabel[] = [];
-  private toasts: { el: HTMLDivElement; life: number }[] = [];
+  private toasts: { el: HTMLDivElement; life: number; label:string; count:number }[] = [];
 
   readonly vista: Vista;
   public onPreviewDefeat?: () => void;
@@ -156,9 +156,10 @@ export class PrtsHud {
           <div class="wa-hint-row"><span>切相 / 四相轮盘</span><span class="wa-kbd">1–4 / Tab</span></div>
           <div class="wa-hint-row"><span>锁定 / 御杖 / 交互</span><span class="wa-kbd">Q / R / F</span></div>
           <div class="wa-hint-row"><span>昼夜 / 天气 / 音效</span><span class="wa-kbd">T / Y / M</span></div>
-          <div class="wa-hint-row"><span>实验手册 / 画质</span><span class="wa-kbd">J / G</span></div>
+          <div class="wa-hint-row"><span>路线与手册 / 画质</span><span class="wa-kbd">J / G</span></div>
           <div class="wa-hint-row"><span>切换干员 · 击败 Astra 解锁</span><span class="wa-kbd">B</span></div>
-          <div class="wa-hint-row"><span>再战 / 重置全图</span><span class="wa-kbd">N / Backspace</span></div>
+          <div class="wa-hint-row"><span>复归或再战 / 重置全图</span><span class="wa-kbd">N / Backspace</span></div>
+          <div class="wa-field-tip">F 与管理员交谈　·　入队后 U 交接 / 切回</div>
           <div class="wa-field-tip" id="wa-astral-help" hidden>
             跳起后按住 Shift 悬浮，落地恢复。<br>
             按住 X 连射星矢。Q 锁定，右键手动瞄准。<br>
@@ -228,12 +229,12 @@ export class PrtsHud {
     });
   }
 
-  public setOperator(astra: boolean) {
+  public setOperator(astra: boolean, guide=false) {
     const vitals = this.root.querySelector('.wa-vitals')!;
     vitals.classList.toggle('astra',astra);
-    vitals.querySelector('strong')!.innerHTML = astra ? 'ASTRA<span>02</span>' : 'PRISM<span>01</span>';
+    vitals.querySelector('strong')!.innerHTML = guide ? 'ADMIN<span>03</span>' : astra ? 'ASTRA<span>02</span>' : 'PRISM<span>01</span>';
     this.root.querySelector<HTMLElement>('#wa-astral-help')!.hidden = !astra;
-    this.previewButton.hidden = astra || !this.hasClip;
+    this.previewButton.hidden = guide || astra || !this.hasClip;
   }
 
   public hideTitle(): void {
@@ -284,13 +285,20 @@ export class PrtsHud {
       this.records.unlock(comboId);
       this.comboCountEl.textContent = `${this.records.snapshot.discoveries}/${experimentCount}`;
     }
+    const label = comboId ? `★ ${msg}` : msg;
+    const previous = this.toasts[this.toasts.length-1];
+    if (previous?.label === label) {
+      previous.el.textContent = label + '　×' + ++previous.count;
+      previous.life = 4.2;
+      return;
+    }
     const el = document.createElement('div');
     el.className = 'wa-toast';
     const color = phase ? PHASE_CONFIGS[phase].colorHex : '#0ea5e9';
     el.style.borderLeftColor = color;
-    el.textContent = comboId ? `★ ${msg}` : msg;
+    el.textContent = label;
     this.feedEl.appendChild(el);
-    this.toasts.push({ el, life: 4.2 });
+    this.toasts.push({ el, life: 4.2, label, count:1 });
 
     while (this.toasts.length > 4) {
       const old = this.toasts.shift();
@@ -318,7 +326,9 @@ export class PrtsHud {
     dt: number,
     state: PlayerHudState,
     landmarks: CompassLandmark[],
-    camera: THREE.PerspectiveCamera
+    camera: THREE.PerspectiveCamera,
+    tracking?: CompassLandmark,
+    inDuel = false
   ): void {
     this.phases.update(state);
     const health = state.hp + ' / ' + state.maxHp;
@@ -386,7 +396,7 @@ export class PrtsHud {
     }
 
     this.focusPin.hidden = !targetVisible;
-    const banner = actionHint(state);
+    const banner = actionHint(state,inDuel);
     this.lockBannerEl.classList.toggle('down', state.hp === 0);
     this.lockBannerEl.classList.toggle('on', !!banner);
     if (this.lockBannerEl.textContent !== banner) this.lockBannerEl.textContent = banner;
@@ -395,7 +405,7 @@ export class PrtsHud {
     this.reflexEl.classList.toggle('on', state.tacticalReflexTimer > 0);
 
     // Compass projection
-    this.renderCompass(state.position, state.yawDeg, landmarks, state.hasCore);
+    this.renderCompass(state.position, state.yawDeg, landmarks, state.hasCore, tracking);
 
     // Update toast timers
     for (let i = this.toasts.length - 1; i >= 0; i--) {
@@ -428,7 +438,7 @@ export class PrtsHud {
 
   private readonly marks = new Map<string, HTMLDivElement>();
 
-  private renderCompass(playerPos: THREE.Vector3, yawDeg: number, landmarks: CompassLandmark[], collected: boolean): void {
+  private renderCompass(playerPos: THREE.Vector3, yawDeg: number, landmarks: CompassLandmark[], collected: boolean, tracking?: CompassLandmark): void {
     const width = this.compassWidth;
     if (width <= 88) return;
     const heading = bearings[Math.round(yawDeg/45) % 8] + ' ' + String(Math.round(yawDeg) % 360).padStart(3,'0')+'°';
@@ -466,8 +476,10 @@ export class PrtsHud {
 
     // Two label lanes for shared bearings (notably SKY and Z-01 at spawn).
     const occupied: number[][] = [[], []];
-    for (const lm of landmarks) {
-      const reading = readLandmark(lm,playerPos,yawDeg,collected);
+    // Reserve the first available lane for the chosen objective. Leave authored world markers intact.
+    for (const lm of tracking ? [tracking,...landmarks] : landmarks) {
+      if (tracking && tracking!==lm && tracking.id===lm.id) continue;
+      const reading = readLandmark(lm,playerPos,yawDeg,lm!==tracking && collected);
       if (!reading) {
         const previous = this.marks.get(lm.id);
         if (previous) previous.hidden = true;
@@ -476,6 +488,13 @@ export class PrtsHud {
       const x = project(reading.bearing);
       const lane = compassLane(occupied,x,width);
       mark(lm.id, lane < 0 ? -1 : x, reading.label, 25 + lane * 15, lm.color);
+      const node = this.marks.get(lm.id)!;
+      node.classList.toggle('tracked',lm===tracking);
+      const dot = node.firstElementChild as HTMLElement;
+      if (dot.dataset.color!==lm.color) {
+        dot.dataset.color=lm.color;
+        dot.style.background=lm.color;
+      }
     }
   }
 }

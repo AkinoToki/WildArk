@@ -50,7 +50,11 @@ describe('highland horizon', () => {
     const materials = [...scene.children,...water.group.children].flatMap(o =>
       (o instanceof THREE.Mesh || o instanceof THREE.Points) && o.material instanceof THREE.ShaderMaterial
         && (o.material.vertexShader.includes('uPlanet') || o.material.fragmentShader.includes('uPlanet')) ? [o.material] : []);
-    expect(materials).toHaveLength(3);
+    // The ground skirt now fades to the same sky ray as the dome.
+    // It must also use the live planet bearing during that transition.
+    const skirt = materials.filter(m=>m.fragmentShader.includes('intoSky(col,vWorld)'));
+    expect(skirt).toHaveLength(1);
+    expect(materials.filter(m=>!skirt.includes(m))).toHaveLength(3);
     const {x,y,z,w} = planet.value;
     const dir = new THREE.Vector3(x,y,z);
     const {far} = vistas[2];

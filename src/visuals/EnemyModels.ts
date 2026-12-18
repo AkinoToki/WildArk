@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { EnemyKind, EnemyAction } from '../combat/EnemyAI';
 import { cargoPaint, Finish, PaintedParts } from './CargoCase';
+import { GuardRig } from './GuardRig';
+import { SlugRig } from './SlugRig';
 import { reflectInLake } from './LakeReflection';
 
 const ink = 0x172030, slate = 0x3b5162, rim = 0x88999a, ivory = 0xf8efd5;
@@ -161,8 +163,11 @@ function guardParts() { return { kind: 'guard' as const, body: armour(), feet: b
 /** Feet at y=0, forward +Z. Only child poses change. The rigid body owns the world transform. */
 export class EnemyModel {
   readonly root = new THREE.Group();
-  private readonly paint = cargoPaint();
-  private readonly body: THREE.Mesh;
+  private paint = cargoPaint();
+  private body: THREE.Mesh;
+  private slug?: SlugRig;
+  private warden?: GuardRig;
+  private readonly stance = {pace:0,crouch:0,slam:0,open:0};
   private readonly feet: THREE.Mesh[];
   private readonly warning = new THREE.Mesh(warningArc ??= arc(), new THREE.MeshBasicMaterial({
     color: 0xff2424, side: THREE.DoubleSide, toneMapped: false, transparent: true, depthWrite: false,
@@ -199,8 +204,42 @@ export class EnemyModel {
     this.reset();
   }
 
+  installSlug(rig: SlugRig) {
+    if (this.guard || this.slug) return;
+    this.root.remove(this.body,...this.feet);
+    this.feet.length = 0;
+    this.slug = rig;
+    this.body = rig.body;
+    const paint = rig.body.material;
+    paint.color.copy(this.paint.color);
+    paint.emissive.copy(this.paint.emissive);
+    this.paint.dispose();
+    this.paint = paint;
+    reflectInLake(this.body);
+    this.root.add(this.body);
+  }
+
+  installGuard(scene: THREE.Group) {
+    if (!this.guard || this.warden) return;
+    const rig = new GuardRig(scene,this.guard.hammer);
+    this.root.remove(this.body,...this.feet);
+    this.feet.length = 0;
+    this.warden = rig;
+    this.body = rig.body;
+    reflectInLake(rig.root);
+    this.root.add(rig.root);
+    this.poseGuard();
+  }
+
+  private poseGuard() {
+    const { pace, crouch, slam, open } = this.stance;
+    this.warden!.pose(this.stride,pace,this.time,crouch,slam,open,this.paint);
+    this.warning.position.set(0,1.31,1.16);
+  }
+
   reset() {
     this.stride = this.time = 0;
+    this.stance.pace = this.stance.open = 0;
     this.paint.color.setHex(0xffffff);
     this.update(0, 'patrol', 0, 0, false, true);
   }
@@ -228,6 +267,16 @@ export class EnemyModel {
     }
 
     if (guard) {
+      this.warning.scale.setScalar(charge ? .45 + .185*t : 0);
+      // Keep a late swap on the current pose. Ease the feet into stops and
+      // bring the shield back over the chest after a broken defence.
+      this.stance.pace = controlled ? 0 : this.stance.pace +
+        THREE.MathUtils.clamp(pace-this.stance.pace,-12*dt,12*dt);
+      this.stance.crouch = crouch;
+      this.stance.slam = slam;
+      this.stance.open = shieldUp && !controlled ?
+        Math.max(smoothstep(slam,.28,1),this.stance.open-7.5*dt) : 1;
+      if (this.warden) return this.poseGuard();
       this.body.position.y = bob + .033*crouch - .075*slam;
       guard.shield.position.set(shieldUp ? .147 : .61,shieldUp ? .92 : .81,shieldUp ? .389 : .07);
       guard.shield.rotation.y = shieldUp ? .06 : 1.13;
@@ -235,12 +284,15 @@ export class EnemyModel {
       // The wrist counter-rotates until the moving head meets the ground at strike onset.
       guard.hammer.rotation.x = -.5*crouch + 2*slam - guard.arm.rotation.x;
       this.warning.position.set(0,1.358,.691);
-      this.warning.scale.setScalar(charge ? .45 + .185*t : 0);
     } else {
-      this.body.position.set(0,bob + .132*slam,-.074*crouch + .089*slam);
-      this.body.scale.set(1+.085*crouch,1-.27*crouch-.09*slam,1-.11*crouch+.18*slam);
       this.warning.position.set(0,.474,.72);
       this.warning.scale.setScalar(charge ? .35+.189*t : 0);
+      if (this.slug) {
+        this.slug.pose(controlled ? 'stopped' : action,t,this.stride,this.time,pace,crouch);
+        return;
+      }
+      this.body.position.set(0,bob + .132*slam,-.074*crouch + .089*slam);
+      this.body.scale.set(1+.085*crouch,1-.27*crouch-.09*slam,1-.11*crouch+.18*slam);
     }
     for (let i=0; i<2; i++) {
       const phase = i === 0 ? 1 : -1;

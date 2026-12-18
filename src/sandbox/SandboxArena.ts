@@ -5,14 +5,15 @@ import { buildBrittleWall, buildRangeStone } from '../visuals/RangeStone';
 import { buildCrossing, buildLineLights } from './Crossing';
 import { buildFieldMarkings } from '../visuals/FieldMarkings';
 import { buildLandingPad } from '../visuals/LandingPad';
-import { getHeavyCargoCase } from '../visuals/CargoCase';
+import { BowlingTrial, BOWLING_LANE } from './BowlingTrial';
 import { buildClimbingRuins } from './ClimbingRuins';
+import { EAST_SEAM, EAST_WALL } from '../east/Bounds';
 import { buildMeadow } from '../visuals/HighlandTerrain';
 import * as THREE from 'three';
 import { finishSurface } from '../visuals/SurfaceFinish';
 import { IndustrialLandmarks } from '../visuals/IndustrialLandmarks';
-import { buildSpNode, buildResonanceCore, buildVolatileCluster } from '../visuals/SurveyItems';
-import { buildRangeMarker } from '../visuals/RangeMarkers';
+import { buildSpNode, buildResonanceCore } from '../visuals/SurveyItems';
+import { spawnDummy, spawnVolatileCrystal } from './RangeBodies';
 import { getFerryLanding } from '../visuals/FerryLanding';
 import { buildLakeBank } from '../visuals/LakeBank';
 import { reflectInLake } from '../visuals/LakeReflection';
@@ -27,7 +28,7 @@ export interface CompassLandmark {
   complete?: boolean;
   refreshed?: boolean;
   color: string;
-  position: THREE.Vector3;
+  position: Pick<THREE.Vector3,"x"|"y"|"z">;
 }
 
 const turretCycle = track(81,[['telegraph',0,81],['projectile',81]]);
@@ -35,6 +36,7 @@ const turretCycle = track(81,[['telegraph',0,81],['projectile',81]]);
 export class SandboxArena {
   private readonly resonanceCorePos = new THREE.Vector3(0, 15.2, -6);
   public readonly landmarks: CompassLandmark[] = [
+    { id:'east',label:'东线旧城',shortCode:'E-01',color:'#f3cf68',position:new THREE.Vector3(76,0,15) },
     { id: 'golf', label: '源石高尔夫靶场', shortCode: 'Z-01', color: '#ff5b3a', position: new THREE.Vector3(0, 1, -20) },
     // Share the two central compass rows with Z-01 before placing side markers.
     { id: 'sky', label: '浮空残骸·谐振核', shortCode: 'SKY', color: '#a78bfa', position: this.resonanceCorePos },
@@ -57,6 +59,7 @@ export class SandboxArena {
   private readonly fieldMarkings = buildFieldMarkings();
   private readonly lineLights: THREE.InstancedMesh;
   private readonly turretClock = new ActionTimeline();
+  public readonly bowling: BowlingTrial;
   public riftWall!: SandboxBody;
   public rotor!: SandboxBody;
 
@@ -66,6 +69,7 @@ export class SandboxArena {
   constructor(scene: THREE.Scene, physics: PhysicsWorld, mats: ProceduralMaterialSet) {
     this.scene = scene;
     this.physics = physics;
+    this.bowling = new BowlingTrial(physics);
     this.mats = mats;
     this.industry = new IndustrialLandmarks(mats);
     this.landingPad = buildLandingPad(mats);
@@ -122,12 +126,29 @@ export class SandboxArena {
   private buildBaseMeadowAndWindingRoad(): void {
     buildMeadow(this.physics, this.mats);
 
-    // The two outer shelves begin flush with these perimeter walls.
+    // A level apron, including beneath the old city's ramps and the dry dock.
+    const width=EAST_WALL-EAST_SEAM;
+    const apron = new THREE.PlaneGeometry(width,100,width/2,50).rotateX(-Math.PI/2);
+    apron.translate(0,.5,0);
+    const shades=[];
+    for(let i=0;i<apron.attributes.position.count;i++) {
+      const z=apron.attributes.position.getZ(i), x=apron.attributes.position.getX(i)+width/2+EAST_SEAM;
+      const grass = .93+.07*Math.cos(x*.37+z*.16);
+      shades.push(.93*grass,grass,.9*grass);
+    }
+    apron.setAttribute('color',new THREE.Float32BufferAttribute(shades,3));
+    const eastFloor=new THREE.Mesh(apron,this.mats.meadowGround);
+    eastFloor.receiveShadow=true;
+    this.physics.addStaticBox(new THREE.Vector3(EAST_SEAM+width/2,-.5,0), new THREE.Vector3(width/2,.5,50),
+      eastFloor,'东线旧城地基');
+    // Outer shelves begin flush with these perimeter walls.
     const wallSpecs: [number, number, number, number, number][] = [
       [0, 1.4, -49, 50, 1],
       [0, 1.4, 49, 50, 1],
       [-49, 1.4, 0, 1, 50],
-      [49, 1.4, 0, 1, 50],
+      [(EAST_SEAM+EAST_WALL)/2,1.4,-49,(EAST_WALL-EAST_SEAM)/2,1],
+      [(EAST_SEAM+EAST_WALL)/2,1.4,49,(EAST_WALL-EAST_SEAM)/2,1],
+      [EAST_WALL+1,1.4,0,1,50],
     ];
     for (const [x, y, z, hx, hz] of wallSpecs) {
       const geo = new THREE.BoxGeometry(hx * 2, 2.8, hz * 2);
@@ -167,7 +188,7 @@ export class SandboxArena {
       [4.2, -17.5],
       [0, -24.5],
     ]) {
-      this.spawnVolatileCrystal(new THREE.Vector3(cx, 0.9, cz));
+      spawnVolatileCrystal(this.physics, new THREE.Vector3(cx, 0.9, cz));
     }
 
     // Fractured Brittle Crystal Wall
@@ -189,8 +210,8 @@ export class SandboxArena {
       this.spawnDryGrass(new THREE.Vector3(gx, 0.45, gz));
     }
 
-    this.spawnDummy(new THREE.Vector3(-2, 0, -31), '活性源石虫靶机', false);
-    this.spawnDummy(new THREE.Vector3(2, 0, -31), '活性源石虫靶机', false);
+    spawnDummy(this.physics, new THREE.Vector3(-2, 0, -31), false);
+    spawnDummy(this.physics, new THREE.Vector3(2, 0, -31), false);
   }
 
   private buildZone2FrostLakeIsland(): void {
@@ -207,7 +228,7 @@ export class SandboxArena {
     const { hub } = LAKE;
     this.physics.addStaticBox(new THREE.Vector3(hub.x, hub.y + 1.2, hub.z),
       new THREE.Vector3(.8, 1.2, .8), new THREE.Group(), '寒湖信标', ['Conductive']);
-    this.spawnDummy(new THREE.Vector3(-28.1, 1.6, -4.05), '重装盾卫靶机', true);
+    spawnDummy(this.physics, new THREE.Vector3(-28.1, 1.6, -4.05), true);
 
     const cratePositions = [
       [-18, -4],
@@ -230,11 +251,8 @@ export class SandboxArena {
   private buildZone3IceBowlingSlope(): void {
     // Rotate the top face downhill along +Z. Locate the shared mesh/collider
     // center from the platform lip so both ends meet their support exactly.
-    const deckHeight = 4.4;
-    const lipZ = -20.5;
-    const run = 18;
-    const thickness = 0.8;
-    const rampAngle = Math.asin(deckHeight / run);
+    const { deckHeight, lipZ, run, rampAngle } = BOWLING_LANE;
+    const thickness = .8;
     const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), rampAngle);
     const center = new THREE.Vector3(0, -thickness / 2, run / 2).applyQuaternion(q)
       .add(new THREE.Vector3(24, deckHeight, lipZ));
@@ -262,28 +280,7 @@ export class SandboxArena {
       ['ClimbableWall']
     );
 
-    // Heavy riveted iron crates perched at top
-    for (const [index, ox] of [21.5, 24, 26.5].entries()) {
-      const cube = getHeavyCargoCase(this, index);
-      this.physics.addDynamicBox(
-        new THREE.Vector3(ox, deckHeight + 0.8, -21.5),
-        new THREE.Vector3(0.8, 0.8, 0.8),
-        cube,
-        '重型源石箱',
-        ['MovableBody'],
-        5.0,
-        3
-      );
-    }
-    const crystalZ = -19.2;
-    const surfaceY = deckHeight - (crystalZ - lipZ) * Math.tan(rampAngle);
-    // The crystal's 0.85 m sphere needs vertical clearance measured along the incline normal.
-    this.spawnVolatileCrystal(new THREE.Vector3(24, surfaceY + 0.85 / Math.cos(rampAngle), crystalZ));
-
-    this.spawnDummy(new THREE.Vector3(22, 0, 3), '活性源石虫靶机', false);
-    this.spawnDummy(new THREE.Vector3(24, 0, 5), '重装盾卫靶机', true);
-    this.spawnDummy(new THREE.Vector3(26, 0, 3), '活性源石虫靶机', false);
-    this.spawnVolatileCrystal(new THREE.Vector3(24, 0.9, 1.2));
+    this.bowling.mount();
   }
 
   /**
@@ -338,7 +335,7 @@ export class SandboxArena {
     // Pair of movable rocks + volatile crystal for Bio-Tether experiments
     const rockA = buildRangeStone(.95);
     this.physics.addDynamicSphere(new THREE.Vector3(17, 1.1, -27), 0.95, rockA, '藤索测试石 A', ['MovableBody'], 4.2, 2);
-    this.spawnVolatileCrystal(new THREE.Vector3(19.5, 0.9, -27));
+    spawnVolatileCrystal(this.physics, new THREE.Vector3(19.5, 0.9, -27));
   }
 
   private buildZone5CombatAndTurret(): void {
@@ -352,8 +349,8 @@ export class SandboxArena {
     );
 
     this.industry.reset(this.turretBody.state.hp);
-    this.spawnDummy(new THREE.Vector3(-14, 0, 21), '活性源石虫靶机', false);
-    this.spawnDummy(new THREE.Vector3(-12, 0, 26), '重装盾卫靶机', true);
+    spawnDummy(this.physics, new THREE.Vector3(-14, 0, 21), false);
+    spawnDummy(this.physics, new THREE.Vector3(-12, 0, 26), true);
     this.spawnDryGrass(new THREE.Vector3(-16, 0.45, 29));
   }
 
@@ -384,19 +381,6 @@ export class SandboxArena {
       this.decorGroup.add(m);
       this.spNodes.push({ pos: new THREE.Vector3(rx, ry, rz), mesh: m });
     }
-  }
-
-  private spawnVolatileCrystal(pos: THREE.Vector3): SandboxBody {
-    const mesh = buildVolatileCluster();
-    return this.physics.addDynamicSphere(
-      pos,
-      0.85,
-      mesh,
-      '活性爆裂源石簇',
-      ['MovableBody', 'Flammable', 'VolatileOriginium'],
-      2.0,
-      1
-    );
   }
 
   private spawnDryGrass(pos: THREE.Vector3): SandboxBody {
@@ -432,26 +416,6 @@ export class SandboxArena {
       g,
       '枯草荆棘簇',
       ['Flammable', 'Regrowable']
-    );
-  }
-
-  private spawnDummy(pos: THREE.Vector3, label: string, armored: boolean): SandboxBody {
-    const h = armored ? 2.1 : 1.35;
-    const w = armored ? 1.25 : 0.95;
-    // The title doesn't advance Rapier. Start each dummy at its support plane.
-    pos.y += h / 2;
-
-    const traits = armored
-      ? (['CombatUnit', 'MovableBody', 'Armored'] as const)
-      : (['CombatUnit', 'MovableBody'] as const);
-    return this.physics.addDynamicBox(
-      pos,
-      new THREE.Vector3(w / 2, h / 2, w / 2),
-      buildRangeMarker(armored),
-      label,
-      [...traits],
-      armored ? 6.5 : 1.8,
-      armored ? 4 : 1
     );
   }
 

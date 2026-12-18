@@ -22,7 +22,7 @@ export function lightOperator(
     ...cloudUniforms,
     waCloudField: { value: getBrushField() },
     waHit: { value: 0 },
-    waDirect: { value: sun.position },
+    waDirect: { value: new THREE.Vector3() },
     waTint: { value: sun.color },
     waShadow: { value: null as THREE.Texture | null },
     waMatrix: { value: sun.shadow.matrix },
@@ -40,6 +40,7 @@ export function lightOperator(
   };
   // The first shadow map may be allocated after the GLB finishes loading.
   atlas.onBeforeRender = () => {
+    uniforms.waDirect.value.subVectors(sun.position,sun.target.position);
     uniforms.waHit.value = getHit?.() ?? 0;
     if (lights) {
       pack(uniforms.waField.value,lights.field);

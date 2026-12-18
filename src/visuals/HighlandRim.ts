@@ -1,3 +1,4 @@
+import { EAST_SHIFT } from '../east/Horizon';
 import { LedgeIvy, swayIvy } from './LedgeIvy';
 import { SurfacePaint, weatherSurface } from './Weathering';
 import { reflectInLake } from './LakeReflection';
@@ -18,7 +19,7 @@ const shrubTip = new THREE.Color('#788b56');
 function rimPoint(side: number, along: number, outward: number, height: number): Point {
   return [
     [along, height, -outward],
-    [outward, height, along],
+    [outward + EAST_SHIFT, height, along],
     [-along, height, outward],
     [-outward, height, -along],
   ][side] as Point;
@@ -26,26 +27,39 @@ function rimPoint(side: number, along: number, outward: number, height: number):
 
 // Asymmetric shoulders and a shallow saddle merge the four sides into moorland.
 function hill(x: number, z: number): number {
-  const edge = Math.max(Math.abs(x), Math.abs(z));
+  const dx = x - THREE.MathUtils.clamp(x, 0, EAST_SHIFT);
+  const edge = Math.max(Math.abs(dx), Math.abs(z));
   const folds = 1.8 * Math.sin((x + z * 0.7) * 0.084)
     + 2.15 * Math.cos(z * 0.118 - x * 0.076 + Math.sin(x * 0.105))
     + 0.75 * Math.sin(x * 0.21 + z * 0.15);
   const shoulder = 2.8 + smooth(edge, 49.8, 70) * (4.6 + folds)
     + smooth(edge, 56, 83) * (1.4 + 1.3 * Math.sin(x * 0.08 + z * 0.06));
-  return shoulder - smooth(Math.hypot(x, z), 90, 135) * 29;
+  // Keep the air under the floating islands open from the summit lookout.
+  // On the opposite coast, open the saddle below the severed tramway.
+  const bay = smooth(x,144,171)*smooth(z,52,69);
+  const gap = Math.max(smooth(x,115,137)*smooth(-z,44,51), bay);
+  return THREE.MathUtils.lerp(shoulder, 2.8, gap) - smooth(Math.hypot(dx, z), 90, 135) * 29;
 }
 
 function moorland(): THREE.Mesh {
   const rings = [49.98, 51.6, 54, 57, ...Array.from({ length: 21 }, (_, i) => 60 + 4 * i)];
   const positions: number[] = [], colors: number[] = [], indices: number[] = [];
   const step = 38;
-  const stride = 4 * step;
+  const extra = Math.ceil(EAST_SHIFT / 3);
+  const stride = 4 * step + 2 * extra;
   const color = new THREE.Color();
   for (let row = 0; row < rings.length; row++) {
     for (let i = 0; i < stride; i++) {
       const r = rings[row];
-      const along = r * ((i % step) / step * 2 - 1);
-      const [x, , z] = rimPoint(Math.floor(i / step), along, r, 0);
+      // Extend both long sides without stretching the original corner cells.
+      const half = stride / 2;
+      const k = i % half;
+      const run = step + extra;
+      const j = i < half ? k : run - k;
+      const across = j <= step ? r * (2*j / step - 1) : r + EAST_SHIFT * (j-step) / extra;
+      const [x, , z] = k < run
+        ? rimPoint(i < half ? 0 : 2, i < half ? across : -across, r, 0)
+        : rimPoint(i < half ? 1 : 3, r * (2*(k-run) / step - 1), r, 0);
       positions.push(x, hill(x, z), z);
       const light = 0.48 + 0.32 * Math.sin(x * 0.132 - z * 0.083 + Math.sin(z * 0.13))
         + 0.13 * Math.sin(x * 0.31 + z * 0.25);
@@ -94,6 +108,12 @@ const outcrops: Outcrop[] = [
   { side: 3, along: -17, width: 10.9, height: 6.5, drift: 3.1 },
   { side: 3, along: 8, width: 7.7, height: 4.7, drift: 2.8 },
   { side: 3, along: 29, width: 12.0, height: 5.7, drift: 4.0 },
+  { side: 0, along: 75, width: 11, height: 4.2, drift: 2.4 },
+  { side: 0, along: 110, width: 12, height: 3.8, drift: -1.7 },
+  { side: 2, along: -70, width: 13, height: 3.7, drift: 2.2 },
+  { side: 2, along: -102, width: 9, height: 5.7, drift: -3.2 },
+  { side: 2, along: -143, width: 15, height: 4.8, drift: 3.1 },
+  { side: 2, along: -171, width: 12, height: 4.1, drift: -2.7 },
 ];
 
 export function buildHighlandRim(): THREE.Group {

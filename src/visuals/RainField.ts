@@ -3,7 +3,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import type { WeatherState } from '../core/Weather';
 import type { PhysicsWorld, SandboxBody } from '../physics/PhysicsWorld';
 import { meadowHeight } from '../physics/MeadowReactions';
-import { rainRoof, rainWidth as WIDTH } from './WeatherGround';
+import { rainRoof, rainTiles, rainCoords, rainWidth as WIDTH } from './WeatherGround';
 
 const GRID = 256, DX = WIDTH/GRID;
 const MAX_DROPS = 5100;
@@ -11,13 +11,14 @@ const MAX_DROPS = 5100;
 // One nearest-filtered height sample per particle. The field is generated
 // only when rain starts, never from a second camera or a GPU readback.
 class RainCover {
-  private readonly heights = new Float32Array(GRID*GRID);
-  readonly texture = new THREE.DataTexture(this.heights, GRID, GRID, THREE.RedFormat, THREE.FloatType);
+  private readonly heights = new Float32Array(GRID*GRID*rainTiles);
+  readonly texture = new THREE.DataTexture(this.heights, GRID, GRID*rainTiles, THREE.RedFormat, THREE.FloatType);
   private world?: RAPIER.World;
   private marked = new WeakSet<SandboxBody>();
 
   private terrain(physics?: PhysicsWorld) {
     const lake = physics?.waterBounds;
+    this.heights.fill(0,GRID*GRID);
     for (let j=0; j<GRID; j++) {
       const z = (j+.5)*DX-WIDTH/2;
       for (let i=0; i<GRID; i++) {
@@ -40,15 +41,16 @@ class RainCover {
     const rx = Math.abs(m[0])*half.x + Math.abs(m[8])*half.z;
     const rz = Math.abs(m[2])*half.x + Math.abs(m[10])*half.z;
     const cell = (v:number) => THREE.MathUtils.clamp(Math.floor((v+WIDTH/2)/DX),0,GRID-1);
-    const maxX = cell(x+rx), maxZ = cell(z+rz);
+    const maxX = Math.min(GRID*rainTiles-1,Math.floor((x+rx+WIDTH/2)/DX)), maxZ = cell(z+rz);
+    const minX = Math.max(0,Math.floor((x-rx+WIDTH/2)/DX));
     for (let j=cell(z-rz); j<=maxZ; j++) {
       const dz = (j+.5)*DX-WIDTH/2-z;
-      for (let i=cell(x-rx); i<=maxX; i++) {
+      for (let i=minX; i<=maxX; i++) {
         const dx = (i+.5)*DX-WIDTH/2-x;
         const dy = -(m[4]*dx+m[6]*dz)/m[5];
         if (Math.abs(m[0]*dx+m[1]*dy+m[2]*dz)>half.x ||
             Math.abs(m[8]*dx+m[9]*dy+m[10]*dz)>half.z) continue;
-        const k = i+j*GRID;
+        const k = i%GRID+j*GRID+Math.floor(i/GRID)*GRID*GRID;
         this.heights[k] = Math.max(this.heights[k],y+dy);
       }
     }
@@ -84,8 +86,9 @@ const vertex = `
   varying vec3 vMark;
   varying float vAlpha;
 
+  ${rainCoords}
   float top(vec2 p) {
-    return texture2D(uRoof,clamp(.5+p/${WIDTH}.0,0.,1.)).r;
+    return texture2D(uRoof,clamp(roofUV(p),0.,1.)).r;
   }
 
   void main() {

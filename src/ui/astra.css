@@ -1,5 +1,5 @@
 .wa-astra-active :is(.wa-compass,.wa-objective) { visibility:hidden; }
-.wa-astra-bar:not([hidden]) {
+:is(.wa-astra-bar,.wa-astra-report):not([hidden]) {
   position:absolute; top:var(--edge); left:50%; transform:translateX(-50%);
   width:clamp(340px,calc(100vw - 640px),540px); white-space:nowrap;
 }
@@ -36,11 +36,28 @@
   border-left:2px solid #7bd8ff;
 }
 .wa-reflex.on ~ .wa-hud .wa-astra-guide { visibility:hidden; }
+.wa-astra-report:not([hidden]) {
+  --accent:#90dcff;
+  background:linear-gradient(115deg,#0d1525f5,#111b2ee6);
+  color:white; border-left:3px solid var(--accent); clip-path:var(--cut);
+  padding:9px 14px 10px; font:650 12px/1.5 var(--font-ui); white-space:normal;
+}
+.wa-astra-report.loss { --accent:#ffb197; }
+.wa-astra-report :is(header,footer) { display:flex; align-items:center; gap:9px; flex-wrap:wrap; }
+.wa-astra-report header { font-size:14px; color:var(--accent); }
+.wa-astra-report header b { font:italic 1000 16px Arial,sans-serif; letter-spacing:.08em; color:white; }
+.wa-astra-report strong { margin-left:auto; font:750 17px var(--font-mono); }
+.wa-astra-report.loss strong { font:700 13px var(--font-ui); }
+.wa-astra-report p { margin:4px 0 7px; color:#dae6ff; font-variant-numeric:tabular-nums; }
+.wa-astra-report footer { border-top:1px solid #fff3; padding-top:7px; justify-content:space-between; }
+.wa-astra-report kbd { background:var(--yellow); color:var(--ink); font:800 12px var(--font-mono); padding:1px 5px; }
+.wa-astra-report footer span + span kbd { background:var(--accent); }
 @media(max-width:960px) and (min-width:651px) {
-  .wa-astra-bar:not([hidden]) { left:var(--edge); transform:none; width:min(53vw,470px); }
+  :is(.wa-astra-bar,.wa-astra-report):not([hidden]) { left:var(--edge); transform:none; width:min(53vw,470px); }
 }
 @media(max-width:650px) {
-  .wa-astra-bar:not([hidden]) { width:94vw; top:var(--mission-top); }
+  :is(.wa-astra-bar,.wa-astra-report):not([hidden]) { width:94vw; top:var(--mission-top); }
+  .wa-astra-report:not([hidden]) { font-size:11px; padding:6px 9px; }
   .wa-astra-panel { padding:5px 11px; gap:5px; grid-template-columns:28px 1fr; }
   .wa-astra-panel svg { width:26px; height:26px; }
   .wa-astra-info { gap:6px; }

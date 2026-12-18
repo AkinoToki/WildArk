@@ -1,6 +1,7 @@
 import type { PlayerController } from '../player/PlayerController';
 import type { AstraEncounter } from '../combat/AstraEncounter';
 import { breakDuration } from '../combat/AstraDuel';
+import { formatBest, type FieldRecords } from '../core/FieldRecords';
 import './astra.css';
 
 const moves = {
@@ -31,7 +32,19 @@ export class AstraGauge {
   private readonly poiseFill: HTMLElement;
   private readonly guide: HTMLElement;
 
-  constructor(private readonly hud: HTMLElement) {
+  private readonly report = document.createElement('section');
+  private readonly result: AstraReport;
+  private displayed?: Report;
+
+  constructor(private readonly hud: HTMLElement, records: FieldRecords) {
+    this.result = new AstraReport(records);
+    this.report.className = 'wa-astra-report';
+    this.report.setAttribute('role','status');
+    this.report.hidden = true;
+    this.report.innerHTML = `
+      <header><b>ASTRA</b><span></span><strong></strong></header>
+      <p></p>
+      <footer><span><kbd>N</kbd> 再战 · 保留探索进度</span><span><kbd>B</kbd> <b></b></span></footer>`;
     this.bar.className = 'wa-astra-bar';
     this.bar.innerHTML = `
       <div class="wa-astra-panel">
@@ -54,18 +67,32 @@ export class AstraGauge {
     this.poiseFill = this.bar.querySelector('.wa-astra-poise i')!;
     this.guide = this.bar.querySelector('.wa-astra-guide')!;
     this.bar.hidden = true;
-    hud.append(this.bar);
+    hud.append(this.bar,this.report);
   }
 
-  update(encounter: AstraEncounter, player: PlayerController) {
+  update(encounter: AstraEncounter, player: PlayerController, retry: boolean, asAstra: boolean, time: number) {
     const state = encounter.unit?.state;
-    const show = player.hp > 0 && player.locomotion !== 'defeated' && !!state && encounter.inRange(player.position);
-    this.hud.classList.toggle('wa-astra-active', show);
+    const inside = encounter.inRange(player.position);
+    const summary = this.result.update(encounter.unit,encounter.phase,player.hp,
+      retry && (inside || player.hp <= 0),asAstra,time);
+    if (summary && summary !== this.displayed) {
+      this.report.classList.toggle('loss', !summary.won);
+      text(this.report.querySelector('header span')!,summary.headline);
+      text(this.report.querySelector('strong')!,summary.value);
+      text(this.report.querySelector('p')!,summary.note);
+      const swap = this.report.querySelector<HTMLElement>('footer b')!;
+      swap.parentElement!.hidden = !summary.swap;
+      text(swap,summary.swap ?? '');
+    }
+    if (summary !== this.displayed) this.report.hidden = !summary;
+    this.displayed = summary;
+    const show = player.hp > 0 && player.locomotion !== 'defeated' && !!state && !state.destroyed && inside;
+    this.hud.classList.toggle('wa-astra-active', show || !!summary);
     this.bar.hidden = !show;
     if (show && state) {
       const { phase, poise, broken, wellKind, overloading } = encounter;
-      const stunned = !state.destroyed && broken > 0;
-      const interrupt = state.destroyed ? '挑战完成' : overloading ? '奇点过载' : stunned ? '伤害 ×1.6' :
+      const stunned = broken > 0;
+      const interrupt = overloading ? '奇点过载' : stunned ? '伤害 ×1.6' :
         state.isFrozen ? '冻结' : state.isStasis ? '定影' : state.isBound ? '束缚' : '';
       const well = wellKind === 'major' ? '事件视界' : wellKind === 'minor' ? (phase === 3 ? '星陨' : '引力井') : '';
       const move = encounter.telegraphedMove;
@@ -86,12 +113,93 @@ export class AstraGauge {
       // During a break the lower gauge shows the time left to exploit it.
       this.bar.classList.toggle('broken', stunned);
       const remaining = Math.ceil(broken * 10) / 10;
-      const level = state.destroyed ? 0 : Math.ceil(poise);
+      const level = Math.ceil(poise);
       const caption = stunned ? '破稳 ' + remaining.toFixed(1) + 's' : '稳态 ' + level;
       if (caption !== this.poise.textContent) {
         this.poise.textContent = caption;
         this.poiseFill.style.transform = 'scaleX(' + (stunned ? remaining / breakDuration : level / 100) + ')';
       }
     }
+    return !!summary;
+  }
+}
+
+interface Opponent {
+  state: { hp:number; maxHp:number; destroyed:boolean };
+  removedSilently?: boolean;
+}
+interface Report {
+  won: boolean;
+  headline: string;
+  value: string;
+  note: string;
+  swap?: string;
+}
+
+const advice = {
+  1: '锁定后等星矢贴近，再按 A 或 D 配合 Space 侧闪',
+  2: '用动能近战把晶簇击入黑洞，触发奇点过载',
+  3: '跑出星阵，迎着斩波翻滚，等她落地再反击',
+};
+
+function resultTime(records: FieldRecords, unit: Opponent) {
+  const run = records.finishFor(unit);
+  if (!run) return { headline:'挑战完成', value:'未计时', note:'全程留在场内可记录用时' };
+  const { ms, previousMs } = run;
+  const value = formatBest(ms);
+  if (previousMs === null) return { headline:'挑战完成', value, note:'首次计时成功' };
+  const gap = Math.abs(ms - previousMs);
+  const diff = gap < 100 ? gap + ' 毫秒' : (gap / 1000).toFixed(1) + ' 秒';
+  const best = formatBest(previousMs);
+  if (ms < previousMs) return { headline:'刷新纪录', value, note:`上次最佳 ${best}　快了 ${diff}` };
+  return { headline:'挑战完成', value, note:gap ? `历史最佳 ${best}　还差 ${diff}` : '追平个人最佳' };
+}
+
+/** Snapshot only the first terminal frame. A projectile or hazard landing later
+ * must not turn a defeat into a draw, or a victory into another encounter. */
+export class AstraReport {
+  private foe?: Opponent;
+  private settled = false;
+  private result?: Report;
+  private until = 0;
+  private operator = false;
+  private locked = true;
+
+  constructor(private readonly records: FieldRecords) {}
+
+  update(unit: Opponent | undefined, phase: 1|2|3, hp: number, retry: boolean, asAstra: boolean, time: number) {
+    if (unit !== this.foe) {
+      this.foe = unit;
+      this.settled = false;
+      this.result = undefined;
+      this.locked = !this.records.astraUnlocked;
+    }
+    if (!unit) return;
+    if (!this.settled && (hp <= 0 || unit.state.destroyed)) {
+      this.settled = true;
+      const defeated = unit.state.destroyed && !unit.removedSilently && unit.state.hp <= 0;
+      if (hp <= 0) {
+        const remaining = Math.ceil(100 * unit.state.hp / unit.state.maxHp);
+        this.result = {
+          won:false, headline: defeated ? '同归于尽' : '挑战中断',
+          value: `阶段 ${phases[phase]}　` + (defeated ? '未计胜' : '首领剩余 ' + remaining + '%'),
+          note:advice[phase],
+        };
+      } else if (defeated) {
+        this.operator = asAstra;
+        this.until = time + 8;
+        const result = resultTime(this.records,unit);
+        if (this.locked && this.records.astraUnlocked) result.note = 'Astra 已解锁　' + result.note;
+        this.result = {
+          won:true, ...result,
+          swap:this.records.astraUnlocked ? (asAstra ? '切回 PRISM' : '操控 Astra') : undefined,
+        };
+      }
+    }
+
+    if (!retry || (this.result?.won && (time >= this.until || asAstra !== this.operator || hp <= 0))) {
+      this.result = undefined;
+    }
+    return this.result;
   }
 }

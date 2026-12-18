@@ -42,3 +42,9 @@ node scripts/pack-pbr-orm.mjs concrete_weathered ./local/concrete
 | `vfx_noise_voronoi.webp` | 512 × 512 | 周期性 Voronoi 细胞的亮色裂隙与窄光晕 |
 | `vfx_particle_soft.webp` | 256 × 256 | 从中心向四周柔和衰减的圆形粒子 |
 | `vfx_spark_streak.webp` | 256 × 256 | 竖向纺锤状火星，两端渐隐 |
+
+## 东线建筑与船坞
+
+- 白汀湾的空间分布参考项目提供的 `城市节点.blend`。使用 Blender 读取三组几何节点求值后的实例位置和比例，筛选并转换成游戏坐标。项目保留转换脚本和地块数据，原始工程单独保管。
+- 住宅立面的分层方法参考 Kev Binge 的 [Almost Infinite Facades](https://www.youtube.com/watch?v=otoDfPJECh4&t=8s)。窗扇、空调、雨棚和晾晒物在本项目中重新绘制与建模，没有使用视频中的贴图或模型。
+- 归港号船桥和倒悬高架残段由 `scripts/blender/ferry.py` 与 `scripts/blender/viaduct.py` 生成。游戏资源均为本地文件。

@@ -1,6 +1,5 @@
 // Ridges and towers share a low, wind-driven bank of haze. Only integrate
 // the far part of the ray here: the near mist shells already cover the meadow.
-uniform vec4 uWeather;
 vec3 throughValley(vec3 radiance, vec3 point, float layer) {
   vec3 ray = point - cameraPosition;
   float reach = max(length(ray), .01);
