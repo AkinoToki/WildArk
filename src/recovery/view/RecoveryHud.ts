@@ -1,5 +1,5 @@
 import { countInInventory } from '../sim/inventory';
-import { ITEM_BY_ID, RECIPE_BY_ID } from '../sim/types';
+import { ITEM_BY_ID, RECIPE_BY_ID, WORLD_CONFIG } from '../sim/types';
 import type { RecoveryController, RecoveryInteractable } from '../world/RecoveryController';
 import './recovery.css';
 
@@ -11,21 +11,51 @@ function escapeHtml(text: string): string {
     .replace(/"/g, '&quot;');
 }
 
+function setText(el: Element, text: string): void {
+  if (el.textContent !== text) el.textContent = text;
+}
+
 /**
  * PRTS-styled S1 Recovery HUD:
  * 1. Contextual F interaction prompt (shares exact candidate with RecoveryController)
  * 2. Live read-only monitor strip (battery, bench WIP, water flow, bag summary)
- * 3. Interactive Composite Service Bench & Yard Control Modal (live ticking while open!)
+ * 3. Interactive Composite Service Bench & Yard Control Modal using a stable DOM
+ *    (never tears down buttons on 100ms ticks, so mouse/touch clicks always register).
  */
 export class RecoveryHud {
   private readonly cue = document.createElement('div');
   private readonly monitor = document.createElement('aside');
   private readonly dialog = document.createElement('dialog');
   private readonly bodyEl = document.createElement('div');
-  private readonly ioMsg = document.createElement('div');
-  private ioBox?: HTMLTextAreaElement;
-  private lastRenderKey = '';
   private lastMonitorKey = '';
+
+  // Stable dialog DOM references (created once, updated in place)
+  private benchStatusEl!: HTMLElement;
+  private benchProgressFillEl!: HTMLElement;
+  private benchQueueEl!: HTMLElement;
+  private benchTrayEl!: HTMLElement;
+  private btnQueueMissing!: HTMLButtonElement;
+  private btnCollectOutput!: HTMLButtonElement;
+  private btnTogglePause!: HTMLButtonElement;
+
+  private bagTitleEl!: HTMLElement;
+  private bagSlotEls: { root: HTMLElement; name: HTMLElement; qty: HTMLElement }[] = [];
+  private btnCollectBox!: HTMLButtonElement;
+
+  private batLineEl!: HTMLElement;
+  private waterLineEl!: HTMLElement;
+  private pumpLineEl!: HTMLElement;
+  private btnCrank!: HTMLButtonElement;
+  private btnToggleBattery!: HTMLButtonElement;
+  private btnInstallKits!: HTMLButtonElement;
+  private btnToggleValve!: HTMLButtonElement;
+  private btnTogglePump!: HTMLButtonElement;
+  private btnTogglePipe!: HTMLButtonElement;
+  private rewardBannerEl!: HTMLElement;
+
+  private saveWarnEl!: HTMLElement;
+  private ioBox!: HTMLTextAreaElement;
+  private ioMsgEl!: HTMLElement;
 
   public onToggle?: (open: boolean) => void;
 
@@ -58,17 +88,13 @@ export class RecoveryHud {
       </header>
     `;
     this.bodyEl.className = 'wa-rec-bench-body';
+    this.buildStaticDialogBody();
     this.dialog.append(this.bodyEl);
     app.append(this.dialog);
 
-    // Isolate pointer/keyboard events so dialog clicks never fire arts or steal Tab focus
-    for (const type of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click']) {
-      this.dialog.addEventListener(type, (e) => e.stopPropagation());
-    }
-    this.dialog.addEventListener('keydown', (e) => {
-      if (e.code === 'Tab') e.stopPropagation();
-    });
+    // Handle dialog actions before stopping propagation to the canvas/document
     this.dialog.addEventListener('click', (e) => {
+      e.stopPropagation();
       if (e.target === this.dialog) {
         this.close();
         return;
@@ -77,10 +103,122 @@ export class RecoveryHud {
       if (!btn || btn.disabled) return;
       this.handleAction(btn.dataset.action!, btn.dataset.recipe);
     });
+    for (const type of ['pointerdown', 'pointerup', 'mousedown', 'mouseup']) {
+      this.dialog.addEventListener(type, (e) => e.stopPropagation());
+    }
+    this.dialog.addEventListener('keydown', (e) => {
+      if (e.code === 'Tab') e.stopPropagation();
+    });
     this.dialog.addEventListener('cancel', (e) => {
       e.preventDefault();
       this.close();
     });
+  }
+
+  private buildStaticDialogBody(): void {
+    const s = this.controller.state;
+    const slotCount = Math.max(8, s.bag.maxSlots);
+    const slotsHtml = Array.from({ length: slotCount }, () =>
+      '<div class="wa-rec-slot"><b></b><span></span></div>'
+    ).join('');
+
+    this.bodyEl.innerHTML = `
+      <div>
+        <div class="wa-rec-card">
+          <h3>复合检修台 · 串行作业（实时运转中）</h3>
+          <div class="wa-rec-status-line" data-ref="bench-status"></div>
+          <div class="wa-rec-bar" style="height:6px;background:#ffffff1f;margin:6px 0 8px;overflow:hidden">
+            <i data-ref="bench-prog" style="display:block;height:100%;width:0%;background:#38bdf8;transition:width 0.1s linear"></i>
+          </div>
+          <div class="wa-rec-status-line">
+            待加工队列：<strong data-ref="bench-queue">0 批</strong>　·　出料口：<strong data-ref="bench-tray">空 (0/16)</strong>
+          </div>
+          <div class="wa-rec-actions">
+            <button type="button" class="primary" data-action="queue_missing" data-ref="btn-queue-missing">一键按缺料排队</button>
+            <button type="button" data-action="collect_output" data-ref="btn-collect-output">领取成品入包</button>
+            <button type="button" data-action="toggle_pause" data-ref="btn-toggle-pause">暂停作业</button>
+          </div>
+          <div class="wa-rec-actions">
+            <button type="button" data-action="queue_recipe" data-recipe="fe">+1 直熔铁锭 (1铁矿·4kW·2s)</button>
+            <button type="button" data-action="queue_recipe" data-recipe="cu">+1 直熔铜锭 (1铜矿·4kW·2s)</button>
+            <button type="button" data-action="queue_recipe" data-recipe="kit">+1 压装泵件 (4铁+2铜·6kW·4s)</button>
+          </div>
+        </div>
+
+        <div class="wa-rec-card">
+          <h3 data-ref="bag-title">检修背包</h3>
+          <div class="wa-rec-slots" data-ref="bag-slots">${slotsHtml}</div>
+          <div class="wa-rec-actions">
+            <button type="button" class="primary" data-action="collect_box" data-ref="btn-collect-box" hidden>领取找回箱物资</button>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <div class="wa-rec-card">
+          <h3>电池箱 · 水泵 · 引水管 · 苗床</h3>
+          <div class="wa-rec-status-line" data-ref="bat-line"></div>
+          <div class="wa-rec-status-line" data-ref="water-line"></div>
+          <div class="wa-rec-status-line" data-ref="pump-line"></div>
+          <div class="wa-rec-actions">
+            <button type="button" data-action="crank" data-ref="btn-crank">手摇发电 +3 kJ</button>
+            <button type="button" data-action="toggle_battery" data-ref="btn-toggle-battery">断开总闸</button>
+            <button type="button" class="primary" data-action="install_kits" data-ref="btn-install-kits">安装泵件</button>
+            <button type="button" data-action="toggle_valve" data-ref="btn-toggle-valve">拧开水阀</button>
+            <button type="button" data-action="toggle_pump" data-ref="btn-toggle-pump">合闸水泵</button>
+            <button type="button" data-action="toggle_pipe" data-ref="btn-toggle-pipe">断开引水管</button>
+          </div>
+          <div class="wa-rec-status-line" data-ref="reward-banner" style="color:#86efac;margin-top:8px" hidden>
+            ✓ 首泵通水已完成！已解锁复种图纸与起始花种袋，可前往树庭屋顶试种。
+          </div>
+        </div>
+
+        <div class="wa-rec-card">
+          <h3>本地复苏存档（v${WORLD_CONFIG.schemaVersion} · 独立于旧记录）</h3>
+          <div class="wa-rec-status-line fault" data-ref="save-warn" hidden></div>
+          <div class="wa-rec-actions">
+            <button type="button" data-action="export_json">导出 JSON 存档</button>
+            <button type="button" data-action="import_json">导入 JSON 存档</button>
+          </div>
+          <textarea class="wa-rec-io-area" data-ref="io-box" placeholder="点击「导出 JSON 存档」查看，或粘贴备份 JSON 后点导入"></textarea>
+          <div class="wa-rec-status-line" data-ref="io-msg"></div>
+        </div>
+      </div>
+    `;
+
+    const q = <T extends HTMLElement>(ref: string) =>
+      this.bodyEl.querySelector<T>(`[data-ref="${ref}"]`)!;
+
+    this.benchStatusEl = q('bench-status');
+    this.benchProgressFillEl = q('bench-prog');
+    this.benchQueueEl = q('bench-queue');
+    this.benchTrayEl = q('bench-tray');
+    this.btnQueueMissing = q('btn-queue-missing');
+    this.btnCollectOutput = q('btn-collect-output');
+    this.btnTogglePause = q('btn-toggle-pause');
+
+    this.bagTitleEl = q('bag-title');
+    this.bagSlotEls = Array.from(q('bag-slots').children).map((el) => ({
+      root: el as HTMLElement,
+      name: el.querySelector('b')!,
+      qty: el.querySelector('span')!,
+    }));
+    this.btnCollectBox = q('btn-collect-box');
+
+    this.batLineEl = q('bat-line');
+    this.waterLineEl = q('water-line');
+    this.pumpLineEl = q('pump-line');
+    this.btnCrank = q('btn-crank');
+    this.btnToggleBattery = q('btn-toggle-battery');
+    this.btnInstallKits = q('btn-install-kits');
+    this.btnToggleValve = q('btn-toggle-valve');
+    this.btnTogglePump = q('btn-toggle-pump');
+    this.btnTogglePipe = q('btn-toggle-pipe');
+    this.rewardBannerEl = q('reward-banner');
+
+    this.saveWarnEl = q('save-warn');
+    this.ioBox = q('io-box');
+    this.ioMsgEl = q('io-msg');
   }
 
   get open(): boolean {
@@ -89,7 +227,7 @@ export class RecoveryHud {
 
   public openBench(): void {
     if (this.open) return;
-    this.renderDialog(true);
+    this.syncDialog();
     this.dialog.showModal();
     this.onToggle?.(true);
   }
@@ -113,10 +251,8 @@ export class RecoveryHud {
 
     if (candidate && !this.open) {
       this.cue.hidden = false;
-      const b = this.cue.firstElementChild!;
-      const small = this.cue.lastElementChild!;
-      if (b.textContent !== candidate.prompt) b.textContent = candidate.prompt;
-      if (small.textContent !== candidate.detail) small.textContent = candidate.detail;
+      setText(this.cue.firstElementChild!, candidate.prompt);
+      setText(this.cue.lastElementChild!, candidate.detail);
     } else {
       this.cue.hidden = true;
     }
@@ -129,7 +265,7 @@ export class RecoveryHud {
     }
 
     if (this.open) {
-      this.renderDialog(false);
+      this.syncDialog();
     }
   }
 
@@ -139,20 +275,39 @@ export class RecoveryHud {
       case 'close':
         this.close();
         return;
-      case 'queue_missing':
-        c.uiQueueMissing();
-        break;
-      case 'queue_recipe':
-        if (recipe === 'fe' || recipe === 'cu' || recipe === 'kit') {
-          c.uiQueueRecipe(recipe, 1);
+      case 'queue_missing': {
+        const added = c.uiQueueMissing();
+        if (added === 0) {
+          setText(this.ioMsgEl, '无需新增排队：所需原料不足或工单已全部排入');
+        } else {
+          setText(this.ioMsgEl, `已按缺料排入 ${added} 批工单，检修台开始串行作业`);
         }
         break;
-      case 'collect_output':
-        c.uiCollectOutput();
+      }
+      case 'queue_recipe':
+        if (recipe === 'fe' || recipe === 'cu' || recipe === 'kit') {
+          const added = c.uiQueueRecipe(recipe, 1);
+          const name = RECIPE_BY_ID.get(recipe)?.name ?? recipe;
+          setText(
+            this.ioMsgEl,
+            added > 0 ? `已加入队列：${name} ×1` : '待加工队列已达上限'
+          );
+        }
         break;
-      case 'collect_box':
-        c.uiCollectRecoveryBox();
+      case 'collect_output': {
+        const moved = c.uiCollectOutput();
+        const total = Object.values(moved).reduce<number>((sum, n) => sum + (n ?? 0), 0);
+        setText(
+          this.ioMsgEl,
+          total > 0 ? `已领取 ${total} 件成品入包` : '背包已满或出料口为空'
+        );
         break;
+      }
+      case 'collect_box': {
+        const n = c.uiCollectRecoveryBox();
+        setText(this.ioMsgEl, n > 0 ? `已从找回箱领取 ${n} 件物资` : '背包已满，无法领取');
+        break;
+      }
       case 'toggle_pause':
         c.uiToggleBenchPause();
         break;
@@ -162,9 +317,11 @@ export class RecoveryHud {
       case 'toggle_battery':
         c.uiToggleBatterySwitch();
         break;
-      case 'install_kits':
-        c.uiInstallPumpKits();
+      case 'install_kits': {
+        const n = c.uiInstallPumpKits();
+        if (n > 0) setText(this.ioMsgEl, `已安装 ${n} 套水泵检修件`);
         break;
+      }
       case 'toggle_valve':
         c.uiTogglePumpValve();
         break;
@@ -176,27 +333,28 @@ export class RecoveryHud {
         break;
       case 'export_json': {
         const json = c.exportSaveJson();
-        if (this.ioBox) {
-          this.ioBox.value = json;
-          this.ioBox.select();
-        }
-        this.ioMsg.textContent = '已生成复苏存档 JSON（可复制保存或粘贴导入）';
+        this.ioBox.value = json;
+        this.ioBox.select();
+        setText(this.ioMsgEl, '已生成复苏存档 JSON（可复制保存或粘贴导入）');
         break;
       }
       case 'import_json': {
-        const raw = this.ioBox?.value.trim() ?? '';
+        const raw = this.ioBox.value.trim();
         if (!raw) {
-          this.ioMsg.textContent = '请先在下方文本框粘贴 JSON 存档内容';
+          setText(this.ioMsgEl, '请先在下方文本框粘贴 JSON 存档内容');
           break;
         }
         const res = c.importSaveJson(raw);
-        this.ioMsg.textContent = res.ok
-          ? '存档导入成功，已重新绑定矿脉与设备'
-          : `导入被拒绝：${res.error ?? '格式无效'}`;
+        setText(
+          this.ioMsgEl,
+          res.ok
+            ? '存档导入成功，已重新绑定矿脉与设备'
+            : `导入被拒绝：${res.error ?? '格式无效'}`
+        );
         break;
       }
     }
-    this.renderDialog(true);
+    this.syncDialog();
   }
 
   private renderMonitor(): void {
@@ -211,12 +369,12 @@ export class RecoveryHud {
     const fe = countInInventory(s.bag, 'fe') + (s.bench.output.fe ?? 0);
     const cu = countInInventory(s.bag, 'cu') + (s.bench.output.cu ?? 0);
     const kit = countInInventory(s.bag, 'kit') + (s.bench.output.kit ?? 0);
-    const warn = store.temporaryMode || store.readOnlyConflict || store.futureVersionLocked
-      ? store.lastWarning
-      : '';
+    const warn =
+      store.temporaryMode || store.readOnlyConflict || store.futureVersionLocked
+        ? store.lastWarning
+        : '';
 
     const key = [
-      s.header.tick,
       s.battery.energyJ,
       s.battery.lastDrawW,
       s.bench.lastReason,
@@ -253,155 +411,104 @@ export class RecoveryHud {
     `;
   }
 
-  private renderDialog(force: boolean): void {
+  /**
+   * Updates dialog text, bars, and button disabled states in place without replacing DOM nodes.
+   */
+  public syncDialog(): void {
     const s = this.controller.state;
     const store = this.controller.store;
-    const key = JSON.stringify([
-      s.header.tick,
-      s.header.revision,
-      s.battery.energyJ,
-      s.battery.switchOn,
-      s.bench.lastReason,
-      s.bench.paused,
-      s.bench.activeJob?.ticksDone,
-      s.bench.queue.length,
-      s.bench.output,
-      s.pump.installedKits,
-      s.pump.powerOn,
-      s.pump.valveOpen,
-      s.pump.pipeConnected,
-      s.pump.lastReason,
-      s.tank.waterMl,
-      s.seedbed.waterMl,
-      s.rewards.firstIrrigation,
-      s.bag.slots,
-      s.pendingDrops.length,
-      store.temporaryMode,
-      store.readOnlyConflict,
-      store.futureVersionLocked,
-    ]);
-    if (!force && key === this.lastRenderKey) return;
-    this.lastRenderKey = key;
-
-    const existingText = this.ioBox?.value ?? '';
-    const existingMsg = this.ioMsg.textContent ?? '';
 
     const job = s.bench.activeJob;
     const pct = job ? Math.round((job.ticksDone / job.ticksTotal) * 100) : 0;
-    const trayEntries = Object.entries(s.bench.output).filter(([, q]) => (q ?? 0) > 0);
-    const trayText =
-      trayEntries.length > 0
-        ? trayEntries
-            .map(([id, q]) => `${ITEM_BY_ID.get(id as never)?.name ?? id} ×${q}`)
-            .join('、')
-        : '空';
-    const trayUsed = trayEntries.reduce((sum, [, q]) => sum + (q ?? 0), 0);
-
-    const boxCount = s.pendingDrops
-      .filter((d) => d.inRecoveryBox && d.qty > 0)
-      .reduce((sum, d) => sum + d.qty, 0);
-
-    const carriedKits = countInInventory(s.bag, 'kit');
     const benchFault =
       s.bench.lastReason === 'OUTPUT_FULL' ||
       s.bench.lastReason === 'NO_ENERGY' ||
       s.bench.lastReason === 'MISSING_INPUT' ||
       s.bench.lastReason === 'POWER_OFF';
 
-    const warnBanner =
-      store.temporaryMode || store.readOnlyConflict || store.futureVersionLocked
-        ? `<div class="wa-rec-status-line fault">⚠ ${escapeHtml(store.lastWarning)}</div>`
-        : '';
+    setText(
+      this.benchStatusEl,
+      `状态：${s.bench.lastDetail}${job ? ` · ${pct}%` : ''}`
+    );
+    this.benchStatusEl.classList.toggle('fault', benchFault);
+    this.benchProgressFillEl.style.width = `${pct}%`;
 
-    this.bodyEl.innerHTML = `
-      <div>
-        <div class="wa-rec-card">
-          <h3>复合检修台 · 串行作业（实时运转中）</h3>
-          <div class="wa-rec-status-line ${benchFault ? 'fault' : ''}">
-            状态：<strong>${escapeHtml(s.bench.lastDetail)}</strong>${job ? ` · ${pct}%` : ''}
-          </div>
-          <div class="wa-rec-status-line">
-            待加工队列：<strong>${s.bench.queue.length} 批</strong>　·　出料口：<strong>${escapeHtml(trayText)}</strong> (${trayUsed}/${s.bench.outputCap})
-          </div>
-          <div class="wa-rec-actions">
-            <button type="button" class="primary" data-action="queue_missing" ${s.pump.installedKits >= s.pump.requiredKits ? 'disabled' : ''}>一键按缺料排队</button>
-            <button type="button" data-action="collect_output" ${trayUsed === 0 ? 'disabled' : ''}>领取成品入包</button>
-            <button type="button" data-action="toggle_pause">${s.bench.paused ? '恢复作业' : '暂停作业'}</button>
-          </div>
-          <div class="wa-rec-actions">
-            <button type="button" data-action="queue_recipe" data-recipe="fe">+1 直熔铁锭 (1铁矿·4kW·2s)</button>
-            <button type="button" data-action="queue_recipe" data-recipe="cu">+1 直熔铜锭 (1铜矿·4kW·2s)</button>
-            <button type="button" data-action="queue_recipe" data-recipe="kit">+1 压装泵件 (4铁+2铜·6kW·4s)</button>
-          </div>
-        </div>
+    const trayEntries = Object.entries(s.bench.output).filter(([, q]) => (q ?? 0) > 0);
+    const trayUsed = trayEntries.reduce((sum, [, q]) => sum + (q ?? 0), 0);
+    const trayText =
+      trayEntries.length > 0
+        ? trayEntries
+            .map(([id, q]) => `${ITEM_BY_ID.get(id as never)?.name ?? id} ×${q}`)
+            .join('、')
+        : '空';
 
-        <div class="wa-rec-card">
-          <h3>检修背包 (${s.bag.slots.filter(Boolean).length}/${s.bag.maxSlots} 格 · 每格上限 ${s.bag.stackMax})</h3>
-          <div class="wa-rec-slots">
-            ${s.bag.slots
-              .map((slot) =>
-                slot
-                  ? `<div class="wa-rec-slot"><b>${escapeHtml(ITEM_BY_ID.get(slot.itemId)?.name ?? slot.itemId)}</b><span>×${slot.qty}</span></div>`
-                  : `<div class="wa-rec-slot"><span style="opacity:.4">空位</span></div>`
-              )
-              .join('')}
-          </div>
-          ${
-            boxCount > 0
-              ? `<div class="wa-rec-actions"><button type="button" class="primary" data-action="collect_box">领取找回箱物资 (${boxCount} 件)</button></div>`
-              : ''
-          }
-        </div>
-      </div>
+    setText(this.benchQueueEl, `${s.bench.queue.length} 批`);
+    setText(this.benchTrayEl, `${trayText} (${trayUsed}/${s.bench.outputCap})`);
 
-      <div>
-        <div class="wa-rec-card">
-          <h3>电池箱 · 水泵 · 引水管 · 苗床</h3>
-          <div class="wa-rec-status-line">
-            电池：<strong>${(s.battery.energyJ / 1000).toFixed(1)} / ${(s.battery.capJ / 1000).toFixed(0)} kJ</strong>
-            （${s.battery.switchOn ? '总闸已合' : '总闸已断'} · 负载 ${(s.battery.lastDrawW / 1000).toFixed(1)}/6.0 kW）
-          </div>
-          <div class="wa-rec-status-line">
-            水箱余水：<strong>${(s.tank.waterMl / 1000).toFixed(1)} / ${(s.tank.capacityMl / 1000).toFixed(0)} L</strong>
-            　·　苗床受水：<strong>${(s.seedbed.waterMl / 1000).toFixed(1)} / 10.0 L</strong>
-          </div>
-          <div class="wa-rec-status-line ${s.pump.lastReason !== 'RUNNING' && !s.rewards.firstIrrigation ? 'fault' : ''}">
-            水泵：<strong>${escapeHtml(s.pump.lastDetail)}</strong>（已装泵件 ${s.pump.installedKits}/${s.pump.requiredKits}）
-          </div>
-          <div class="wa-rec-actions">
-            <button type="button" data-action="crank" ${s.battery.energyJ >= s.battery.capJ ? 'disabled' : ''}>手摇发电 +3 kJ</button>
-            <button type="button" data-action="toggle_battery">${s.battery.switchOn ? '断开总闸' : '合上总闸'}</button>
-            <button type="button" class="primary" data-action="install_kits" ${carriedKits === 0 || s.pump.installedKits >= s.pump.requiredKits ? 'disabled' : ''}>安装泵件 (${carriedKits} 可装)</button>
-            <button type="button" data-action="toggle_valve">${s.pump.valveOpen ? '关闭水阀' : '拧开水阀'}</button>
-            <button type="button" data-action="toggle_pump">${s.pump.powerOn ? '关闭水泵' : '合闸水泵'}</button>
-            <button type="button" data-action="toggle_pipe">${s.pump.pipeConnected ? '断开引水管' : '接通引水管'}</button>
-          </div>
-          ${
-            s.rewards.firstIrrigation
-              ? `<div class="wa-rec-status-line" style="color:#86efac;margin-top:8px">✓ 首泵通水已完成！已解锁复种图纸与起始花种袋，可前往树庭屋顶试种。</div>`
-              : ''
-          }
-        </div>
+    this.btnQueueMissing.disabled = s.pump.installedKits >= s.pump.requiredKits;
+    this.btnCollectOutput.disabled = trayUsed === 0;
+    setText(this.btnTogglePause, s.bench.paused ? '恢复作业' : '暂停作业');
 
-        <div class="wa-rec-card">
-          <h3>本地复苏存档（v${s.header.schemaVersion} · 独立于旧记录）</h3>
-          ${warnBanner}
-          <div class="wa-rec-actions">
-            <button type="button" data-action="export_json">导出 JSON 存档</button>
-            <button type="button" data-action="import_json">导入 JSON 存档</button>
-          </div>
-          <textarea class="wa-rec-io-area" placeholder="点击「导出 JSON 存档」查看，或粘贴备份 JSON 后点导入"></textarea>
-          <div class="wa-rec-status-line wa-rec-io-msg"></div>
-        </div>
-      </div>
-    `;
+    const usedSlots = s.bag.slots.filter(Boolean).length;
+    setText(this.bagTitleEl, `检修背包 (${usedSlots}/${s.bag.maxSlots} 格 · 每格上限 ${s.bag.stackMax})`);
+    for (let i = 0; i < this.bagSlotEls.length; i++) {
+      const slot = s.bag.slots[i];
+      const ui = this.bagSlotEls[i];
+      if (i >= s.bag.maxSlots) {
+        ui.root.hidden = true;
+      } else {
+        ui.root.hidden = false;
+        if (slot) {
+          setText(ui.name, ITEM_BY_ID.get(slot.itemId)?.name ?? slot.itemId);
+          setText(ui.qty, `×${slot.qty}`);
+          ui.qty.style.opacity = '1';
+        } else {
+          setText(ui.name, '');
+          setText(ui.qty, '空位');
+          ui.qty.style.opacity = '0.4';
+        }
+      }
+    }
 
-    this.ioBox = this.bodyEl.querySelector<HTMLTextAreaElement>('.wa-rec-io-area') ?? undefined;
-    if (this.ioBox && existingText) this.ioBox.value = existingText;
-    const msgSlot = this.bodyEl.querySelector('.wa-rec-io-msg');
-    if (msgSlot) {
-      msgSlot.textContent = existingMsg;
-      this.ioMsg.textContent = existingMsg;
+    const boxCount = s.pendingDrops
+      .filter((d) => d.inRecoveryBox && d.qty > 0)
+      .reduce((sum, d) => sum + d.qty, 0);
+    this.btnCollectBox.hidden = boxCount === 0;
+    if (boxCount > 0) {
+      setText(this.btnCollectBox, `领取找回箱物资 (${boxCount} 件)`);
+    }
+
+    setText(
+      this.batLineEl,
+      `电池：${(s.battery.energyJ / 1000).toFixed(1)} / ${(s.battery.capJ / 1000).toFixed(0)} kJ（${s.battery.switchOn ? '总闸已合' : '总闸已断'} · 负载 ${(s.battery.lastDrawW / 1000).toFixed(1)}/6.0 kW）`
+    );
+    setText(
+      this.waterLineEl,
+      `水箱余水：${(s.tank.waterMl / 1000).toFixed(1)} / ${(s.tank.capacityMl / 1000).toFixed(0)} L　·　苗床受水：${(s.seedbed.waterMl / 1000).toFixed(1)} / 10.0 L`
+    );
+    setText(
+      this.pumpLineEl,
+      `水泵：${s.pump.lastDetail}（已装泵件 ${s.pump.installedKits}/${s.pump.requiredKits}）`
+    );
+    this.pumpLineEl.classList.toggle(
+      'fault',
+      s.pump.lastReason !== 'RUNNING' && !s.rewards.firstIrrigation
+    );
+
+    const carriedKits = countInInventory(s.bag, 'kit');
+    this.btnCrank.disabled = s.battery.energyJ >= s.battery.capJ;
+    setText(this.btnToggleBattery, s.battery.switchOn ? '断开总闸' : '合上总闸');
+    this.btnInstallKits.disabled = carriedKits === 0 || s.pump.installedKits >= s.pump.requiredKits;
+    setText(this.btnInstallKits, `安装泵件 (${carriedKits} 可装)`);
+    setText(this.btnToggleValve, s.pump.valveOpen ? '关闭水阀' : '拧开水阀');
+    setText(this.btnTogglePump, s.pump.powerOn ? '关闭水泵' : '合闸水泵');
+    setText(this.btnTogglePipe, s.pump.pipeConnected ? '断开引水管' : '接通引水管');
+    this.rewardBannerEl.hidden = !s.rewards.firstIrrigation;
+
+    const showWarn = store.temporaryMode || store.readOnlyConflict || store.futureVersionLocked;
+    this.saveWarnEl.hidden = !showWarn;
+    if (showWarn) {
+      setText(this.saveWarnEl, `⚠ ${store.lastWarning}`);
     }
   }
 }
