@@ -6,6 +6,11 @@ import {
   inventoryTotals,
   removeItemsAtomic,
 } from './inventory';
+import {
+  collectFactoryOutputs as rawCollectFactoryOutputs,
+  createFactoryState,
+  stepFactory,
+} from './factory';
 import { resolveStarterLayout } from './seed';
 import {
   GENERATOR_VERSION,
@@ -186,6 +191,7 @@ export function createRecoveryWorld(options: CreateWorldOptions = {}): RecoveryS
     },
     diagnostics: [],
     layoutFallbackUsed: layout.usedFallback,
+    factory: createFactoryState(false),
   };
 
   if (layout.diagnostic) {
@@ -624,6 +630,8 @@ function grantFirstIrrigationRewards(state: RecoverySnapshot): boolean {
   if (!state.rewards.unlocks.includes('seeding_blueprint')) {
     state.rewards.unlocks.push('seeding_blueprint');
   }
+  state.factory ??= createFactoryState(true);
+  state.factory.unlocked = true;
 
   if (!state.rewards.grantedReceipts.includes(FIRST_IRRIGATION_RECEIPT)) {
     state.rewards.grantedReceipts.push(FIRST_IRRIGATION_RECEIPT);
@@ -644,6 +652,15 @@ function grantFirstIrrigationRewards(state: RecoverySnapshot): boolean {
   }
 
   return true;
+}
+
+export function collectFactoryToBag(state: RecoverySnapshot): { fe: number; roadBrick: number } {
+  if (!state.factory) return { fe: 0, roadBrick: 0 };
+  const moved = rawCollectFactoryOutputs(state.factory, state.bag);
+  if (moved.fe > 0) addRecord(state.ledger.produced, 'fe', moved.fe);
+  if (moved.roadBrick > 0) addRecord(state.ledger.produced, 'roadBrick', moved.roadBrick);
+  if (moved.fe > 0 || moved.roadBrick > 0) state.header.revision += 1;
+  return moved;
 }
 
 /**
@@ -831,6 +848,9 @@ export function stepRecovery(
   battery.lastDrawW = state.battery.maxW - remainingWatts;
 
   const firstIrrigationTriggered = grantFirstIrrigationRewards(state);
+  if (state.factory?.unlocked && state.factory.machines.length > 0) {
+    stepFactory(state.factory);
+  }
 
   return {
     tick: state.header.tick,

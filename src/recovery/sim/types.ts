@@ -191,6 +191,8 @@ export interface DiagnosticEntry {
   message: string;
 }
 
+import type { FactoryState } from './factory';
+
 export interface RecoverySnapshot {
   header: WorldHeader;
   veins: VeinState[];
@@ -206,6 +208,7 @@ export interface RecoverySnapshot {
   ledger: LedgerTotals;
   diagnostics: DiagnosticEntry[];
   layoutFallbackUsed: boolean;
+  factory?: FactoryState;
 }
 
 export interface FractureReceipt {

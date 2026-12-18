@@ -3,6 +3,7 @@ import {
   advanceRecovery,
   collectBenchOutput,
   collectDrop,
+  collectFactoryToBag,
   collectRecoveryBox,
   crankBattery,
   installPumpKits,
@@ -15,6 +16,14 @@ import {
   togglePumpPower,
   togglePumpValve,
 } from '../sim/engine';
+import {
+  createFactoryState,
+  deployStarterLine,
+  dismantleMachine,
+  exportBlueprint,
+  FACTORY_CONFIG,
+  placeMachine,
+} from '../sim/factory';
 import { countInInventory } from '../sim/inventory';
 import {
   ITEM_BY_ID,
@@ -27,6 +36,7 @@ import {
   type StepResult,
 } from '../sim/types';
 import { RecoveryStore, type StorageBackend } from '../storage/store';
+import { FactoryYard } from './FactoryYard';
 import { FractureBridge } from './FractureBridge';
 import { ServiceYard } from './ServiceYard';
 
@@ -37,7 +47,8 @@ export type InteractableKind =
   | 'battery'
   | 'pump'
   | 'pipe'
-  | 'seedbed';
+  | 'seedbed'
+  | 'factory_terminal';
 
 export interface RecoveryInteractable {
   kind: InteractableKind;
@@ -58,15 +69,16 @@ export interface RecoveryEventSink {
 const MAX_CATCHUP_STEPS_PER_FRAME = 5;
 
 /**
- * Runtime coordinator uniting the pure deterministic S1 recovery simulation,
+ * Runtime coordinator uniting the pure deterministic S1+S2 recovery simulation,
  * 100ms fixed-step accumulator (driven by scaledDt), Rapier FractureBridge,
- * 3D ServiceYard visuals, and versioned dual-slot RecoveryStore.
+ * 3D ServiceYard & FactoryYard visuals, and versioned dual-slot RecoveryStore.
  */
 export class RecoveryController {
   public state: RecoverySnapshot;
   public readonly store: RecoveryStore;
   public readonly bridge: FractureBridge;
   public readonly yard: ServiceYard;
+  public readonly factoryYard: FactoryYard;
 
   private accumulatorMs = 0;
   private lastPumpedMl = 0;
@@ -83,14 +95,19 @@ export class RecoveryController {
     this.store = new RecoveryStore(backend);
     const loaded = this.store.load();
     this.state = loaded.snapshot;
+    this.state.factory ??= createFactoryState(this.state.rewards.firstIrrigation);
+    if (this.state.rewards.firstIrrigation) this.state.factory.unlocked = true;
     this.loadWarning = loaded.warning ?? '';
     this.bridge = new FractureBridge(physics);
     this.yard = new ServiceYard(physics);
+    this.factoryYard = new FactoryYard(physics);
   }
 
   public mount(isReset = false): void {
+    this.state.factory ??= createFactoryState(this.state.rewards.firstIrrigation);
     this.bridge.mount(this.state, isReset);
     this.yard.mount();
+    this.factoryYard.mount(this.state.factory);
     this.yard.update(this.state, 0, this.clockTime, 0);
     if (isReset) {
       this.saveNow();
@@ -170,6 +187,9 @@ export class RecoveryController {
     // 3. Refresh 3D visuals strictly from real sim state
     this.bridge.updateVisuals(this.clockTime);
     this.yard.update(this.state, Math.max(0, rawDt), this.clockTime, this.lastPumpedMl);
+    if (this.state.factory) {
+      this.factoryYard.update(this.state.factory, Math.max(0, rawDt), this.clockTime);
+    }
 
     return results;
   }
@@ -321,6 +341,28 @@ export class RecoveryController {
       });
     }
 
+    // 8. S2 Factory Control Terminal (at SE corner of 12x12 pad)
+    const termPos = {
+      x: yCfg.factoryOrigin.x + 10.8,
+      y: 0,
+      z: yCfg.factoryOrigin.z + 10.8,
+    };
+    const dTerm = dist2d(termPos);
+    if (dTerm <= 2.65 && Math.abs(feet.y - termPos.y) <= 2.0) {
+      const fac = this.state.factory;
+      candidates.push({
+        kind: 'factory_terminal',
+        id: 'factory_terminal',
+        label: 'S2 自动化调度终端',
+        prompt: 'F　打开 S2 自动化洗矿产线终端',
+        detail: fac?.unlocked
+          ? fac.diagnosis.message
+          : '完成首泵 10.0 L 通水后解锁 S2 自动化产线',
+        position: termPos,
+        distance: dTerm,
+      });
+    }
+
     if (candidates.length === 0) return null;
     candidates.sort((a, b) => a.distance - b.distance);
     return candidates[0];
@@ -436,7 +478,7 @@ export class RecoveryController {
         this.sink.onSound?.('ui');
         if (this.state.rewards.firstIrrigation) {
           this.sink.onLog?.(
-            `苗床已完成首轮通水 (${liters}/10.0 L)，复种图纸与花种已就绪，可前往树庭屋顶试种`,
+            `苗床已完成首轮通水 (${liters}/10.0 L)，复种图纸、花种与 S2 自动化产线已解锁`,
             'bio'
           );
         } else {
@@ -444,6 +486,12 @@ export class RecoveryController {
             `第一畦苗床当前受水 ${liters}/10.0 L · 水泵状态：${this.state.pump.lastDetail}`
           );
         }
+        return true;
+      }
+
+      case 'factory_terminal': {
+        this.sink.onSound?.('ui');
+        this.sink.onOpenBench?.();
         return true;
       }
     }
@@ -502,6 +550,65 @@ export class RecoveryController {
     return n;
   }
 
+  public uiDeployStarterLine(): number {
+    this.state.factory ??= createFactoryState(this.state.rewards.firstIrrigation);
+    if (!this.state.factory.unlocked) return 0;
+    const count = deployStarterLine(this.state.factory, false);
+    this.factoryYard.update(this.state.factory, 0, this.clockTime);
+    this.sink.onLog?.('S2 借出洗矿产线已部署至 12×12 工业地块（24 kW 调试供电，尾料箱上限 10）', 'cryo');
+    this.saveNow();
+    return count;
+  }
+
+  public uiToggleBrickPress(): boolean {
+    const fac = this.state.factory;
+    if (!fac || !fac.unlocked) return false;
+    const existing = fac.machines.find((m) => m.kind === 'brickPress');
+    if (existing) {
+      dismantleMachine(fac, existing.id);
+      this.factoryYard.update(fac, 0, this.clockTime);
+      this.saveNow();
+      return false;
+    }
+    const res = placeMachine(fac, 'brickPress', 7, 7, 90, { loaned: true, id: 'loan:brickPress' });
+    if (res.ok) {
+      this.factoryYard.update(fac, 0, this.clockTime);
+      this.sink.onLog?.('已接入尾料压砖机 (3 kW)：2 尾料 → 1 路基砖，解除洗矿堵塞', 'cryo');
+      this.saveNow();
+    }
+    return res.ok;
+  }
+
+  public uiToggleFactoryPowerMode(): number {
+    const fac = this.state.factory;
+    if (!fac) return 0;
+    fac.sourceW =
+      fac.sourceW === FACTORY_CONFIG.debugSourceW
+        ? FACTORY_CONFIG.brownoutTestW
+        : FACTORY_CONFIG.debugSourceW;
+    this.saveNow();
+    return fac.sourceW;
+  }
+
+  public uiToggleFactorySeam(): 'sample' | 'branch' {
+    const fac = this.state.factory;
+    if (!fac) return 'sample';
+    fac.seamMode = fac.seamMode === 'sample' ? 'branch' : 'sample';
+    this.saveNow();
+    return fac.seamMode;
+  }
+
+  public uiCollectFactoryOutputs(): { fe: number; roadBrick: number } {
+    const moved = collectFactoryToBag(this.state);
+    if (moved.fe > 0 || moved.roadBrick > 0) this.saveNow();
+    return moved;
+  }
+
+  public uiExportBlueprint(): string {
+    const fac = this.state.factory ?? createFactoryState(false);
+    return JSON.stringify(exportBlueprint(fac, 'S2 洗矿线蓝图'), null, 2);
+  }
+
   public uiTogglePumpPower(): boolean {
     const on = togglePumpPower(this.state);
     this.saveNow();
@@ -528,9 +635,11 @@ export class RecoveryController {
     const res = this.store.importJson(raw, this.state);
     if (!res.ok || !res.snapshot) return { ok: false, error: res.error };
     this.state = res.snapshot;
+    this.state.factory ??= createFactoryState(this.state.rewards.firstIrrigation);
     this.accumulatorMs = 0;
     this.bridge.mount(this.state, false);
     this.yard.update(this.state, 0, this.clockTime, 0);
+    this.factoryYard.update(this.state.factory, 0, this.clockTime);
     return { ok: true };
   }
 
