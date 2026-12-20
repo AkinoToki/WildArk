@@ -1,0 +1,8 @@
+{
+  "surveyor": { "slot": "scope", "name": "折光测距仪", "series":"RANGE", "color":"#f5c634", "cost":{}, "effect":"建造半径　10 → 14 m", "hint":"适合在崖边选地，能把下一格地基接到更远的坡脚。"},
+  "botany": { "slot":"scope", "name":"林相观测仪", "series":"FLORA", "color":"#75dec0", "cost":{"seed":2,"metal":1}, "effect":"群落恢复速度　+50%", "hint":"用两种植物和稳定水源引来授粉昆虫，观察地表如何逐步长回草甸。"},
+  "irrigator": { "slot":"tool", "name":"增压喷壶", "series":"SPRAY", "color":"#75cbe8", "cost":{}, "effect":"手浇范围　2.75 → 4.5 m", "hint":"站在田埂外按 F 给干田补水。喷壶使用随身水，不额外造水。"},
+  "shears": { "slot":"tool", "name":"棘轮枝剪", "series":"PRUNE", "color":"#ea915d", "cost":{"wood":1,"metal":1}, "effect":"修枝木料　3 → 4 件", "hint":"靠近成熟的糖枫按 F 修枝。保留树根，下一轮还能采集。"},
+  "boots": { "slot":"travel", "name":"越野行靴", "series":"TREK", "color":"#b2c4db", "cost":{}, "effect":"地面冲刺速度　+10%", "hint":"按住 Shift 沿地面冲刺。冰面、锁定和首领战中停用，与行粮取较高值。"},
+  "relay": { "slot":"travel", "name":"航路中继器", "series":"RELAY", "color":"#ffa954", "cost":{"metal":1,"wood":1}, "effect":"新航班飞行速度　+25%", "hint":"在派单前装备，加快往返货运。已经起飞的航班按原计划运行。"}
+}

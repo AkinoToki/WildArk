@@ -1,3 +1,12 @@
+import { hasGear, validateGear, type GearState } from './gear';
+import { campPorts, tileLimit, validateArchitecture, type Tile } from './architecture';
+import { freightUsesCamp, tickFreight, validateFreight, type FreightState } from './freight';
+import {
+  successionPollinates,
+  tickSuccession,
+  validateSuccession,
+  type SuccessionState,
+} from './succession';
 import plan from '../../../data/recovery/homestead.json';
 import type { RecoverySnapshot, Vec3Like } from './types';
 
@@ -20,6 +29,9 @@ export const pruneTicks = 300;
 export const bottleCapacity = 2400;
 export const barrelCapacity = 3600;
 export const buildReach = 10;
+export const reach = (h: HomesteadState) => (hasGear(h, 'surveyor') ? 14 : buildReach);
+export const tendRange = (h: HomesteadState, p: Piece) =>
+  p.kind === 'plot' && p.growth < harvestTicks && hasGear(h, 'irrigator') ? 4.5 : 2.75;
 export const coverage = { flowers: 5, cistern: 6 } as const;
 export type Location = Vec3Like & { turn: number }; // snapped 1/4 m, quarter turns
 export interface Piece {
@@ -41,6 +53,10 @@ interface Stop {
 export interface HomesteadState {
   version: 1;
   pieces: Piece[];
+  tiles?: Tile[];
+  gear?: GearState;
+  freight?: FreightState;
+  succession?: SuccessionState;
   stops: Stop[];
   cargo: Cargo;
   flaskMl: number;
@@ -98,11 +114,12 @@ export function within(a: Vec3Like, b: Vec3Like, r: number) {
   return Math.abs(a.y - b.y) <= 1.4 && flat(a, b) <= r;
 }
 
-export function halfSize(kind: Structure, turn: number) {
+export function halfSize(kind: Structure | 'base', turn: number) {
+  if (kind === 'base') return { x: 1.75, z: 1.75 };
   const [w, d] = recipes[kind].footprint;
   return turn % 2 ? { x: d / 2, z: w / 2 } : { x: w / 2, z: d / 2 };
 }
-function intersects(a: Location, kind: Structure, b: Vec3Like, bx: number, bz: number) {
+function intersects(a: Location, kind: Structure | 'base', b: Vec3Like, bx: number, bz: number) {
   const size = halfSize(kind, a.turn);
   return Math.abs(a.x - b.x) < size.x + bx + 0.0799 && Math.abs(a.z - b.z) < size.z + bz + 0.0799;
 }
@@ -124,7 +141,7 @@ const exclusions: [number, number, number, number, string][] = [
   [175, -25, 1.55, 1.55, '测风环'],
   ...stations.map((s) => [s.x, s.z, 1.45, 1.05, s.name] as [number, number, number, number, string]),
 ];
-export function siteError(h: HomesteadState, kind: Structure, at: Location, feet?: Vec3Like) {
+export function siteError(h: HomesteadState, kind: Structure | 'base', at: Location, feet?: Vec3Like) {
   const size = halfSize(kind, at.turn);
   if (
     !Number.isFinite(at.x) ||
@@ -140,11 +157,16 @@ export function siteError(h: HomesteadState, kind: Structure, at: Location, feet
     Math.abs(at.z) + size.z > 48
   )
     return '请选择地面上的平坦位置';
-  if (feet && (flat(at, feet) > buildReach || Math.abs(at.y - feet.y) > 2))
-    return '请靠近地块，在十米内施工';
+  if (feet && (flat(at, feet) > reach(h) || Math.abs(at.y - feet.y) > 2))
+    return '请在 ' + reach(h) + ' 米内施工';
   if (feet && intersects(at, kind, feet, 0.49, 0.49)) return '请给自己留出站位';
   for (const [x, z, w, d, label] of exclusions) {
     if (intersects(at, kind, { x, z, y: 0 }, w, d)) return label + '需保留通道';
+  }
+  for (const base of h.tiles ?? []) {
+    if (!base?.at) return '地基数据异常';
+    const gap = kind === 'base' ? 0.08 : 0;
+    if (intersects(at, kind, base.at, 1.75 - gap, 1.75 - gap)) return '已有地基，选择墙体或屋顶继续拼装';
   }
   for (const piece of h.pieces)
     if (piece.at && Math.abs(at.y - piece.at.y) < 3.45) {
@@ -188,7 +210,8 @@ export function place(h: HomesteadState, kind: Structure, at: Location, feet: Ve
 }
 export function pack(h: HomesteadState, id: number, feet: Vec3Like) {
   const p = h.pieces.find((p) => p.id === id);
-  if (!p?.at || Math.abs(feet.y - p.at.y) > 2 || flat(feet, p.at) > buildReach) return false;
+  if (!p?.at || Math.abs(feet.y - p.at.y) > 2 || flat(feet, p.at) > reach(h) || freightUsesCamp(h, id))
+    return false;
   p.at = null;
   return true;
 }
@@ -208,6 +231,8 @@ export function fedByLake(h: HomesteadState, p: Pick<Piece, 'at'>) {
 // One 100 ms step. The transfer out of a barrel equals the transfer into the soil.
 // Funds, water and time never advance while a module is in the pack.
 export function tickHomestead(h: HomesteadState, raining = false) {
+  tickFreight(h);
+  tickSuccession(h, raining);
   for (const s of h.stops) if (s.cooldown > 0) s.cooldown--;
   if (raining) {
     const fill = Math.min(12, bottleCapacity - h.flaskMl);
@@ -245,7 +270,8 @@ export function tickHomestead(h: HomesteadState, raining = false) {
       p.waterMl -= used;
       p.growth += used / 5;
       h.ledger.consumedMl += used;
-      if (used && adjacent(h, p.at, 'flowers', coverage.flowers)) p.pollinated += used / 5;
+      if (used && (adjacent(h, p.at, 'flowers', coverage.flowers) || successionPollinates(h, p.at)))
+        p.pollinated += used / 5;
     }
     if (p.boost) p.boost--;
   }
@@ -263,7 +289,7 @@ export function encourage(h: HomesteadState, hit: Vec3Like, radius: number) {
 }
 
 export function tend(h: HomesteadState, p: Piece, feet: Vec3Like) {
-  if (!p.at || !within(p.at, feet, 2.75) || !h.pieces.includes(p)) return '';
+  if (!p.at || !within(p.at, feet, tendRange(h, p)) || !h.pieces.includes(p)) return '';
   if (p.kind === 'plot') {
     if (p.growth === harvestTicks) {
       const bonus = p.pollinated >= harvestTicks / 2;
@@ -283,9 +309,11 @@ export function tend(h: HomesteadState, p: Piece, feet: Vec3Like) {
   if (p.kind === 'maple' && p.growth === pruneTicks) {
     p.growth = 0;
     h.ledger.prunings++;
-    h.cargo.wood += 3;
+    const extra = hasGear(h, 'shears') ? 1 : 0;
+    if (extra) h.gear!.bonusWood++;
+    h.cargo.wood += 3 + extra;
     h.cargo.seed++;
-    return '修枝 · 木料 ×3  种子 ×1，根部会萌发新芽';
+    return '修枝 · 木料 ×' + (3 + extra) + '  种子 ×1，根部会萌发新芽';
   }
   if (p.kind === 'cistern') {
     const take = Math.min(p.waterMl, bottleCapacity - h.flaskMl);
@@ -322,18 +350,10 @@ export function useStation(h: HomesteadState, i: number, feet: Vec3Like) {
 }
 
 export function bookJourney(h: HomesteadState, from: number, to: number, feet: Vec3Like) {
-  const a = h.pieces.find((p) => p.id === from),
-    b = h.pieces.find((p) => p.id === to);
-  if (
-    !a?.at ||
-    !b?.at ||
-    a === b ||
-    a.kind !== 'shelter' ||
-    b.kind !== 'shelter' ||
-    !within(a.at, feet, 2.75) ||
-    h.cargo.grain < 2
-  )
-    return false;
+  const ports = campPorts(h),
+    a = ports.find((p) => p.id === from),
+    b = ports.find((p) => p.id === to);
+  if (!a || !b || a === b || !within(a.at, feet, 2.75) || h.cargo.grain < 2) return false;
   h.cargo.grain -= 2;
   h.ledger.journeys++;
   return true;
@@ -418,6 +438,11 @@ export function validateHomestead(state: RecoverySnapshot): boolean {
     add(cargo, d.yield, node.visits + node.bonus);
     if (node.restored) add(cargo, d.need, -1);
   }
+  if (
+    !validateGear(h, cargo) ||
+    (h.tiles !== undefined && (!Array.isArray(h.tiles) || h.tiles.length > tileLimit))
+  )
+    return false;
   let water = h.flaskMl,
     spent = l.harvests * harvestTicks * 5;
   const prior: Piece[] = [];
@@ -443,6 +468,9 @@ export function validateHomestead(state: RecoverySnapshot): boolean {
     add(cargo, recipes[p.kind].cost, -1);
   }
   return (
+    validateArchitecture(h, cargo) &&
+    validateFreight(h, cargo) &&
+    validateSuccession(h) &&
     spent === l.consumedMl &&
     water + spent === bottleCapacity + l.collectedMl &&
     supplies.every((k) => integer(h.cargo[k]) && h.cargo[k] === cargo[k])

@@ -1,3 +1,4 @@
+import { bottleCapacity } from '../sim/homestead';
 import type { PhysicsWorld } from '../../physics/PhysicsWorld';
 import {
   advanceRecovery,
@@ -173,7 +174,14 @@ export class RecoveryController {
         // Sample before the tick so the last frame of a harvest or buff is persisted.
         if (this.state.ecology && isEcologyActive(this.state.ecology)) this.dirty = true;
         const home = this.state.homestead;
-        if (home && (home.pieces.length || home.stops.some((stop) => stop.cooldown))) {
+        if (
+          home &&
+          ((this.raining && home.flaskMl < bottleCapacity) ||
+            home.pieces.some((p) => !!p.at) ||
+            home.freight?.orders.some((order) => order.elapsed < order.duration) ||
+            home.succession?.sites.length ||
+            home.stops.some((stop) => stop.cooldown))
+        ) {
           this.dirty = true;
         }
         const res = stepRecovery(this.state, { raining: this.raining });
