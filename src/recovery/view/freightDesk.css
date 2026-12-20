@@ -1,0 +1,533 @@
+/* Flight planning uses the same north-up coordinates as the atlas. Keep the
+   field kit's navigation and inventory outside the scrolling chart paper. */
+.wa-fielddesk[data-view='freight'] .field-paper {
+  background-color: #eeefeb;
+  background-image: radial-gradient(#19212518 .7px, transparent .9px);
+  background-size: 5px 5px;
+  padding: clamp(16px, 3.5vh, 52px) clamp(16px, 4.5vw, 100px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: #778087 #dfe1de;
+}
+.wa-freight {
+  --air-ink: #192125;
+  --air-sun: #ffea00;
+  --air-rule: #19212540;
+  --air-mute: #515c5f;
+  --air-mint: #0b6a60;
+  color: var(--air-ink);
+  font: 600 14px/1.45 var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  margin: auto;
+  max-width: 1610px;
+}
+.wa-freight .air-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(335px, 32%, 452px);
+  gap: clamp(22px, 3.5vw, 64px);
+  align-items: stretch;
+}
+.wa-freight .air-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.wa-freight h2,
+.wa-freight h3 {
+  margin: 0;
+  line-height: 1.16;
+  font-weight: 950;
+  letter-spacing: -.04em;
+}
+.wa-freight h2 {
+  font-size: clamp(27px, 2.7vw, 42px);
+}
+.wa-freight h3 {
+  font-size: clamp(19px, 1.65vw, 26px);
+}
+.wa-freight h3::before {
+  content: '';
+  display: inline-block;
+  width: .65em;
+  height: .65em;
+  background: repeating-linear-gradient(-60deg, var(--air-ink) 0 2px, transparent 2px 4px), var(--air-sun);
+  margin-right: .45em;
+}
+.wa-freight .air-heading > small {
+  font: 750 10px var(--font-mono);
+  margin-left: auto;
+  letter-spacing: .1em;
+}
+.wa-freight .air-chart {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-width: 0;
+  padding-block: 4px;
+}
+.wa-freight .air-nearest {
+  margin-left: auto;
+  font-size: 12px;
+}
+.wa-freight .air-nearest b {
+  display: inline-block;
+  background: var(--air-ink);
+  color: white;
+  padding: 4px 8px;
+  margin-left: 5px;
+}
+.wa-freight .air-map {
+  position: relative;
+  margin-block: 12px;
+}
+.wa-freight .air-map > svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  mask-image: linear-gradient(to bottom, transparent, black 5%, black 95%, transparent),
+              linear-gradient(to right, transparent, black 3%, black 97%, transparent);
+  mask-composite: intersect;
+}
+.wa-fielddesk .field-paper .wa-freight button {
+  border: 1px solid var(--air-rule);
+  clip-path: none;
+  color: var(--air-ink);
+  border-radius: 0;
+  gap: 7px;
+  font: 750 13px/1.3 var(--font-ui);
+  padding: 9px 12px;
+  background: #fff;
+  outline-offset: 1px;
+}
+.wa-fielddesk .field-paper .wa-freight button[aria-pressed=true] {
+  background: var(--air-sun);
+  border-color: transparent;
+}
+.wa-fielddesk .field-paper .wa-freight button:disabled {
+  opacity: 1;
+  background: #e1e3e1;
+  color: #6a7173;
+  border-color: #19212512;
+}
+.wa-fielddesk .field-paper .wa-freight button:enabled:hover,
+.wa-fielddesk .field-paper .wa-freight button:focus-visible {
+  outline: 2px solid var(--air-ink);
+}
+.wa-fielddesk .field-paper .wa-freight .air-station {
+  display: flex;
+  align-items: center;
+  position: absolute;
+  top: 0;
+  transform: translate(-50%, -50%);
+  gap: 0;
+  border: none;
+  box-shadow: 2px 3px 7px #20272920;
+  background: #fff;
+  color: var(--air-ink);
+  font: 850 clamp(11px, .92vw, 15px)/1 var(--font-ui);
+  padding: 0;
+  white-space: nowrap;
+}
+.wa-freight .air-station b {
+  font: 850 1em var(--font-mono);
+  background: var(--air-ink);
+  color: white;
+  padding: .75em .58em;
+}
+.wa-freight .air-station :is(span,small) {
+  padding-inline: .78em;
+}
+.wa-freight .air-station small {
+  display: none;
+}
+.wa-fielddesk .field-paper .wa-freight .air-station[aria-pressed=true] {
+  color: white;
+  background: var(--air-ink);
+}
+.wa-freight .air-station[aria-pressed=true] b {
+  color: var(--air-ink);
+  background: var(--air-sun);
+}
+.wa-freight .air-station.air-home b {
+  background: var(--air-mint);
+}
+.wa-freight .air-legend {
+  border-top: 1px solid var(--air-rule);
+  padding-block: 10px 2px;
+  display: flex;
+  gap: clamp(8px, 2vw, 26px);
+  align-items: center;
+  font-size: 12px;
+}
+.wa-freight .air-legend b {
+  margin-left: auto;
+  font: 750 12px var(--font-mono);
+}
+.wa-freight .air-legend i {
+  display: inline-block;
+  vertical-align: middle;
+  margin-right: 4px;
+}
+.wa-freight .air-legend span:first-child i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--air-mint);
+  outline: 1px solid var(--air-mint);
+  outline-offset: 2px;
+}
+.wa-freight .air-legend span:not(:first-child) i {
+  width: 23px;
+  height: 6px;
+  border-block: 2px solid var(--air-ink);
+  background: var(--air-sun);
+}
+.wa-freight .air-legend span:last-of-type i {
+  background: #6fe6d3;
+}
+.wa-freight .air-sheet {
+  align-self: center;
+  background: #f9faf8e8;
+  padding: clamp(14px, 1.6vw, 30px);
+  border-top: 3px solid var(--air-ink);
+  box-shadow: 0 6px 16px #19212509;
+}
+.wa-freight .air-choices {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+  margin-top: clamp(13px, 2.4vh, 24px);
+}
+.wa-fielddesk .field-paper .wa-freight .air-choices button {
+  padding-inline: 9px;
+  justify-content: flex-start;
+  text-align: start;
+}
+.wa-freight .air-choices small {
+  font: 700 11px var(--font-mono);
+}
+.wa-freight .air-choices span {
+  font-size: 10px;
+  color: var(--air-mute);
+  margin-left: auto;
+}
+.wa-freight .air-quote {
+  margin-block: 16px;
+  border-block: 1px solid var(--air-rule);
+  padding-block: 10px;
+}
+.wa-freight .air-route {
+  font-size: clamp(15px, 1.1vw, 19px);
+  font-weight: 850;
+  letter-spacing: -.025em;
+}
+.wa-freight .air-route span {
+  padding-inline: .33em;
+}
+.wa-freight .air-manifest {
+  display: grid;
+  grid-template-columns: 1fr 32px 1fr;
+  gap: 10px;
+  margin-block: 12px;
+  align-items: center;
+  font-size: 16px;
+  font-weight: 850;
+}
+.wa-freight .air-manifest > div:last-child {
+  text-align: right;
+}
+.wa-freight .air-manifest small {
+  display: block;
+  color: var(--air-mute);
+  font: 600 11px var(--font-ui);
+  margin-bottom: 2px;
+}
+.wa-freight .air-manifest b {
+  font: 850 clamp(20px, 1.65vw, 30px) var(--font-mono);
+  letter-spacing: -.06em;
+}
+.wa-freight .air-manifest svg,
+.wa-freight :is(button, .air-paused, .air-time, .air-empty) svg {
+  stroke: currentColor;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.9;
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+}
+.wa-freight .air-manifest svg {
+  width: 32px;
+  height: auto;
+}
+.wa-freight .air-time,
+.wa-freight .air-paused {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+  color: var(--air-mute);
+  font-size: 11px;
+}
+.wa-freight .air-time b {
+  color: var(--air-ink);
+  font: 800 13px var(--font-mono);
+}
+.wa-freight .air-time span:last-child,
+.wa-freight .air-paused {
+  margin-left: auto;
+}
+.wa-freight .air-command {
+  display: grid;
+  grid-template-columns: auto minmax(0,1fr);
+  gap: 8px;
+}
+.wa-fielddesk .field-paper .wa-freight .air-command button {
+  min-height: 46px;
+}
+.wa-freight .air-command button:only-child {
+  grid-column: 1 / -1;
+}
+.wa-fielddesk .field-paper .wa-freight :is([data-freight=send], [data-freight=home], [data-freight=collect]):enabled {
+  border: 0;
+  background: var(--air-sun);
+  box-shadow: inset 0 -3px var(--air-ink);
+}
+.wa-freight .air-command i {
+  display: inline-block;
+  border: 1px solid;
+  width: 14px;
+  height: 14px;
+}
+.wa-freight [aria-pressed=true] i {
+  background: var(--air-ink);
+  box-shadow: inset 0 0 0 2px var(--air-sun);
+}
+.wa-freight .air-tip {
+  margin-top: 9px;
+  color: var(--air-mute);
+  font-size: 12px;
+  min-height: 1.45em;
+}
+.wa-freight .air-board {
+  margin-top: clamp(18px, 3vh, 40px);
+}
+.wa-freight .air-board .air-heading {
+  border-bottom: 2px solid var(--air-ink);
+  font-size: 12px;
+  padding-bottom: 10px;
+}
+.wa-freight .air-board .air-heading b {
+  font: 850 15px var(--font-mono);
+}
+.wa-freight .air-empty {
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--air-mute);
+  padding: 17px 0;
+}
+.wa-freight .air-trip {
+  display: grid;
+  grid-template-columns: 52px minmax(158px,1.1fr) minmax(116px,.85fr) minmax(120px,.95fr) 246px;
+  gap: clamp(12px, 2.5vw, 40px);
+  align-items: center;
+  min-height: 68px;
+  padding-block: 10px;
+  border-bottom: 1px solid var(--air-rule);
+}
+.wa-freight .air-id {
+  justify-self: start;
+  min-width: 36px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  padding: 7px;
+  text-align: center;
+  color: #fff;
+  background: var(--air-ink);
+  font: 800 15px var(--font-mono);
+}
+.wa-freight .air-trip b {
+  font-size: 13px;
+  font-weight: 800;
+}
+.wa-freight .air-trip small {
+  color: var(--air-mute);
+  display: block;
+  font-size: 11px;
+}
+.wa-freight .air-progress progress {
+  display: block;
+  margin-top: 4px;
+  width: 100%;
+  height: 6px;
+  accent-color: var(--air-mint);
+}
+.wa-freight .air-trips-actions {
+  display: flex;
+  gap: 7px;
+  justify-content: flex-end;
+}
+.wa-freight .air-board:focus-visible {
+  outline: 2px solid var(--air-mint);
+  outline-offset: 4px;
+}
+@media (max-height: 810px) and (min-width: 901px) {
+  .wa-fielddesk[data-view='freight'] .field-paper {
+    padding-block: 16px;
+  }
+  .wa-freight .air-map {
+    margin-block: 6px;
+    width: min(100%, max(625px, 97vh));
+    align-self: center;
+  }
+  .wa-freight .air-sheet {
+    padding: 13px 18px;
+  }
+  .wa-freight .air-choices {
+    margin-top: 10px;
+  }
+  .wa-freight .air-quote {
+    margin-block: 10px;
+    padding-block: 9px;
+  }
+  .wa-freight .air-manifest {
+    margin-block: 8px;
+  }
+  .wa-freight .air-board {
+    margin-top: 16px;
+  }
+  .wa-freight .air-trip {
+    min-height: 56px;
+    padding-block: 7px;
+  }
+}
+@media (max-width: 960px) {
+  .wa-fielddesk[data-view='freight'] .field-paper {
+    padding: 16px;
+  }
+  .wa-freight .air-layout {
+    gap: 16px;
+    grid-template-columns: minmax(0, 1fr) 318px;
+  }
+  .wa-freight .air-sheet {
+    padding: 13px;
+  }
+  .wa-fielddesk .field-paper .wa-freight .air-station {
+    font-size: 10px;
+  }
+  .wa-freight .air-trip {
+    gap: 11px;
+  }
+  .wa-fielddesk .field-paper .wa-freight .air-command button {
+    padding-inline: 8px;
+  }
+  .wa-freight .air-legend {
+    font-size: 11px;
+  }
+}
+@media (max-width: 800px) {
+  .wa-freight .air-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .wa-freight .air-chart {
+    padding: 0;
+  }
+  .wa-freight .air-map {
+    max-width: 600px;
+    align-self: center;
+    width: 100%;
+  }
+  .wa-freight .air-sheet {
+    padding: 12px;
+  }
+  .wa-freight .air-choices {
+    margin-top: 10px;
+  }
+  .wa-freight .air-quote {
+    margin-block: 10px;
+    padding-block: 8px;
+  }
+  .wa-freight .air-manifest {
+    margin-block: 5px;
+  }
+  .wa-freight .air-trip {
+    grid-template-columns: auto 1fr 1fr;
+    gap: 7px 12px;
+  }
+  .wa-freight .air-trips-actions {
+    grid-column: 3;
+    flex-wrap: wrap;
+  }
+  .wa-freight .air-arrival {
+    grid-column: 2;
+  }
+}
+@media (max-width: 540px) {
+  .wa-fielddesk[data-view='freight'] .field-paper {
+    padding: 12px;
+  }
+  .wa-freight .air-nearest {
+    font-size: 11px;
+  }
+  .wa-freight .air-legend {
+    gap: 8px;
+    font-size: 10px;
+  }
+  .wa-freight .air-legend b {
+    font-size: 10px;
+  }
+  .wa-freight .air-station small {
+    display: inline;
+    font-size: 10px;
+  }
+  .wa-freight .air-station span {
+    display: none;
+  }
+  .wa-freight .air-station b {
+    padding: 6px 4px;
+  }
+  .wa-freight .air-legend span:not(:first-child) i {
+    width: 13px;
+  }
+  .wa-fielddesk .field-paper .wa-freight .air-trips-actions button {
+    font-size: 11px;
+    padding: 7px 6px;
+  }
+  .wa-freight .air-command {
+    grid-template-columns: auto 1fr;
+  }
+  .wa-freight .air-paused {
+    margin-left: 0;
+  }
+  .wa-freight .air-trip {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    gap: 8px;
+  }
+  .wa-freight .air-id {
+    display: none;
+  }
+  .wa-freight .air-arrival {
+    grid-column: 1;
+  }
+  .wa-freight .air-trips-actions {
+    grid-column: 2;
+  }
+  .wa-freight .air-trip b {
+    font-size: 12px;
+  }
+  .wa-freight .air-empty {
+    font-size: 12px;
+  }
+}
+@media (max-width: 360px) {
+  .wa-freight .air-choices span,
+  .wa-freight .air-legend b,
+  .wa-freight .air-command svg {
+    display: none;
+  }
+}
