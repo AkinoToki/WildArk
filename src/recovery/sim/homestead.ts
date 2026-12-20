@@ -1,0 +1,315 @@
+import plan from '../../../data/recovery/homestead.json';
+import type { RecoverySnapshot, Vec3Like } from './types';
+
+export type Structure = keyof typeof plan.recipes;
+export type Cargo = typeof plan.starter;
+export type Supply = keyof Cargo;
+export const { recipes, stations, limit } = plan;
+export const kinds = Object.keys(recipes) as Structure[];
+export const supplies = Object.keys(plan.starter) as Supply[];
+export const goods: Record<Supply,string> = {wood:'木料',seed:'种子',metal:'铁件',grain:'谷物',ore:'矿料',brick:'砖材'};
+export const harvestTicks = 240;
+export const pruneTicks = 300;
+export const bottleCapacity = 2400;
+export const barrelCapacity = 3600;
+export const buildReach = 10;
+export type Location = Vec3Like & { turn:number };  // snapped 1/4 m, quarter turns
+export interface Piece {
+  id: number;
+  kind: Structure;
+  at: Location | null; // in the field pack when null. A packed tree retains its age.
+  growth: number;
+  pollinated: number;
+  boost: number;
+  waterMl: number;
+  lit: boolean;
+}
+interface Stop { visits:number; restored:boolean; cooldown:number; bonus:number }
+export interface HomesteadState {
+  version:1;
+  pieces: Piece[];
+  stops: Stop[];
+  cargo: Cargo;
+  flaskMl: number;
+  ledger: {
+    harvests:number; pollinated:number; prunings:number; journeys:number; sentOre:number;
+    collectedMl:number; consumedMl:number;
+    transfers:{ wood:number; grain:number; fe:number; roadBrick:number };
+  }
+}
+
+export function newHomestead():HomesteadState {
+  return { version:1, pieces:[], cargo:{...plan.starter}, flaskMl:bottleCapacity,
+    stops:stations.map(()=>({visits:0,restored:false,cooldown:0,bonus:0})),
+    ledger:{harvests:0,pollinated:0,prunings:0,journeys:0,sentOre:0,collectedMl:0,consumedMl:0,
+      transfers:{wood:0,grain:0,fe:0,roadBrick:0}} };
+}
+
+export function describe(cost:Partial<Cargo>) {
+  return supplies.filter(k=>cost[k]).map(k=>goods[k]+' ×'+cost[k]).join('  ');
+}
+export function shortages(cargo:Cargo, cost:Partial<Cargo>) {
+  return supplies.filter(k=>(cost[k]??0)>cargo[k]).map(k=>goods[k]+' ×'+(cost[k]!-cargo[k])).join('、');
+}
+function add(cargo:Cargo, bundle:Partial<Cargo>, times=1) {
+  for (const k of supplies) cargo[k]+=(bundle[k]??0)*times;
+}
+export function flat(a:Pick<Vec3Like,'x'|'z'>, b:Pick<Vec3Like,'x'|'z'>) {
+  return Math.hypot(a.x-b.x,a.z-b.z);
+}
+export function within(a:Vec3Like,b:Vec3Like,r:number) {
+  return Math.abs(a.y-b.y)<=1.4 && flat(a,b)<=r;
+}
+
+export function halfSize(kind:Structure, turn:number) {
+  const [w,d]=recipes[kind].footprint;
+  return turn%2 ? {x:d/2,z:w/2} : {x:w/2,z:d/2};
+}
+function intersects(a:Location,kind:Structure,b:Vec3Like,bx:number,bz:number){
+  const size=halfSize(kind,a.turn);
+  return Math.abs(a.x-b.x)<size.x+bx+.0799 && Math.abs(a.z-b.z)<size.z+bz+.0799;
+}
+// Protect travel spawns, puzzle entrances and the physical shaft, even for imported layouts.
+const exclusions:[number,number,number,number,string][] = [
+  [-20,24,4.5,7.5,'奇点祭坛'],[-26,-2,14,16,'寒湖水面'], [53,-10,3.2,6.2,'矿井入口'],[44,-6,6,6,'工业地块'],
+  [53.3,7.2,3.95,7.8,'检修设施'], [56,19,6.6,4.45,'林田厨房'],
+  [0,22,2,2,'降落点'], [60,32,1.6,1.6,'旧城起点'], [-21,20,2,2,'寒湖起点'],
+  [76,15,2.35,2.2,'事务所正门'], [76,5,14,10,'事务所室内'],
+  [121,23,1.8,4,'街谷信号台'], [170,-26,1.7,1.7,'测绘手记'], [175,-25,1.55,1.55,'测风环'],
+  ...stations.map(s=>[s.x,s.z,1.45,1.05,s.name] as [number,number,number,number,string]),
+];
+export function siteError(h:HomesteadState,kind:Structure,at:Location,feet?:Vec3Like) {
+  const size=halfSize(kind,at.turn);
+  if(![at.x*4,at.z*4,at.turn].every(Number.isSafeInteger)||!Number.isFinite(at.y)||at.y<-.05||at.y>38||
+    at.turn<0||at.turn>3||at.x-size.x< -48||at.x+size.x>192||Math.abs(at.z)+size.z>48) return '请选择地面上的平坦位置';
+  if(feet && (flat(at,feet)>buildReach || Math.abs(at.y-feet.y)>2)) return '请靠近地块，在十米内施工';
+  if(feet && intersects(at,kind,feet,.49,.49)) return '请给自己留出站位';
+  for (const [x,z,w,d,label] of exclusions) {
+    if(intersects(at,kind,{x,z,y:0},w,d))return label+'需保留通道';
+  }
+  for(const piece of h.pieces) if(piece.at&&Math.abs(at.y-piece.at.y)<3.45) {
+    const box=halfSize(piece.kind,piece.at.turn);
+    const gap=kind==='path' && piece.kind==='path' ? .08 : 0;
+    if(intersects(at,kind,piece.at,box.x-gap,box.z-gap))return '这里已有'+recipes[piece.kind].name;
+  }
+  return '';
+}
+
+export function packed(h:HomesteadState,kind:Structure) {
+  return h.pieces.find(p=>!p.at && p.kind===kind);
+}
+export function craftError(h:HomesteadState,kind:Structure) {
+  if(packed(h,kind))return '';
+  if(h.pieces.length>=limit)return '已达营地上限，收回已有设施可换位';
+  const missing=shortages(h.cargo,recipes[kind].cost);
+  return missing?'还缺'+missing:'';
+}
+// The cost and the new object are committed together, only after world clearance.
+export function place(h:HomesteadState,kind:Structure,at:Location,feet:Vec3Like) {
+  const reason=siteError(h,kind,at,feet)||craftError(h,kind);
+  if(reason)return reason;
+  const old=packed(h,kind);
+  if(old)old.at={...at};
+  else {
+    add(h.cargo,recipes[kind].cost,-1);
+    h.pieces.push({id:h.pieces.length+1,kind,at:{...at},growth:0,pollinated:0,boost:0,waterMl:0,lit:kind==='lantern'});
+  }
+  return '';
+}
+export function pack(h:HomesteadState,id:number,feet:Vec3Like){
+  const p=h.pieces.find(p=>p.id===id);
+  if(!p?.at || Math.abs(feet.y-p.at.y)>2 || flat(feet,p.at)>buildReach)return false;
+  p.at=null;
+  return true;
+}
+export function stage(p:Piece) {
+  if(p.kind==='lantern')return p.lit?1:0;
+  if(p.kind==='cistern')return p.waterMl>=2400?2:p.waterMl>=300?1:0;
+  const ticks=p.kind==='plot'?harvestTicks:pruneTicks;
+  return p.growth>=ticks?2:p.growth>=ticks/3?1:0;
+}
+function adjacent(h:HomesteadState,at:Location,kind:Structure,r:number) {
+  return h.pieces.some(p=>p.kind===kind && p.at && within(p.at,at,r));
+}
+export function fedByLake(h:HomesteadState,p:Piece) {
+  return h.stops[0].restored && !!p.at && within(p.at,stations[0],12);
+}
+
+// One 100 ms step. The transfer out of a barrel equals the transfer into the soil.
+// Funds, water and time never advance while a module is in the pack.
+export function tickHomestead(h:HomesteadState,raining=false) {
+  for(const s of h.stops)if(s.cooldown>0)s.cooldown--;
+  if(raining){
+    const fill=Math.min(12,bottleCapacity-h.flaskMl);
+    h.flaskMl+=fill;
+    h.ledger.collectedMl+=fill;
+  }
+  for(const p of h.pieces){
+    if(!p.at)continue;
+    if(p.kind==='cistern'){
+      const fill=Math.min(raining?48:6,barrelCapacity-p.waterMl);
+      p.waterMl+=fill;
+      h.ledger.collectedMl+=fill;
+    }
+    if(p.kind==='maple')p.growth=Math.min(pruneTicks,p.growth+(p.boost?3:1));
+  }
+  for(const p of h.pieces) {
+    if(!p.at)continue;
+    if(p.kind==='plot' && p.growth<harvestTicks) {
+      const amount=5*Math.min(p.boost?3:1,harvestTicks-p.growth);
+      const deficit=Math.max(0,amount-p.waterMl);
+      if(deficit && (raining||fedByLake(h,p))) {
+        h.ledger.collectedMl+=deficit;
+        p.waterMl+=deficit;
+      } else if(deficit) {
+        for(const b of h.pieces) {
+          if(b.kind!=='cistern'||!b.at||!b.waterMl||!within(b.at,p.at,6))continue;
+          const fill=Math.min(amount-p.waterMl,b.waterMl);
+          b.waterMl-=fill;
+          p.waterMl+=fill;
+          if(p.waterMl>=amount)break;
+        }
+      }
+      const used=5*Math.floor(Math.min(p.waterMl,amount)/5);
+      p.waterMl-=used;
+      p.growth+=used/5;
+      h.ledger.consumedMl+=used;
+      if(used&&adjacent(h,p.at,'flowers',5))p.pollinated+=used/5;
+    }
+    if(p.boost)p.boost--;
+  }
+}
+
+export function encourage(h:HomesteadState,hit:Vec3Like,radius:number) {
+  let n=0;
+  for(const p of h.pieces){
+    if(!p.at || (p.kind!=='plot' && p.kind!=='maple') || stage(p)===2)continue;
+    if(Math.hypot(hit.x-p.at.x,hit.y-p.at.y,hit.z-p.at.z)>radius+.65)continue;
+    p.boost=80;
+    n++;
+  }
+  return n;
+}
+
+export function tend(h:HomesteadState,p:Piece,feet:Vec3Like) {
+  if(!p.at||!within(p.at,feet,2.75)||!h.pieces.includes(p))return '';
+  if(p.kind==='plot'){
+    if(p.growth===harvestTicks) {
+      const bonus=p.pollinated>=harvestTicks/2;
+      h.cargo.grain+=bonus?4:2;
+      h.cargo.seed++;
+      h.ledger.harvests++;
+      if(bonus)h.ledger.pollinated++;
+      p.growth=p.pollinated=0;
+      return bonus?'授粉丰收 · 谷物 ×4  种子 ×1':'留根再生 · 谷物 ×2  种子 ×1';
+    }
+    const take=Math.min(h.flaskMl,5*(harvestTicks-p.growth)-p.waterMl);
+    if(!take)return p.waterMl?'水分已足，试试生息催长':'水壶空了，建造集水桶或等雨水补满';
+    p.waterMl+=take; h.flaskMl-=take;
+    return '已浇水 '+take+' mL · 靠近花带能增产';
+  }
+  if(p.kind==='maple'&&p.growth===pruneTicks) {
+    p.growth=0;
+    h.ledger.prunings++;
+    h.cargo.wood+=3; h.cargo.seed++;
+    return '修枝 · 木料 ×3  种子 ×1，根部会萌发新芽';
+  }
+  if(p.kind==='cistern'){
+    const take=Math.min(p.waterMl,bottleCapacity-h.flaskMl);
+    p.waterMl-=take; h.flaskMl+=take;
+    return take?'已装水 '+take+' mL':h.flaskMl===bottleCapacity?'随身水壶已满':'正在收集露水';
+  }
+  if(p.kind==='lantern'){
+    p.lit=!p.lit;
+    return p.lit?'点亮风灯':'风灯已熄灭';
+  }
+  return '';
+}
+
+export function useStation(h:HomesteadState,i:number,feet:Vec3Like) {
+  const s=h.stops[i],def=stations[i];
+  if(!s||!def||!within(feet,def,3))return '';
+  if(!s.cooldown) {
+    const bonus=s.restored&&def.id==='street'?1:0;
+    add(h.cargo,def.yield,1+bonus);
+    s.visits++;s.bonus+=bonus;
+    s.cooldown=s.restored?300:900;
+    return def.name+' · '+describe(def.yield)+(bonus?'  双份补给':'');
+  }
+  if(s.restored)return '补给还需 '+Math.ceil(s.cooldown/10)+' 秒';
+  const missing=shortages(h.cargo,def.need);
+  if(missing)return '还需带来'+missing;
+  add(h.cargo,def.need,-1);
+  s.restored=true;
+  s.cooldown=Math.min(s.cooldown,300);
+  return def.effect;
+}
+
+export function bookJourney(h:HomesteadState,from:number,to:number,feet:Vec3Like) {
+  const a=h.pieces.find(p=>p.id===from),b=h.pieces.find(p=>p.id===to);
+  if(!a?.at||!b?.at||a===b||a.kind!=='shelter'||b.kind!=='shelter'||!within(a.at,feet,2.75)||h.cargo.grain<2)return false;
+  h.cargo.grain-=2; h.ledger.journeys++;
+  return true;
+}
+
+
+const integer=(n:number,max=10_000_000)=>Number.isSafeInteger(n)&&n>=0&&n<=max;
+const validMl=(n:number)=>integer(n,Number.MAX_SAFE_INTEGER);
+const record=(x:unknown)=>!!x&&typeof x==='object'&&!Array.isArray(x);
+
+export const exchangeRates = {
+  wood:{wood:1}, grain:{grain:1}, fe:{metal:2}, roadBrick:{brick:1},
+} as const;
+export type Transfer = keyof typeof exchangeRates;
+export function acceptTransfer(h:HomesteadState,key:Transfer) {
+  h.ledger.transfers[key]++;
+  add(h.cargo,exchangeRates[key]);
+}
+
+/** Replay only the totals. No world handles, frame times or UI selections are part of the save. */
+export function validateHomestead(state:RecoverySnapshot):boolean {
+  const h=state.homestead;
+  const ledger=state.ledger.transferred, eco=state.ecology?.ledger.transferred;
+  const sent=state.factory?.stats.replenishedOre??0;
+  const inputs={wood:eco?.wood??0,grain:eco?.grain??0,fe:ledger?.fe??0,roadBrick:ledger?.roadBrick??0};
+  if(h===undefined)return !sent && Object.values(inputs).every(n=>n===0);
+  if(!record(h)||h.version!==1||!record(h.cargo)||!integer(h.flaskMl,bottleCapacity)||
+     !Array.isArray(h.pieces)||h.pieces.length>limit||!Array.isArray(h.stops)||h.stops.length!==stations.length)return false;
+  const l=h.ledger;
+  if(!record(l)||!record(l.transfers)||!integer(l.journeys)||!integer(l.harvests)||!integer(l.prunings)||
+      !integer(l.pollinated,l.harvests)||!integer(l.sentOre)||!validMl(l.consumedMl)||!validMl(l.collectedMl)||
+      l.sentOre!==sent)return false;
+  const cargo={...plan.starter};
+  for(const key of Object.keys(exchangeRates) as Transfer[]){
+    if(!integer(l.transfers[key])||inputs[key]!==l.transfers[key])return false;
+    add(cargo,exchangeRates[key],inputs[key]);
+  }
+  cargo.grain+=2*(l.harvests+l.pollinated)-2*l.journeys;
+  cargo.wood+=3*l.prunings;
+  cargo.seed+=l.prunings+l.harvests;
+  cargo.ore-=sent;
+  for(let i=0;i<stations.length;i++){
+    const node=h.stops[i],d=stations[i];
+    if(!record(node)||!integer(node.visits)||typeof node.restored!=='boolean'||!integer(node.cooldown,node.restored?300:900)||
+       !integer(node.bonus,node.visits)||((node.restored||node.cooldown)&&!node.visits)||
+       (node.bonus && (!node.restored||d.id!=='street'||node.bonus>=node.visits)))return false;
+    add(cargo,d.yield,node.visits+node.bonus);
+    if(node.restored)add(cargo,d.need,-1);
+  }
+  let water=h.flaskMl,spent=l.harvests*harvestTicks*5;
+  const prior:Piece[]=[];
+  for(const p of h.pieces) {
+    if(!record(p)||p.id!==prior.length+1||!kinds.includes(p.kind)||typeof p.lit!=='boolean'||
+       !integer(p.boost,80)||!integer(p.growth,p.kind==='maple'?pruneTicks:p.kind==='plot'?harvestTicks:0)||
+       !integer(p.pollinated,p.kind==='plot'?p.growth:0)||
+       !integer(p.waterMl,p.kind==='plot'?5*(harvestTicks-p.growth):p.kind==='cistern'?barrelCapacity:0))return false;
+    if(p.at!==null && (!record(p.at)||siteError({...h,pieces:prior},p.kind,p.at)))return false;
+    prior.push(p);
+    water+=p.waterMl;
+    if(p.kind==='plot')spent+=5*p.growth;
+    add(cargo,recipes[p.kind].cost,-1);
+  }
+  return spent===l.consumedMl&&water+spent===bottleCapacity+l.collectedMl&&
+    supplies.every(k=>integer(h.cargo[k])&&h.cargo[k]===cargo[k]);
+}
+
