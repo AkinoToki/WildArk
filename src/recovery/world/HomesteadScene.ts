@@ -1,3 +1,13 @@
+import {
+  builtTiles,
+  components,
+  fittings,
+  snapBase,
+  type Tile,
+  type Part,
+  type KitAction,
+} from '../sim/architecture';
+import { buildKitPart, kitSolids } from './KitArchitecture';
 import * as T from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import type { PhysicsWorld, SandboxBody } from '../../physics/PhysicsWorld';
@@ -19,7 +29,8 @@ import { wildPost } from './WildPost';
 const up = new T.Vector3(0, 1, 0),
   down = new T.Vector3(0, -1, 0),
   identity = new T.Quaternion();
-const heights: Record<Structure, number> = {
+const heights: Record<Structure | 'base', number> = {
+  base: 3.86,
   shelter: 3.36,
   plot: 1.1,
   maple: 4.5,
@@ -71,6 +82,17 @@ export class HomesteadScene {
     }),
   ).computeLineDistances();
   private viewKey = '';
+  private readonly removeTint = new T.MeshBasicMaterial({
+    color: 0xffb84a,
+    transparent: true,
+    opacity: 0.64,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -3,
+  });
+  private readonly axisX = new T.Vector3(1, 0, 0);
+  private readonly kitMap = new Map<number, { signature: string; location: Location }>();
   constructor(private physics: PhysicsWorld) {
     physics.scene.add(this.preview);
     this.preview.visible = false;
@@ -117,6 +139,47 @@ export class HomesteadScene {
     this.preview.rotation.y = (at.turn * Math.PI) / 2;
     this.preview.visible = true;
   }
+  previewKit({ at, kind, remove }: KitAction, invalid: boolean) {
+    const key = 'part' + kind + at.turn + !!remove + invalid;
+    if (key !== this.viewKey) {
+      this.preview.clear();
+      const model = this.prototype('kit' + kind + at.turn, () => buildKitPart(kind, at.turn));
+      model.traverse((obj) => {
+        if (obj instanceof T.Mesh) {
+          obj.material = invalid ? this.blocked : remove ? this.removeTint : this.green;
+          obj.castShadow = false;
+          obj.renderOrder = 2;
+        }
+      });
+      this.preview.add(model);
+      this.viewKey = key;
+    }
+    this.preview.position.copy(at);
+    this.preview.rotation.y = 0;
+    this.preview.visible = true;
+  }
+
+  pickKit(ray: T.Raycaster): KitAction | undefined {
+    let best: KitAction | undefined,
+      dist = Infinity;
+    for (const [id, entry] of this.kitMap) {
+      const root = this.mounted.get(id)?.root;
+      if (!root) continue;
+      for (const child of root.children) {
+        const hit = ray.intersectObject(child, true)[0];
+        if (hit && hit.distance < dist) {
+          dist = hit.distance;
+          best = {
+            kind: child.userData.part,
+            at: { ...entry.location, turn: child.userData.facing },
+            remove: true,
+          };
+        }
+      }
+    }
+    return best;
+  }
+
   clearPreview() {
     this.preview.visible = false;
   }
@@ -146,11 +209,15 @@ export class HomesteadScene {
     return baseY + 2.2 - hit.timeOfImpact;
   }
 
-  probe(h: HomesteadState, feet: Vec3Like, kind: Structure, x: number, z: number, turn: number) {
+  probe(h: HomesteadState, feet: Vec3Like, kind: Structure | 'base', x: number, z: number, turn: number) {
+    if (kind === 'base') ({ x, z } = snapBase(h, x, z, feet.y));
     x = snap(x);
     z = snap(z);
     const floor = this.ground(x, z, feet.y);
-    const at = { x, z, turn, y: Math.round((floor ?? feet.y) * 100) / 100 };
+    // Rapier can return a tiny negative offset on a level slab. Persist the same
+    // canonical zero as the JSON round trip, including on adjacent foundations.
+    const cm = Math.round((floor ?? feet.y) * 100);
+    const at = { x, z, turn, y: cm === 0 ? 0 : cm / 100 };
     const reason = siteError(h, kind, at, feet);
     if (reason) return { at, reason };
     if (floor === null) return { at, reason: '请选择稳定的地面' };
@@ -187,7 +254,7 @@ export class HomesteadScene {
     let dist = Infinity,
       id = 0;
     for (const [key, v] of this.mounted) {
-      if (key <= 0) continue;
+      if (key <= 0 || key > 100) continue;
       const hit = ray.intersectObject(v.root, true)[0];
       if (hit && hit.distance < dist) {
         dist = hit.distance;
@@ -248,6 +315,43 @@ export class HomesteadScene {
     this.mounted.set(id, { root: model, bodies, label });
   }
 
+  private mountTile(tile: Tile) {
+    const id = 100 + tile.id,
+      signature = JSON.stringify(tile);
+    if (this.kitMap.get(id)?.signature === signature && this.mounted.has(id)) return false;
+    this.detach(id);
+    const root = new T.Group(),
+      bodies: SandboxBody[] = [];
+    root.position.copy(tile.at);
+    root.name = '自建屋 ' + tile.id;
+    for (const { kind, turn } of components(tile)) {
+      const model = this.prototype('kit' + kind + turn, () => buildKitPart(kind, turn));
+      model.userData.part = kind;
+      model.userData.facing = turn;
+      root.add(model);
+      for (const { x, y, z, w, h, d, roll } of kitSolids(kind, turn)) {
+        const center = new T.Vector3(x, y, z).applyQuaternion(model.quaternion).add(root.position);
+        const orientation = model.quaternion
+          .clone()
+          .multiply(new T.Quaternion().setFromAxisAngle(this.axisX, roll));
+        bodies.push(
+          this.physics.addStaticBox(
+            center,
+            new T.Vector3(w / 2, h / 2, d / 2),
+            new T.Group(),
+            '营建 · ' + fittings[kind].name,
+            kind === 'wall' || kind === 'window' ? ['ClimbableWall'] : [],
+            orientation,
+          ),
+        );
+      }
+    }
+    this.physics.scene.add(root);
+    root.updateMatrixWorld(true);
+    this.mounted.set(id, { root, bodies, label: signature });
+    this.kitMap.set(id, { signature, location: { ...tile.at } });
+    return true;
+  }
   private detach(id: number) {
     const old = this.mounted.get(id);
     if (!old) return;
@@ -255,6 +359,7 @@ export class HomesteadScene {
     // clearDynamicWorld frees the previous Rapier world in its entirety.
     if (this.world === this.physics.world) old.bodies.forEach((b) => this.physics.retireBody(b));
     this.mounted.delete(id);
+    this.kitMap.delete(id);
   }
   sync(h: HomesteadState) {
     let changed = false;
@@ -263,7 +368,7 @@ export class HomesteadScene {
       this.world = this.physics.world;
     }
     for (const id of this.mounted.keys())
-      if (id > 0 && !h.pieces[id - 1]?.at) {
+      if (id > 0 && (id > 100 ? !builtTiles(h).some((t) => t.id === id - 100) : !h.pieces[id - 1]?.at)) {
         this.detach(id);
         changed = true;
       }
@@ -297,6 +402,7 @@ export class HomesteadScene {
       );
       changed = true;
     }
+    for (const t of builtTiles(h)) if (this.mountTile(t)) changed = true;
     if (changed) this.physics.world.updateSceneQueries();
   }
 }

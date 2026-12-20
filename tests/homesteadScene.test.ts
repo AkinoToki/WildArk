@@ -6,6 +6,7 @@ import { createProceduralMaterials } from '../src/visuals/ProceduralMaterials';
 import { SandboxArena } from '../src/sandbox/SandboxArena';
 import { EastLine } from '../src/east/EastLine';
 import { HomesteadScene } from '../src/recovery/world/HomesteadScene';
+import { campPorts, editKit } from '../src/recovery/sim/architecture';
 import { newHomestead, stations, place, pack } from '../src/recovery/sim/homestead';
 
 it('puts the counters on real terrain, gives the cabin a doorway, and retires every box on pack or world swap', async () => {
@@ -46,6 +47,36 @@ it('puts the counters on real terrain, gives the cabin a doorway, and retires ev
     const feet = new Vector3(60, 0, 32);
     const site = scene.probe(h, feet, 'shelter', 60, 27, 0);
     expect(site.reason).toBe('');
+    const assembled = newHomestead();
+    const floor = scene.probe(assembled, feet, 'base', 60, 27, 0);
+    expect(floor.reason).toBe('');
+    const room = [
+      ['base', 0],
+      ['door', 0],
+      ['window', 1],
+      ['wall', 2],
+      ['wall', 3],
+      ['roof', 0],
+    ] as const;
+    for (const [kind, turn] of room) {
+      expect(editKit(assembled, { kind, at: { ...floor.at, turn } }, feet)).toBe('');
+      scene.sync(assembled);
+    }
+    expect(scene.canArrive(campPorts(assembled)[0].at)).toBe(true);
+    // A finished room must leave enough clearance to expand on its actual grid.
+    const extension = scene.probe(assembled, feet, 'base', 63.8, 27.4, 0);
+    expect(extension.reason).toBe('');
+    expect(extension.at).toMatchObject({ x: 63.5, z: 27, y: 0 });
+    expect(editKit(assembled, { kind: 'base', at: extension.at }, feet)).toBe('');
+    scene.sync(assembled);
+    // Trace from outside the door to the opposite wall, then into the window.
+    expect(physics.raycast(new Vector3(60, 1, 29.5), new Vector3(0, 0, -1), 6)?.distance).toBeCloseTo(
+      4.11,
+      1,
+    );
+    expect(physics.raycast(new Vector3(60, 1, 27), new Vector3(1, 0, 0), 3)?.distance).toBeCloseTo(1.61, 1);
+    scene.sync(h);
+    expect(physics.world.colliders.len()).toBe(before);
     expect(place(h, 'shelter', site.at, feet)).toBe('');
     scene.sync(h);
     scene.sync(h);

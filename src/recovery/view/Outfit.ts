@@ -23,7 +23,7 @@ const icons: Record<Structure, string> = {
   path: 'M3 18 14 5l15 10-11 13zM8 12l15 10M20 10l-6 6m1 1-6 6',
   lantern: 'M15 29V16m3 0v13M10 29h13M9 9l7-6 7 6zM10 9l1 7h10l1-7M16 12v1M5 4l2 2M27 4l-2 2',
 };
-const diagram = (k: Structure) =>
+export const diagram = (k: Structure) =>
   `<svg viewBox="0 0 32 32" aria-hidden="true"><path d="${icons[k]}"/></svg>`;
 export const catalogue = kinds
   .map(
