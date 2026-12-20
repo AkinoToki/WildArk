@@ -26,6 +26,16 @@ function machine(f: FactoryState, id: string) {
 }
 
 describe('Physical production lines', () => {
+  it('distinguishes a healthy starting pump from a disabled one on the next line', () => {
+    const f = twin();
+    machine(f, 'loan2:waterPump').enabled = false;
+    advance(f, 1);
+    const [north, south] = factoryLines(f);
+    expect(north.diagnosis.code).toBe('NOMINAL');
+    expect(north.diagnosis.message).toContain('蓄水');
+    expect(south.diagnosis.code).toBe('NO_WATER');
+    expect(south.diagnosis.message).toContain('停机');
+  });
   it.each([24000, 14000])('shares %i W fairly, with two working presses and deterministic resume', watts => {
     const f = twin();
     f.sourceW = watts;

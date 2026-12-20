@@ -61,7 +61,11 @@ function ready(f: FactoryState, m: PlacedMachine, net: FactoryNetwork): boolean 
       }
       if (m.inProgress) return true;
       if (!m.batchWater && (m.waterMl ?? 0) < washMl) {
-        return hold(m, 'NO_WATER', '缺洗矿水，检查本线供水泵及间距');
+        const pump = net.water.get(m);
+        if (pump?.enabled) {
+          return hold(m, 'STARVED', `本线蓄水中 · ${m.waterMl ?? 0} / ${washMl} mL`);
+        }
+        return hold(m, 'NO_WATER', pump ? `${coordinates(pump)} · 本线供水泵已停机` : '缺洗矿水，检查本线供水泵及间距');
       }
       return (m.stock?.feSand ?? 0) >= 2 || hold(m, 'STARVED', '等待本线破碎机输送铁砂');
     }
@@ -233,6 +237,11 @@ export function factoryDiagnosis(f: FactoryState, machines: PlacedMachine[], loa
     code: 'SEAM_DEPLETED', targetMachineId: depleted.id,
     message: f.sampleSeamRemaining || f.branchIronRemaining
       ? '当前矿带已采尽，可切换矿带' : '两条矿带已采尽，可用勘探物资补充支线',
+  };
+  const filling = machines.find(m => m.kind === 'wash' && m.status === 'STARVED' &&
+    (m.waterMl ?? 0) < washMl && !m.batchWater);
+  if (filling && loadW > 0) return {
+    code: 'NOMINAL', message: `洗矿蓄水 · ${filling.waterMl ?? 0} / ${washMl} mL`, targetMachineId: filling.id,
   };
   return loadW > 0
     ? { code: 'NOMINAL', message: `加工中 · ${loadW / 1000} kW` }
