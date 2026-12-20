@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "activeLimit": 2,
+  "slotLimit": 8,
+  "depot": { "name": "07 检修院", "x": 53.48, "y": 0, "z": 1.32, "reach": 5 },
+  "postReach": 3,
+  "campReach": 3.5,
+  "minLegTicks": 60,
+  "maxLegTicks": 250,
+  "contracts": [
+    {
+      "id": "timber",
+      "name": "育苗换木",
+      "station": 0,
+      "cost": { "seed": 1 },
+      "reward": { "wood": 3 },
+      "bonus": { "wood": 1 }
+    },
+    {
+      "id": "brick",
+      "name": "窑炉换砖",
+      "station": 1,
+      "cost": { "wood": 1 },
+      "reward": { "brick": 2 },
+      "bonus": { "brick": 1 }
+    },
+    {
+      "id": "ore",
+      "name": "矿架补梁",
+      "station": 2,
+      "cost": { "wood": 2 },
+      "reward": { "ore": 4 },
+      "bonus": { "ore": 2 }
+    },
+    {
+      "id": "metal",
+      "name": "谷物换铁",
+      "station": 1,
+      "cost": { "grain": 1 },
+      "reward": { "metal": 2 },
+      "bonus": { "metal": 1 }
+    }
+  ]
+}
