@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import type { PhysicsWorld } from '../../physics/PhysicsWorld';
+import type { PhysicsWorld, SandboxBody } from '../../physics/PhysicsWorld';
+import { finishSurface } from '../../visuals/SurfaceFinish';
+import { addBenchFinish, disposeYardParts } from './YardFinish';
 import { WORLD_CONFIG, type RecoverySnapshot } from '../sim/types';
 
 function stdMat(
@@ -25,6 +27,7 @@ function stdMat(
  */
 export class ServiceYard {
   private readonly root = new THREE.Group();
+  private readonly obstacles: SandboxBody[] = [];
 
   // Dynamic visual handles driven exclusively by real sim state
   private benchCoreMat!: THREE.MeshStandardMaterial;
@@ -60,9 +63,12 @@ export class ServiceYard {
     this.root.name = 'recovery_service_yard';
   }
 
+  private addObstacle(position: THREE.Vector3, half: THREE.Vector3, label: string): void {
+    this.obstacles.push(this.physics.addStaticBox(position, half, new THREE.Group(), label));
+  }
+
   public mount(): void {
-    this.physics.scene.remove(this.root);
-    this.root.clear();
+    this.dispose();
     this.kitSlots = [];
     this.sprouts = [];
     this.blooms = [];
@@ -86,6 +92,8 @@ export class ServiceYard {
       new THREE.PlaneGeometry(8.4, 14.6),
       stdMat(0x7c8489, 0.9, 0.08)
     );
+    finishSurface(slab.material, 'concrete');
+    finishSurface(panelMat, 'steel');
     slab.rotation.x = -Math.PI / 2;
     slab.position.set(53.1, 0.014, 7.2);
     slab.receiveShadow = true;
@@ -129,13 +137,13 @@ export class ServiceYard {
     this.benchProgressFill.scale.x = 0.001;
 
     benchGroup.add(benchBase, benchTop, furnaceHood, furnaceCore, pressFrame, benchLed, progBg, this.benchProgressFill);
-    this.physics.addStaticBox(
+    this.addObstacle(
       new THREE.Vector3(yCfg.bench.x, 1.05, yCfg.bench.z),
       new THREE.Vector3(1.1, 1.05, 0.72),
-      new THREE.Group(),
       '复合检修台'
     );
     benchGroup.position.set(yCfg.bench.x, 0, yCfg.bench.z);
+    addBenchFinish(benchGroup);
     this.root.add(benchGroup);
 
     // 3. Battery Box & Hand Crank (电池箱与手摇充电柄)
@@ -171,10 +179,9 @@ export class ServiceYard {
     batGroup.add(batBody, batGuard, batGaugeBg, this.batteryFill, batLed, this.crankArm);
     batGroup.position.set(yCfg.battery.x, 0, yCfg.battery.z);
     this.root.add(batGroup);
-    this.physics.addStaticBox(
+    this.addObstacle(
       new THREE.Vector3(yCfg.battery.x, 0.8, yCfg.battery.z),
       new THREE.Vector3(0.72, 0.8, 0.6),
-      new THREE.Group(),
       '检修电池箱'
     );
 
@@ -194,10 +201,9 @@ export class ServiceYard {
     tankGroup.add(tankPedestal, tankShell, tankCap, this.tankWaterMesh);
     tankGroup.position.set(yCfg.tank.x, 0, yCfg.tank.z);
     this.root.add(tankGroup);
-    this.physics.addStaticBox(
+    this.addObstacle(
       new THREE.Vector3(yCfg.tank.x, 1.2, yCfg.tank.z),
       new THREE.Vector3(0.85, 1.2, 0.85),
-      new THREE.Group(),
       '常压检修水箱'
     );
 
@@ -249,10 +255,9 @@ export class ServiceYard {
     pumpGroup.add(pumpPlinth, pumpBody, this.pumpImpeller, this.pumpValveHandle, pumpLed, intakePipe);
     pumpGroup.position.set(yCfg.pump.x, 0, yCfg.pump.z);
     this.root.add(pumpGroup);
-    this.physics.addStaticBox(
+    this.addObstacle(
       new THREE.Vector3(yCfg.pump.x, 0.72, yCfg.pump.z),
       new THREE.Vector3(0.78, 0.72, 0.65),
-      new THREE.Group(),
       '检修水泵'
     );
 
@@ -362,10 +367,9 @@ export class ServiceYard {
     bedGroup.add(bedFrame, soil, gaugePost, gaugeBg, this.gaugeWaterMesh, targetMark);
     bedGroup.position.set(yCfg.seedbed.x, 0, yCfg.seedbed.z);
     this.root.add(bedGroup);
-    this.physics.addStaticBox(
+    this.addObstacle(
       new THREE.Vector3(yCfg.seedbed.x, 0.2, yCfg.seedbed.z),
       new THREE.Vector3(1.7, 0.2, 1.2),
-      new THREE.Group(),
       '检修院苗床'
     );
 
@@ -382,10 +386,9 @@ export class ServiceYard {
     boxGroup.add(crate, lid, beacon);
     boxGroup.position.set(yCfg.recoveryBox.x, 0, yCfg.recoveryBox.z);
     this.root.add(boxGroup);
-    this.physics.addStaticBox(
+    this.addObstacle(
       new THREE.Vector3(yCfg.recoveryBox.x, 0.38, yCfg.recoveryBox.z),
       new THREE.Vector3(0.45, 0.38, 0.45),
-      new THREE.Group(),
       '检修找回箱'
     );
 
@@ -509,7 +512,12 @@ export class ServiceYard {
   }
 
   public dispose(): void {
-    this.physics.scene.remove(this.root);
+    for (const obstacle of this.obstacles) {
+      if (this.physics.bodies.includes(obstacle)) this.physics.retireBody(obstacle);
+    }
+    this.obstacles.length = 0;
+    this.root.removeFromParent();
+    disposeYardParts(this.root);
     this.root.clear();
   }
 }

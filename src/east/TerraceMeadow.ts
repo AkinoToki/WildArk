@@ -151,6 +151,8 @@ export function plantVerge(group:THREE.Group){
   let seed=8363;
   const rand=()=> (seed=seed*16807%2147483647)/2147483647;
   function scatter(x:number,z:number,street:boolean){
+    // Exclude the open mine shaft, paved service court and cultivated beds.
+    if ((x < 56.65 && z > -16.6 && z < 13.8) || (x < 61.8 && z >= 13.8 && z < 20.8)) return;
     const lane=Math.abs(z-23);
     if(!street && (x>96 && z<34 || z<-9 && x>62 || x>=61 && x<=91 && z<15.9 && z>-5.5 ||
         Math.abs(x-76)<2.35 && z<23 && z>15 || lane<2.24 || Math.abs(z+24)<2.1))return;

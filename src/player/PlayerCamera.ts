@@ -59,7 +59,9 @@ export class PlayerCamera {
     this.cameraDrop = THREE.MathUtils.damp(this.cameraDrop, low ? .56 : 0, 12, dt);
     // Contract before a turn, then let the outdoor orbit unfold gently.
     // The ordinary collision sweep still has final say over the position.
-    const indoor = houseFraming(player.position, player.pitch);
+    // Ease into a shorter orbit before reaching the mine's overhead bridge.
+    const underground = THREE.MathUtils.smoothstep(-player.position.y, .22, 2.8);
+    const indoor = Math.max(houseFraming(player.position, player.pitch), underground * .88);
     if (this.room || indoor) {
       this.room = THREE.MathUtils.damp(this.room, indoor, indoor > this.room ? 13 : 4, dt);
       if (this.room < .001) this.room = 0;

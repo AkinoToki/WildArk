@@ -1,5 +1,5 @@
 import RAPIER from '@dimforge/rapier3d-compat';
-import { Group, PerspectiveCamera, Scene, Vector3 } from 'three';
+import { Group, InstancedMesh, Light, Mesh, PerspectiveCamera, Scene, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { EnergyCircuit } from '../src/arts/EnergyCircuit';
 import type { InputSnapshot } from '../src/core/InputManager';
@@ -142,6 +142,68 @@ describe('R02 / A03: underground canal tunnel, giant crystal grotto, multi-route
     }
   });
 
+  it('replaces live veins and drops without duplicating the cave or replaying stale fractures on import', async () => {
+    const { physics, bridge, state } = await createCaveHarness();
+    try {
+      const original = bridge.getCaveObjects()!;
+      const count = physics.world.colliders.len();
+      const ore = bridge.getOreBody(state.veins[0].veinId)!;
+      physics.triggerExplosion(physics.getBodyPos(ore), 1.4, 24, 'thermal');
+      expect(ore.fractured).toBe(true);
+
+      const next = createRecoveryWorld({ seed: 81 });
+      bridge.mount(next);
+      expect(bridge.flushFractures(next)).toEqual([]);
+      expect(bridge.getCaveObjects()).toBe(original);
+      expect(physics.world.colliders.len()).toBe(count);
+      const nextOre = bridge.getOreBody(next.veins[0].veinId)!;
+      physics.triggerExplosion(physics.getBodyPos(nextOre), 1.4, 24, 'thermal');
+      expect(bridge.flushFractures(next)).toHaveLength(1);
+      const piles = physics.scene.getObjectByName('recovery_pending_drops')!;
+      expect(piles.children).toHaveLength(1);
+
+      for (let i = 0; i < 3; i++) {
+        bridge.mount(state);
+        expect(bridge.getCaveObjects()).toBe(original);
+        expect(physics.world.colliders.len()).toBe(count);
+        expect(physics.bodies).toHaveLength(count);
+        expect(piles.children).toHaveLength(0);
+        bridge.mount(next);
+        expect(physics.world.colliders.len()).toBe(count - 1);
+        expect(bridge.getOreBody(next.veins[0].veinId)).toBeUndefined();
+        expect(piles.children).toHaveLength(1);
+      }
+      expect(verifyConservation(next).ok).toBe(true);
+      bridge.dispose();
+      expect(physics.world.colliders.len()).toBe(3); // Only the arena foundation remains.
+    } finally {
+      physics.world.free();
+    }
+  });
+
+  it('batches the quartz and steelwork, with shared water and no scene lights', async () => {
+    const { physics, bridge } = await createCaveHarness();
+    try {
+      const { decorGroup, boulder } = bridge.getCaveObjects()!;
+      const quartz = decorGroup.getObjectByName('乳石英晶簇') as Mesh;
+      const steel = decorGroup.getObjectByName('钢制暗河步道和检修桥') as InstancedMesh;
+      expect(quartz.geometry.index!.count / 3).toBe(187 * 18);
+      expect(steel.count).toBeGreaterThan(250);
+      expect((decorGroup.getObjectByName('翡翠暗河') as Mesh).material)
+        .toBe((decorGroup.getObjectByName('晶洞北侧翡翠水潭') as Mesh).material);
+      let meshes = 0;
+      decorGroup.traverse(part => {
+        expect(part).not.toBeInstanceOf(Light);
+        if (part instanceof Mesh) meshes++;
+      });
+      expect(meshes).toBeLessThan(32);
+      expect(physics.getBodyPos(boulder).x).toBeGreaterThan(55);
+      expect(physics.bodies.filter(b => b.state.label === '暗河步道护栏')).toHaveLength(2);
+    } finally {
+      physics.world.free();
+    }
+  });
+
   it('produces zero ore on silent destroyBody or retireBody', async () => {
     const { physics, state, bridge } = await createCaveHarness(202607);
     try {
@@ -197,6 +259,12 @@ describe('R02 / A03: underground canal tunnel, giant crystal grotto, multi-route
       // Explore inside the Crystal Grotto
       expect(stepTo(53.0, -33.0, 200)).toBe(true);
       expect(player.position.y).toBeCloseTo(-7.2, 1);
+
+      // After descending, the relaxed follow camera clears both the
+      // maintenance bridge and the vaulted ceiling from inside the grotto.
+      expect(player.camera.position.y).toBeLessThan(-3);
+      expect(player.camera.position.distanceTo(player.position)).toBeLessThan(5.5);
+      expect(player.camera.position.distanceTo(player.position)).toBeGreaterThan(3);
 
       // Verify vaulted cavern roof overhead
       const roofHit = physics.world.castRay(

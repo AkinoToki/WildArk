@@ -19,6 +19,9 @@ function knoll(dx: number, dz: number, rx: number, rz: number, rise: number, ske
 function relief(x: number, z: number): number {
   // Taper the old perimeter verge into the grade of the eastern concourse.
   if (x >= 50) return 0;
+  // Flatten the S2 foundation for both Rapier and render vertices. Blend
+  // the verge back in over the two adjacent terrain cells at each edge.
+  const apron = smooth(x, 34, 38) * smooth(z, -16, -12) * (1 - smooth(z, 0, 4));
   const side = Math.max(
     smooth(x, 38, 48), smooth(-x, 42, 48),
     smooth(-z, 42, 48), smooth(z, 34, 46),
@@ -29,7 +32,7 @@ function relief(x: number, z: number): number {
   // Stagger the two shoulders across the bend. The island appears to
   // the left of the first one before the boulders come into view.
   const roadside = smooth(Math.abs(x-roadX(z)), 4.55, 6.25);
-  return (1-smooth(x,41,50))*Math.max(verge,
+  return (1 - apron) * (1 - smooth(x, 41, 50)) * Math.max(verge,
     roadside * knoll(x+5.8, z+1.5, 5.1, 5.5, 2.15, .42),
     roadside * knoll(x-10.7, z-1.4, 4.8, 6.3, 2.26, -.21),
     smooth(x, 6, 11) * knoll(x-13.6, z-30, 9.9, 11.9, 3.47, -.29),
@@ -70,6 +73,8 @@ export function isGrass(x: number, z: number, wb: WaterBounds): boolean {
     || (x >= wb.minX - 1 && x <= wb.maxX + 1 && z >= wb.minZ - 1 && z <= wb.maxZ + 1)
     || Math.hypot(x, z - 22) < 5.1
     || (z >= -9 && z < 19 && Math.abs(x - roadX(z)) < 2.28)
+    // The factory apron extends past the meadow boundary at x = 48.
+    || (x > 37.65 && z > -12.35 && z < .35)
     || (x > -11 && x < 11 && z > -32 && z < -9)
     || (x > 16 && x < 32 && z > -26 && z < 9)
     || (x > 16 && x < 38 && z > -40 && z < -24)

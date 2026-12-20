@@ -86,15 +86,15 @@ export class FractureBridge {
     if (isReset) {
       advanceEpochForReset(state);
     }
-    this.pendingReceipts.length = 0;
-
-    if (this.cave) {
-      this.physics.scene.remove(this.cave.decorGroup);
+    // Import and trial switches replace the ledger in the current arena.
+    // Keep the bridge, rock and explosive in place, but rebuild every vein
+    // and pile because two snapshots can reuse IDs at different positions.
+    this.clearLedgerObjects();
+    if (isReset) {
+      this.cave?.dispose();
       this.cave = undefined;
     }
-    this.activeOreBodies.clear();
-
-    this.cave = buildShortMineCave(this.physics);
+    this.cave ??= buildShortMineCave(this.physics);
 
     // Remap any legacy surface cave_* anchors from earlier S1 saves onto the underground grotto floor
     const legacyAnchorMap: Record<string, string> = {
@@ -119,6 +119,21 @@ export class FractureBridge {
 
     this.syncDropMeshes(state);
     this.physics.world.updateSceneQueries();
+  }
+
+  private retireOre(veinId: string): void {
+    const entry = this.activeOreBodies.get(veinId);
+    if (!entry) return;
+    this.bodyToVein.delete(entry.body);
+    if (this.physics.bodies.includes(entry.body)) this.physics.retireBody(entry.body);
+    this.activeOreBodies.delete(veinId);
+  }
+
+  private clearLedgerObjects(): void {
+    this.pendingReceipts.length = 0;
+    for (const id of this.activeOreBodies.keys()) this.retireOre(id);
+    this.dropRoot.clear();
+    this.dropMeshes.clear();
   }
 
   private spawnOreBody(vein: VeinState): void {
@@ -153,7 +168,7 @@ export class FractureBridge {
       const drop = observeFracture(state, receipt);
       if (drop) {
         created.push(drop);
-        this.activeOreBodies.delete(receipt.veinId);
+        this.retireOre(receipt.veinId);
       }
     }
 
@@ -188,7 +203,7 @@ export class FractureBridge {
   public updateVisuals(time: number): void {
     for (const [veinId, entry] of this.activeOreBodies) {
       if (entry.body.state.destroyed) {
-        this.activeOreBodies.delete(veinId);
+        this.retireOre(veinId);
         continue;
       }
       entry.visual.frostCracks.visible = entry.body.state.temperature <= -30;
@@ -228,9 +243,9 @@ export class FractureBridge {
   }
 
   public dispose(): void {
-    if (this.cave) this.physics.scene.remove(this.cave.decorGroup);
+    this.clearLedgerObjects();
+    this.cave?.dispose();
+    this.cave = undefined;
     this.physics.scene.remove(this.dropRoot);
-    this.dropMeshes.clear();
-    this.activeOreBodies.clear();
   }
 }
