@@ -1,0 +1,243 @@
+import { describe, expect, it, vi } from 'vitest';
+import { distributionPorts, tickDistribution } from '../src/recovery/sim/distribution';
+import { createRecoveryWorld } from '../src/recovery/sim/engine';
+import { deployTwinLines } from '../src/recovery/sim/factory';
+import { newHomestead, place } from '../src/recovery/sim/homestead';
+import { createIrrigatedTrial, validateSnapshot } from '../src/recovery/storage/store';
+import { NetworkDesk } from '../src/recovery/view/NetworkDesk';
+import { renderNetworkMap } from '../src/recovery/view/NetworkMap';
+
+vi.mock('../src/recovery/view/NetworkMap', () => ({ renderNetworkMap: vi.fn() }));
+
+// The test host only emulates the field desk's mounting points and delegated
+// browser events. Routing, stock transfers and the save callback run normally.
+function fixture(twin = false) {
+  const s = twin ? createIrrigatedTrial() : createRecoveryWorld();
+  const h = newHomestead();
+  s.homestead = h;
+  if (twin) deployTwinLines(s.factory!);
+  const feet = { ...distributionPorts(s)[0].at };
+  const elements = new Map<string, HTMLElement>();
+  function node(key: string) {
+    if (!elements.has(key))
+      elements.set(key, {
+        innerHTML: '',
+        setAttribute() {},
+        focus() {},
+        scrollIntoView() {},
+      } as unknown as HTMLElement);
+    return elements.get(key)!;
+  }
+  let root: EventTarget;
+  const paper = {
+    innerHTML: '',
+    querySelector: () => {
+      root = Object.assign(new EventTarget(), { parentElement: paper, querySelector: node });
+      return root;
+    },
+  };
+  const pin = vi.fn(),
+    build = vi.fn();
+  const save = vi.fn(() => render());
+  const desk = new NetworkDesk(save, pin, build);
+  function render() {
+    desk.render(paper as unknown as HTMLElement, s, feet);
+  }
+  function chart() {
+    return vi.mocked(renderNetworkMap).mock.calls.at(-1)![1];
+  }
+  function html() {
+    const desk = node('.nw-desk').innerHTML;
+    return (
+      paper.innerHTML +
+      desk +
+      node('.nw-routes').innerHTML +
+      node('.nw-tools').innerHTML +
+      (desk.includes('nw-preview') ? node('.nw-preview').innerHTML : '') +
+      (desk.includes('nw-move') ? node('.nw-move').innerHTML : '')
+    );
+  }
+  function button(action: string, item?: string, id?: number) {
+    return html()
+      .match(/<button\b[^>]*>/g)
+      ?.find(
+        (tag) =>
+          tag.includes(`data-net="${action}"`) &&
+          (!item || tag.includes(`data-item="${item}"`)) &&
+          (id === undefined || tag.includes(`data-id="${id}"`)),
+      );
+  }
+  function click(net: string, item?: string, id?: number) {
+    const tag = button(net, item, id);
+    expect(tag, net).toBeDefined();
+    expect(tag).not.toContain('disabled');
+    Object.assign(root, { closest: () => ({ dataset: { net, item, id } }) });
+    root.dispatchEvent(new Event('click'));
+  }
+  function change(netField: string, value: string | number, index = 0) {
+    Object.assign(root, {
+      dataset: { netField, index },
+      value,
+      valueAsNumber: Number(value),
+      tagName: typeof value === 'number' ? 'INPUT' : 'SELECT',
+    });
+    root.dispatchEvent(new Event(typeof value === 'number' ? 'input' : 'change'));
+  }
+  render();
+  return { s, h, feet, desk, save, build, pin, render, chart, html, button, click, change };
+}
+
+describe('Network desk', () => {
+  it('keeps a remote warehouse read-only, then deposits and collects at that warehouse alone', () => {
+    const { s, h, feet, desk, save, pin, build, render, chart, click, change, button, html } = fixture();
+    expect(html()).not.toMatch(/data-(?:mode|kit|do|trade|travel|part|pin)=/);
+    expect(html()).toContain('返回世界后继续运输');
+    const at = { x: 65, y: 0, z: 28, turn: 0 };
+    expect(place(h, 'warehouse', at, { ...at, x: 61 })).toBe('');
+    change('quantity', 2);
+    click('cargo', 'seed');
+    click('deposit');
+    expect(h.cargo.seed).toBe(4);
+    change('port', 'store:1');
+    expect(button('deposit')).toBeUndefined();
+    expect(html()).toContain('远程查看');
+    click('pin');
+    expect(pin).toHaveBeenCalledWith(expect.objectContaining({ id: 'store:1', stock: {} }));
+    click('build');
+    expect(build).toHaveBeenCalledOnce();
+    Object.assign(feet, at);
+    desk.reset('store:1');
+    render();
+    expect(chart().selectedPort).toBe('store:1');
+    click('cargo', 'seed');
+    expect(button('withdraw')).toContain('disabled');
+    click('deposit');
+    expect(h.distribution?.stores).toEqual({ depot: { seed: 2 }, 'store:1': { seed: 1 } });
+    click('withdraw');
+    expect(h.distribution?.stores).toEqual({ depot: { seed: 2 } });
+    expect(save).toHaveBeenCalledTimes(3);
+    expect(validateSnapshot(s).valid).toBe(true);
+  });
+
+  it('turns map picks and typed limits into one route, without leaking unsaved edits', () => {
+    const { s, h, chart, save, click, change, button, html } = fixture();
+    change('quantity', 6);
+    click('deposit');
+    click('source');
+    chart().onPort(distributionPorts(s).find((p) => p.id === 'post:street')!);
+    expect(chart().editing).toBe(true);
+    click('via');
+    expect(chart().editing).toBe(true);
+    click('to');
+    expect(chart().editing).toBe(false);
+    click('via');
+    expect(chart().editing).toBe(true);
+    const via = [
+      { x: 60, z: 10 },
+      { x: 72, z: -12 },
+      { x: 90, z: 34 },
+    ];
+    chart().onVia(via);
+    expect(button('coordinate')).toContain('disabled');
+    change('x', -49);
+    expect(button('save')).toContain('disabled');
+    change('x', 60);
+    change('reserve', 2);
+    change('batch', 4);
+    change('target', 3);
+    expect(html()).toContain('本趟可发 木料 ×3');
+    click('save');
+    const r = h.distribution!.routes[0];
+    expect(r).toMatchObject({
+      from: 'depot',
+      to: 'post:street',
+      item: 'wood',
+      via,
+      batch: 4,
+      reserve: 2,
+      target: 3,
+      repeat: true,
+    });
+    change('x', 33);
+    click('omit', undefined, 1);
+    change('batch', 2);
+    expect(r.via[0].x).toBe(60);
+    expect(r.via).toHaveLength(3);
+    expect(r.batch).toBe(4);
+    click('reset');
+    expect(chart().plan.via).toEqual(r.via);
+    click('swap');
+    click('once');
+    click('save');
+    expect(h.distribution!.routes).toHaveLength(1);
+    expect(h.distribution!.routes[0]).toMatchObject({
+      id: 1,
+      from: 'post:street',
+      to: 'depot',
+      via: [...via].reverse(),
+      repeat: false,
+    });
+    expect(save).toHaveBeenCalledTimes(3);
+  });
+
+  it('locks airborne orders until delivery and requires a confirmed removal', () => {
+    const { s, h, click, change, html, button, render } = fixture();
+    change('quantity', 4);
+    click('deposit');
+    click('source');
+    click('save');
+    tickDistribution(s);
+    render();
+    const r = h.distribution!.routes[0];
+    expect(r.flight?.amount).toBe(4);
+    expect(button('save')).toBeUndefined();
+    expect(button('remove')).toContain('disabled');
+    expect(html()).toContain('在途');
+    click('toggle', undefined, r.id);
+    expect(html()).toContain('送达后暂停');
+    const ticks = r.flight!.duration;
+    for (let i = 0; i < ticks; ++i) tickDistribution(s);
+    render();
+    expect(h.distribution!.stores['post:shore']).toEqual({ wood: 4 });
+    expect(html()).toContain('已暂停');
+    click('toggle', undefined, r.id);
+    expect(html()).toContain('等待木料');
+    click('remove', undefined, r.id);
+    click('cancel');
+    expect(h.distribution!.routes).toHaveLength(1);
+    click('remove', undefined, r.id);
+    click('confirm', undefined, r.id);
+    expect(h.distribution!.routes).toEqual([]);
+    expect(h.distribution!.stores['post:shore']).toEqual({ wood: 4 });
+    expect(validateSnapshot(s).valid).toBe(true);
+  });
+
+  it('addresses specific line endpoints, paired ingots, ore-only mills and replenishing posts', () => {
+    const { h, change, click, button, html, chart } = fixture(true);
+    click('plan');
+    change('from', 'out:9:2');
+    expect(chart().plan.item).toBe('metal');
+    expect(button('item', 'wood')).toContain('disabled');
+    change('batch', 3);
+    expect(button('save')).toContain('disabled');
+    change('batch', 4);
+    change('reserve', 1);
+    expect(button('save')).toContain('disabled');
+    change('reserve', 2);
+    change('to', 'mill:3:8');
+    expect(button('save')).toContain('disabled');
+    change('to', 'depot');
+    click('save');
+    click('new');
+    change('from', 'post:cloud');
+    change('to', 'mill:3:8');
+    expect(html()).toContain('修复后循环线路可自动补给');
+    expect(button('item', 'metal')).toContain('disabled');
+    expect(chart().plan.item).toBe('ore');
+    click('save');
+    expect(h.distribution!.routes).toMatchObject([
+      { from: 'out:9:2', to: 'depot', item: 'metal' },
+      { from: 'post:cloud', to: 'mill:3:8', item: 'ore' },
+    ]);
+  });
+});

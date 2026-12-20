@@ -1,0 +1,723 @@
+import { chartBounds, routeDistance, routeTicks } from '../sim/airway';
+import {
+  accessPort,
+  checkPlan,
+  distributionPorts,
+  moveStock,
+  previewLoad,
+  removeRoute,
+  routeStatus,
+  saveRoute,
+  toggleRoute,
+} from '../sim/distribution';
+import {
+  batchLimit,
+  convoyLimit,
+  routeLimit,
+  storageLimit,
+  waypointLimit,
+  type NetworkPort,
+  type NetworkResult,
+  type RoutePlan,
+  type SupplyRoute,
+} from '../sim/distributionTypes';
+import { hasGear } from '../sim/gear';
+import { describe, flat, goods, recipes, stations, supplies, type Cargo, type Supply } from '../sim/homestead';
+import { TICK_MS, type RecoverySnapshot, type Vec3Like } from '../sim/types';
+import { loadoutArt } from './LoadoutArt';
+import { renderNetworkMap } from './NetworkMap';
+import './networkDesk.css';
+
+type Panel = 'storage' | 'plan';
+type Pick = 'from' | 'to' | 'via';
+type Quantity = 'batch' | 'reserve' | 'target';
+interface NetworkView {
+  s: RecoverySnapshot;
+  feet: Vec3Like;
+  ports: NetworkPort[];
+  routes: SupplyRoute[];
+  closest: NetworkPort;
+}
+
+const icon = (path: string) =>
+  `<svg class="nw-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
+const pin = icon('M3 11 21 3l-8 18-2-8-8-2Z');
+const clock = icon('M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM10 9v6m4-6v6');
+const add = icon('M12 4v16M4 12h16');
+const edit = icon('M4 20v-4L17 3l4 4L8 20ZM14 6l4 4');
+const swap = icon('M4 9h16l-4-4m4 10H4l4 4');
+const warehouse = icon('M3 20V8l9-5 9 5v12h-4v-9H7v9ZM8 14h8M8 17h8M8 20h8');
+const path = icon('M4 17h12a4 4 0 1 0 0-8H8M11 5 7 9l4 4M5 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0');
+const trash = icon('M3 6h18M9 5V3h6v2M6 6l1 15h10l1-15m-8 4v7m4-7v7');
+const serial = (n: number) => String(n).padStart(2, '0');
+const distance = (p: NetworkPort, feet: Vec3Like) => Math.round(Math.hypot(flat(p.at, feet), p.at.y - feet.y));
+const disabled = (blocked: boolean) => (blocked ? 'disabled' : '');
+const portKind = { store: '仓储站', mill: '破碎机中转箱', output: '产线成品口' };
+
+function findPort(v: NetworkView, id: string) {
+  return v.ports.find((p) => p.id === id);
+}
+function incoming(routes: SupplyRoute[], id: string, item: Supply) {
+  return routes.reduce((n, r) => n + (r.to === id && r.item === item ? (r.flight?.amount ?? 0) : 0), 0);
+}
+
+function cargoOptions(from?: NetworkPort, to?: NetworkPort): Supply[] {
+  if (from?.kind === 'output' && to?.kind === 'mill') return [];
+  if (from?.kind === 'output') return ['metal', 'brick'];
+  if (to?.kind === 'mill') return ['ore'];
+  return supplies;
+}
+
+function replenishment(v: NetworkView, id: string) {
+  const index = stations.findIndex((station) => id === 'post:' + station.id);
+  if (index < 0) return '';
+  const local: Partial<Cargo> = stations[index].yield;
+  const names = supplies
+    .filter((k) => local[k])
+    .map((k) => goods[k])
+    .join('、');
+  const repaired = v.s.homestead?.stops[index].restored;
+  return `<small>${repaired ? '已修复 · ' : '修复后'}循环线路可自动补给${names}，与手动取货共用冷却。</small>`;
+}
+
+// Copy only the authored fields. Editing must never mutate a saved route or
+// carry its flight, delivery count or enabled state into another order.
+function copyPlan(r: RoutePlan): RoutePlan {
+  const { from, to, item, batch, reserve, target, via, repeat } = r;
+  return { from, to, item, batch, reserve, target, via: via.map((p) => ({ ...p })), repeat };
+}
+function newPlan(v: NetworkView, start: NetworkPort, item: Supply): RoutePlan {
+  const other = v.ports.find((p) => p.kind === 'store' && p.id !== start.id)!;
+  const [from, to] = start.kind === 'mill' ? [other, start] : [start, other];
+  const choices = cargoOptions(from, to);
+  return {
+    from: from.id,
+    to: to.id,
+    item: choices.includes(item) ? item : choices[0],
+    batch: 4,
+    reserve: 0,
+    target: 12,
+    via: [],
+    repeat: true,
+  };
+}
+
+function portMenu(v: NetworkView, field: 'port' | 'from' | 'to', value: string) {
+  const title = { port: '查看站点', from: '发货站', to: '收货站' }[field];
+  const kinds =
+    field === 'port' ? ['store', 'output', 'mill'] : field === 'from' ? ['store', 'output'] : ['store', 'mill'];
+  const groups = kinds
+    .map((kind) => {
+      const members = v.ports.filter((p) => p.kind === kind);
+      if (!members.length) return '';
+      return `<optgroup label="${portKind[members[0].kind]}">${members
+        .map(
+          (p) =>
+            `<option value="${p.id}" ${value === p.id ? 'selected' : ''}>${p.name}${p.blocked ? ' · ' + p.blocked : ''}</option>`,
+        )
+        .join('')}</optgroup>`;
+    })
+    .join('');
+  return `<select aria-label="${title}" data-net-field="${field}">
+    ${!findPort(v, value) ? '<option value="" selected disabled>原站已拆除，请改选</option>' : ''}${groups}
+  </select>`;
+}
+
+function numeric(field: string, name: string, n: number, min: number, max: number, step = 1, index?: number) {
+  return `<input type="number" inputmode="${min < 0 ? 'text' : 'numeric'}" autocomplete="off"
+    aria-label="${name}" title="${name} · ${min}–${max}${step > 1 ? '，仅限偶数' : ''}"
+    data-net-field="${field}" ${index !== undefined ? `data-index="${index}"` : ''}
+    value="${Number.isFinite(n) ? n : ''}" min="${min}" max="${max}" step="${step}" required>`;
+}
+
+function buildHint(v: NetworkView, port: NetworkPort) {
+  const local = port.id === v.closest.id;
+  return `<div class="nw-build">
+    <div><b>${warehouse} ${recipes.warehouse.name}</b><small>${describe(recipes.warehouse.cost)}　·　每种可存 ${storageLimit} 件</small></div>
+    ${local ? '' : `<button data-net="nearest" title="${v.closest.name}">最近仓站</button>`}
+    <button data-net="build">${add} 建造仓库</button>
+  </div>`;
+}
+
+function stockPage(v: NetworkView, port: NetworkPort, item: Supply, amount: number) {
+  const near = accessPort(port, v.feet);
+  const out = port.kind === 'output';
+  const mill = port.kind === 'mill';
+  const choices = cargoOptions(out ? port : undefined, mill ? port : undefined);
+  const cells = choices
+    .map((key) => {
+      const available = port.stock[key] ?? 0;
+      const onHand = v.s.homestead?.cargo[key] ?? 0;
+      const enRoute = incoming(v.routes, port.id, key);
+      return `<button data-net="cargo" data-item="${key}" aria-pressed="${item === key}">
+      ${loadoutArt(key)}
+      <span>${goods[key]}<strong>${available}</strong></span>
+      <small>${enRoute ? '在途 +' + enRoute : out ? '折算库存' : '行囊 ' + onHand}</small>
+    </button>`;
+    })
+    .join('');
+  const summary = out
+    ? '成品口只读 · 1 铁锭可运送 2 铁件'
+    : mill
+      ? '中转箱自动投矿，可就近取回未投矿料'
+      : '各仓库存独立 · 先存入货物，再编排线路';
+  return `<div class="nw-port-line">
+      ${portMenu(v, 'port', port.id)}
+      ${
+        near || out
+          ? `<button data-net="pin" title="导航至${port.name}">${pin} ${distance(port, v.feet)} m</button>`
+          : `<span>${distance(port, v.feet)} m</span>`
+      }
+    </div>
+    <div class="nw-status">
+      <span class="${near ? 'nw-online' : ''}">${out ? '只读' : near ? '可' + (mill ? '取货' : '存取') : '远程查看'}</span>
+      <span>${port.blocked || summary}</span>
+    </div>
+    <div class="nw-stock-cells">${cells}</div>
+    ${replenishment(v, port.id)}
+    <div class="nw-transfer">
+      ${
+        out
+          ? `<span>${goods[item]}转运至各仓库</span>`
+          : near
+            ? `<label>数量 ${numeric('quantity', '存取数量', amount, 1, storageLimit)}</label>
+          <div class="nw-move"></div>`
+            : `<button data-net="pin">${pin} 导航至这里，靠近后${mill ? '取货' : '存取'}</button>`
+      }
+    </div>
+    <div class="nw-storage-actions">
+      ${out ? '' : `<button data-net="destination">设为收货站</button>`}
+      ${mill ? '' : `<button data-net="source" class="nw-primary">${path} 从这里发${goods[item]}</button>`}
+    </div>`;
+}
+
+function transferControls(v: NetworkView, port: NetworkPort, item: Supply, amount: number) {
+  const n = port.stock[item] ?? 0;
+  const bag = v.s.homestead?.cargo[item] ?? 0;
+  const free = storageLimit - n - incoming(v.routes, port.id, item);
+  const valid = Number.isSafeInteger(amount) && amount > 0;
+  const deposit = !valid
+    ? '请输入正整数'
+    : bag < amount
+      ? '行囊不足'
+      : free < amount
+        ? '仓位不足，已为在途物资留位'
+        : '';
+  const withdraw = !valid ? '请输入正整数' : n < amount ? '库存不足' : '';
+  return `${
+    port.kind === 'mill'
+      ? ''
+      : `<button data-net="deposit" ${disabled(!!deposit)} title="${deposit || '从行囊存入'}">存入</button>`
+  }
+    <button data-net="withdraw" ${disabled(!!withdraw)} title="${withdraw || '取回行囊'}">取出</button>`;
+}
+
+function routeSheet(v: NetworkView, p: RoutePlan, pick: Pick, id?: number, locked = false) {
+  const from = findPort(v, p.from);
+  const to = findPort(v, p.to);
+  const even = from?.kind === 'output' && p.item === 'metal';
+  const allowed = cargoOptions(from, to);
+  const canSwap = from?.kind === 'store' && to?.kind === 'store';
+  const endpoint = (side: 'from' | 'to', title: string) => `<div class="nw-port-line">
+    <button data-net="${side}" aria-pressed="${pick === side}" title="在地图上选择${title}">${title}</button>
+    ${portMenu(v, side, p[side])}</div>`;
+  const items = supplies
+    .map(
+      (key) =>
+        `<button data-net="item" data-item="${key}" aria-pressed="${p.item === key}" ${disabled(!allowed.includes(key))}>
+      ${goods[key]}</button>`,
+    )
+    .join('');
+  const qty = (key: Quantity, title: string, min: number, max: number, step = 1) =>
+    `<label>${title}${numeric(key, title, p[key], min, max, step)}</label>`;
+  const fromCount = from?.stock[p.item] ?? 0;
+  const toCount = to?.stock[p.item] ?? 0;
+  const moving = incoming(v.routes, p.to, p.item);
+  return `<div class="nw-plan-head">
+      <b>${id === undefined ? '新建线路' : `线路 ${serial(id)}${locked ? (p.repeat ? ' · 循环在途' : ' · 单次在途') : ''}`}</b>
+      ${id === undefined ? '' : `<button data-net="reset" ${disabled(locked)}>还原</button>`}
+      <button data-net="swap" ${disabled(locked || !canSwap)} title="互换仓库并倒转途经点">${swap} 反向</button>
+    </div>
+    <fieldset ${disabled(locked)}>
+      ${endpoint('from', '发货站')}${endpoint('to', '收货站')}
+      <div class="nw-items">${items}</div>
+      <div class="nw-counts"><span>发站 <b>${fromCount}</b></span><span>收站 <b>${toCount}</b>　·　在途 <b>${moving}</b></span></div>
+      <div class="nw-amounts">
+        ${qty('batch', '每趟上限', even ? 2 : 1, batchLimit, even ? 2 : 1)}
+        ${qty('reserve', '发站保留', 0, storageLimit, even ? 2 : 1)}
+        ${qty('target', '目标存量', even ? 2 : 1, storageLimit)}
+      </div>
+      <small>${
+        even
+          ? '1 锭折 2 铁件，上限和保留量须为偶数'
+          : to?.kind === 'mill'
+            ? '矿料送到中转箱，破碎机按需取用'
+            : '发站不低于保留量，收站目标含在途物资'
+      }</small>
+      ${replenishment(v, p.from)}
+    </fieldset>
+    <div class="nw-preview"></div>`;
+}
+
+function preview(v: NetworkView, p: RoutePlan, id?: number) {
+  const route = v.routes.find((r) => r.id === id);
+  const from = findPort(v, p.from);
+  const to = findPort(v, p.to);
+  const relay = route?.flight?.relay ?? hasGear(v.s.homestead, 'relay');
+  const error =
+    from?.kind === 'output' && to?.kind === 'mill' ? '成品不能送进破碎机，请将一端改为仓库' : checkPlan(v.s, p, id);
+  let travel = '';
+  let status = error;
+  if (from && to && !error) {
+    const load = previewLoad(v.s, p, from, to);
+    status = load.reason || `本趟可发 ${goods[p.item]} ×${load.amount}`;
+    const length = Math.round(routeDistance(from.at, to.at, p.via));
+    travel = `${length} m　${relay ? '中继 ' : ''}${(routeTicks(from.at, to.at, p.via, relay) * TICK_MS) / 1000} s`;
+  }
+  if (route?.flight)
+    return `<div class="nw-status">在途时不可修改，暂停后本趟仍将送达。</div>
+    <div class="nw-save"><button data-net="copy">复制为新线路</button>
+      <button data-net="jump">查看调度</button></div>`;
+  return `<div class="nw-status ${error ? 'nw-error' : ''}" role="status"><span>${status}</span><b>${travel}</b></div>
+    <div class="nw-save">
+      <button data-net="once" aria-pressed="${!p.repeat}" title="送达一次后自动暂停">单次</button>
+      <button data-net="repeat" aria-pressed="${p.repeat}" title="收站库存不足时持续补货">循环</button>
+      <button data-net="save" class="nw-primary" ${disabled(!!error)}>${route ? '更新并启用' : '创建并启用'}</button>
+    </div>`;
+}
+
+function waypointBar(p: RoutePlan, pick: Pick, locked: boolean) {
+  const full = p.via.length >= waypointLimit;
+  const coords = p.via
+    .map(
+      ({ x, z }, i) =>
+        `<div class="nw-xy"><b>${i + 1}</b>
+      <label>X${numeric('x', `途经点 ${i + 1} X`, x, chartBounds.minX, chartBounds.maxX, 1, i)}</label>
+      <label>Z${numeric('z', `途经点 ${i + 1} Z`, z, chartBounds.minZ, chartBounds.maxZ, 1, i)}</label>
+      <button data-net="omit" data-id="${i}" aria-label="移除途经点 ${i + 1}">×</button>
+    </div>`,
+    )
+    .join('');
+  const tip = locked
+    ? '运送中，抵达后可调整航路'
+    : pick === 'via'
+      ? full
+        ? '拖动调整，点编号移除'
+        : '点地图空白处添加，拖动调整'
+      : `点击地图选${pick === 'from' ? '发货站' : '收货站'}`;
+  return `<fieldset ${disabled(locked)}>
+    <div class="nw-waybar">
+      <button data-net="via" aria-pressed="${pick === 'via'}">${edit} 途经点 ${p.via.length} / ${waypointLimit}</button>
+      <small>${tip}</small>
+      <button data-net="coordinate" ${disabled(full)}>${add} 坐标</button>
+      <button data-net="clear" ${disabled(!p.via.length)}>清空</button>
+    </div>
+    ${coords ? `<div class="nw-coords">${coords}</div>` : ''}
+  </fieldset>`;
+}
+
+function toggleButton(r: SupplyRoute) {
+  const label = r.enabled ? (r.flight ? '暂停续发' : '暂停') : '启动';
+  return `<button data-net="toggle" data-id="${r.id}">${label}</button>`;
+}
+
+function routeTable(v: NetworkView, selected?: number, confirm?: number) {
+  const rows = v.routes
+    .map((r) => {
+      const from = findPort(v, r.from)?.name ?? '起点已拆除';
+      const to = findPort(v, r.to)?.name ?? '终点已拆除';
+      const f = r.flight;
+      const status = routeStatus(v.s, r);
+      const actions =
+        confirm === r.id
+          ? `<button data-net="cancel">取消</button><button class="nw-danger" data-net="confirm" data-id="${r.id}">确认删除</button>`
+          : `${toggleButton(r)}
+        <button data-net="remove" data-id="${r.id}" ${disabled(!!f)} title="${f ? '在途不可删除' : '删除线路'}"
+          aria-label="删除线路 ${r.id}">${trash}</button>`;
+      return `<div class="nw-row" data-route="${r.id}" ${selected === r.id ? 'aria-current="true"' : ''}>
+      <button data-net="edit" data-id="${r.id}" title="${f ? '查看' : '编辑'}线路 ${r.id}">
+        <b>${serial(r.id)}</b><span>${from} → ${to}
+          <small>${r.repeat ? '循环' : '单次'} · ${goods[r.item]} ×${r.batch}　保留 ${r.reserve}　目标 ${r.target}</small></span>
+        ${edit}
+      </button>
+      <div class="nw-route-state">
+        <b>${status}</b>
+        ${f ? `<progress aria-label="线路 ${r.id} 运输进度" max="${f.duration}" value="${f.elapsed}"></progress>` : ''}
+      </div>
+      <span>累计送达 ${r.delivered} 件</span>
+      <div class="nw-actions">${actions}</div>
+    </div>`;
+    })
+    .join('');
+  const flying = v.routes.filter((r) => r.flight).length;
+  return `<div class="nw-table-head">
+    <h3>线路调度</h3><span>线路 <b>${v.routes.length} / ${routeLimit}</b>　在途 <b>${flying} / ${convoyLimit}</b></span>
+    <button data-net="new">${add} 新建线路</button>
+  </div>${rows || '<div class="nw-empty">先把物资存入发货站，再选收货站和运量。也可以直接从产线成品口发货。</div>'}`;
+}
+
+const layout = `<section class="wa-network" aria-label="物流规划">
+  <div class="nw-title">
+    <h2>物流规划</h2>
+    <span>${clock} 面板内暂停，返回世界后继续运输</span>
+    <div class="nw-pages">
+      <button data-net="storage">${warehouse} 仓储存取</button>
+      <button data-net="plan">${path} 编排线路</button>
+    </div>
+  </div>
+  <div class="nw-layout">
+    <div class="nw-chart">
+      <div class="nw-map"></div>
+      <div class="nw-tools"></div>
+    </div>
+    <section class="nw-desk" aria-label="站点和线路设置"></section>
+  </div>
+  <div class="nw-note" role="status" hidden></div>
+  <section class="nw-routes" aria-label="线路调度"></section>
+</section>`;
+
+export class NetworkDesk {
+  private root?: HTMLElement;
+  private view!: NetworkView;
+  private page?: Panel;
+  private portId?: string;
+  private item: Supply = 'wood';
+  private quantity = 1;
+  private draft?: RoutePlan;
+  private editing?: number;
+  private pick: Pick = 'via';
+  private confirm?: number;
+
+  constructor(
+    private readonly onChange: (message: string) => void,
+    private readonly onPin: (port: NetworkPort) => void,
+    private readonly onBuild: () => void,
+  ) {}
+
+  reset(portId?: string): void {
+    this.page = portId ? 'storage' : undefined;
+    this.portId = portId;
+    this.quantity = 1;
+    this.item = 'wood';
+    this.draft = undefined;
+    this.editing = undefined;
+    this.confirm = undefined;
+    this.pick = 'via';
+    this.root = undefined;
+  }
+
+  render(panel: HTMLElement, s: RecoverySnapshot, feet: Vec3Like): void {
+    const ports = distributionPorts(s);
+    if (!ports.length) {
+      panel.textContent = '请先进入营地再规划物流。';
+      return;
+    }
+    const routes = s.homestead?.distribution?.routes ?? [];
+    const closest = ports
+      .filter((p) => p.kind === 'store')
+      .sort(
+        (a, b) => Number(accessPort(b, feet)) - Number(accessPort(a, feet)) || flat(a.at, feet) - flat(b.at, feet),
+      )[0];
+    this.view = { s, feet, ports, routes, closest };
+    this.selectPort(this.port);
+    if (!this.page) {
+      this.page = routes.length ? 'plan' : 'storage';
+      if (routes.length) this.editRoute(routes[0]);
+    }
+    if (!this.root || this.root.parentElement !== panel) {
+      panel.innerHTML = layout;
+      this.root = panel.querySelector<HTMLElement>('.wa-network')!;
+      this.bind(this.root);
+    }
+    this.draw();
+  }
+
+  private get port() {
+    return this.view.ports.find((p) => p.id === this.portId) ?? this.view.closest;
+  }
+  private get plan() {
+    if (this.draft) return this.draft;
+    const p = newPlan(this.view, this.port, this.item);
+    if (this.page === 'plan') this.draft = p;
+    return p;
+  }
+  private get locked() {
+    return !!this.view.routes.find((r) => r.id === this.editing)?.flight;
+  }
+  private node(selector: string) {
+    return this.root!.querySelector<HTMLElement>(selector)!;
+  }
+  private selectPort(port: NetworkPort) {
+    this.portId = port.id;
+    const available = cargoOptions(
+      port.kind === 'output' ? port : undefined,
+      port.kind === 'mill' ? port : undefined,
+    );
+    if (!available.includes(this.item)) this.item = available[0];
+  }
+
+  // Keep the chart's own zoom, pointer capture and resize observer alive when
+  // changing the sidebar. Numeric input only touches its derived preview.
+  private draw() {
+    const v = this.view;
+    const stock = this.page === 'storage';
+    this.node('.nw-note').hidden = true;
+    this.node('[data-net="storage"]').setAttribute('aria-pressed', String(stock));
+    this.node('[data-net="plan"]').setAttribute('aria-pressed', String(!stock));
+    this.node('.nw-tools').innerHTML = stock
+      ? buildHint(v, this.port)
+      : waypointBar(this.plan, this.pick, this.locked);
+    this.node('.nw-desk').innerHTML = stock
+      ? stockPage(v, this.port, this.item, this.quantity)
+      : routeSheet(v, this.plan, this.pick, this.editing, this.locked);
+    this.node('.nw-routes').innerHTML = routeTable(v, stock ? undefined : this.editing, this.confirm);
+    this.updatePreview();
+    this.map();
+  }
+
+  private updatePreview() {
+    if (this.page === 'plan') {
+      this.node('.nw-preview').innerHTML = preview(this.view, this.plan, this.editing);
+    } else {
+      const move = this.node('.nw-move');
+      if (move) move.innerHTML = transferControls(this.view, this.port, this.item, this.quantity);
+    }
+  }
+  private map() {
+    const { ports, routes, feet } = this.view;
+    const stock = this.page === 'storage';
+    const plan = copyPlan(this.plan);
+    // An empty numeric field is a normal intermediate edit. Do not feed NaN,
+    // or a wildly out-of-bounds path, to the SVG projector.
+    const { minX, maxX, minZ, maxZ } = chartBounds;
+    const validVia = plan.via.every(({ x, z }) => x >= minX && x <= maxX && z >= minZ && z <= maxZ);
+    if (!validVia) plan.via = [];
+    const picked = this.pick === 'via' ? undefined : plan[this.pick];
+    renderNetworkMap(this.node('.nw-map'), {
+      ports,
+      routes,
+      feet,
+      plan,
+      selectedRoute: stock ? undefined : this.editing,
+      selectedPort: stock ? this.port.id : picked,
+      editing: !stock && this.pick === 'via' && !this.locked && validVia,
+      showPlan: !stock,
+      onRoute: (id) => this.openRoute(id),
+      onPort: (port) => {
+        if (stock || this.locked) {
+          this.page = 'storage';
+          this.selectPort(port);
+        } else {
+          const side =
+            port.kind === 'output' ? 'from' : port.kind === 'mill' ? 'to' : this.pick === 'from' ? 'from' : 'to';
+          this.chooseEnd(side, port.id);
+        }
+        this.draw();
+      },
+      onVia: (via) => {
+        if (stock || this.locked || !validVia) return;
+        this.plan.via = via.map((p) => ({ ...p }));
+        this.draw();
+      },
+    });
+  }
+
+  private editRoute(r: SupplyRoute) {
+    this.page = 'plan';
+    this.draft = copyPlan(r);
+    this.pick = 'via';
+    this.editing = r.id;
+    this.confirm = undefined;
+  }
+  private openRoute(id: number) {
+    const r = this.view.routes.find((r) => r.id === id);
+    if (!r) return;
+    this.editRoute(r);
+    this.draw();
+    this.node('.nw-desk').scrollIntoView({ block: 'nearest' });
+  }
+  private freshPlan(destination: boolean) {
+    const v = this.view;
+    const port = this.port;
+    const p = newPlan(v, port, this.item);
+    if (destination && port.kind === 'store') {
+      p.from = port.id === v.closest.id ? p.to : v.closest.id;
+      p.to = port.id;
+    }
+    this.draft = p;
+    this.editing = undefined;
+    this.page = 'plan';
+    this.pick = destination ? 'from' : 'to';
+  }
+
+  private chooseEnd(side: 'from' | 'to', id: string) {
+    const p = this.plan;
+    const v = this.view;
+    const next = findPort(v, id);
+    if (!next) return;
+    p[side] = id;
+    this.pick = side === 'from' ? 'to' : 'via';
+    this.chooseItem(p.item);
+  }
+  private chooseItem(item: Supply) {
+    const p = this.plan;
+    const from = findPort(this.view, p.from);
+    const options = cargoOptions(from, findPort(this.view, p.to));
+    if (!options.length) return;
+    p.item = options.includes(item) ? item : options[0];
+    if (from?.kind === 'output' && p.item === 'metal') {
+      p.batch = Math.ceil(p.batch / 2) * 2;
+      p.reserve = Math.ceil(p.reserve / 2) * 2;
+      p.target = Math.max(p.target, 2);
+    }
+  }
+
+  private addPoint() {
+    const p = this.plan;
+    const a = p.via.at(-1) ?? findPort(this.view, p.from)?.at;
+    const b = findPort(this.view, p.to)?.at;
+    if (!a || !b || p.via.length >= waypointLimit) return;
+    p.via.push({ x: Math.round((a.x + b.x) / 2), z: Math.round((a.z + b.z) / 2) });
+    this.pick = 'via';
+  }
+
+  private bind(root: HTMLElement) {
+    root.addEventListener('input', (event) => {
+      const input = event.target as HTMLInputElement;
+      const field = input.dataset.netField;
+      if (!field || input.tagName !== 'INPUT') return;
+      const n = input.valueAsNumber;
+      if (field === 'quantity') this.quantity = n;
+      if (field === 'batch' || field === 'reserve' || field === 'target') this.plan[field] = n;
+      if (field === 'x' || field === 'z') {
+        this.plan.via[Number(input.dataset.index)][field] = n;
+        this.map();
+      }
+      this.updatePreview();
+    });
+    root.addEventListener('change', (event) => {
+      const input = event.target as HTMLSelectElement;
+      const field = input.dataset.netField;
+      if (field === 'port') this.selectPort(findPort(this.view, input.value)!);
+      else if (field === 'from' || field === 'to') this.chooseEnd(field, input.value);
+      else return;
+      this.draw();
+      this.node(`[data-net-field="${field}"]`)?.focus({ preventScroll: true });
+    });
+    root.addEventListener('click', (event) => {
+      const button = (event.target as Element).closest<HTMLButtonElement>('button[data-net]');
+      if (!button || button.disabled) return;
+      const { net, id, item } = button.dataset;
+      this.act(net!, Number(id), item as Supply);
+      if (event.detail === 0 && root.isConnected && !button.isConnected) {
+        const suffix = (id ? `[data-id="${id}"]` : '') + (item ? `[data-item="${item}"]` : '');
+        this.node(`[data-net="${net}"]${suffix}`)?.focus({ preventScroll: true });
+      }
+    });
+  }
+
+  private result(r: NetworkResult) {
+    if (r.ok) {
+      this.onChange(r.message);
+    } else {
+      const note = this.node('.nw-note');
+      note.hidden = false;
+      note.textContent = r.message;
+    }
+  }
+
+  private act(action: string, id: number, item: Supply) {
+    const v = this.view;
+    const p = this.plan;
+    if (action !== 'confirm') this.confirm = undefined;
+    switch (action) {
+      case 'build':
+        return this.onBuild();
+      case 'pin':
+        return this.onPin(this.port);
+      case 'nearest':
+        this.selectPort(v.closest);
+        break;
+      case 'storage':
+        this.page = 'storage';
+        break;
+      case 'plan':
+        this.page = 'plan';
+        break;
+      case 'cargo':
+        this.item = item;
+        break;
+      case 'deposit':
+      case 'withdraw':
+        return this.result(moveStock(v.s, v.feet, this.port.id, this.item, this.quantity, action === 'deposit'));
+      case 'new':
+      case 'source':
+      case 'destination':
+        this.freshPlan(action === 'destination');
+        break;
+      case 'from':
+      case 'to':
+        this.pick = action;
+        break;
+      case 'via':
+        this.pick = 'via';
+        break;
+      case 'clear':
+        p.via = [];
+        break;
+      case 'omit':
+        p.via.splice(id, 1);
+        break;
+      case 'coordinate':
+        this.addPoint();
+        break;
+      case 'item':
+        this.chooseItem(item);
+        break;
+      case 'swap':
+        [p.from, p.to] = [p.to, p.from];
+        p.via.reverse();
+        break;
+      case 'once':
+      case 'repeat':
+        p.repeat = action === 'repeat';
+        break;
+      case 'copy':
+        this.editing = undefined;
+        this.pick = 'via';
+        break;
+      case 'jump':
+        return this.node('.nw-routes').scrollIntoView({ block: 'nearest' });
+      case 'reset':
+        return this.openRoute(this.editing!);
+      case 'edit':
+        return this.openRoute(id);
+      case 'toggle':
+        return this.result(toggleRoute(v.s, id));
+      case 'remove':
+        this.confirm = id;
+        break;
+      case 'cancel':
+        break;
+      case 'confirm': {
+        if (this.confirm !== id) return;
+        this.confirm = undefined;
+        const result = removeRoute(v.s, id);
+        if (result.ok && this.editing === id) {
+          this.draft = undefined;
+          this.editing = undefined;
+        }
+        return this.result(result);
+      }
+      case 'save': {
+        const result = saveRoute(v.s, p, this.editing);
+        if (result.ok) this.editing ??= v.s.homestead?.distribution?.routes.at(-1)?.id;
+        return this.result(result);
+      }
+      default:
+        return;
+    }
+    this.draw();
+    if (action === 'new') this.node('.nw-desk').scrollIntoView({ block: 'nearest' });
+  }
+}
