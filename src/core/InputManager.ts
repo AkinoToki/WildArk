@@ -23,6 +23,8 @@ export interface InputSnapshot {
   descendHeld: boolean;
   letGoPressed: boolean;
   interactPressed: boolean;
+  buildPressed?: boolean;
+  atlasPressed?: boolean;
   resetPressed: boolean;
   retryPressed?: boolean;
   operatorPressed?: boolean;
@@ -128,7 +130,7 @@ export class InputManager {
 
   private bindEvents(): void {
     window.addEventListener('keydown', (e) => {
-      if (['KeyU','KeyN','KeyB','KeyX','KeyZ','KeyP'].includes(e.code) && (e.repeat || e.ctrlKey || e.altKey || e.metaKey)) return;
+      if (['KeyI','KeyO','KeyU','KeyN','KeyB','KeyX','KeyZ','KeyP'].includes(e.code) && (e.repeat || e.ctrlKey || e.altKey || e.metaKey)) return;
       // Handle the dialog in the keyboard gesture so the browser can restore pointer lock.
       if (e.code === 'KeyJ' && !e.ctrlKey && !e.altKey && !e.metaKey) {
         if (!e.repeat) this.onCodexPressed?.();
@@ -273,6 +275,8 @@ export class InputManager {
       descendHeld: this.keysDown.has('KeyC'),
       letGoPressed: this.keysPressed.has('KeyC'),
       interactPressed: this.keysPressed.has('KeyF'),
+      buildPressed: this.keysPressed.has('KeyI'),
+      atlasPressed: this.keysPressed.has('KeyO'),
       resetPressed: this.keysPressed.has('Backspace'),
       retryPressed: this.keysPressed.has('KeyN'),
       guidePressed: this.keysPressed.has('KeyU'),

@@ -1,0 +1,545 @@
+/* The engineering overlay keeps the middle of the actual scene pickable. */
+#app:has(.wa-fielddesk[open]) .wa-hud {
+  visibility: hidden;
+}
+.wa-fielddesk[open] {
+  --mint: #84ebcf;
+  --edge-line: #c5ecdf35;
+  --frost: #bad1cd;
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: none;
+  overflow: hidden;
+  background: transparent;
+  color: #f6f7f1;
+  font: 550 14px/1.45 var(--font-ui);
+}
+.wa-fielddesk [hidden] {
+  display: none !important;
+}
+.wa-fielddesk::backdrop {
+  background: linear-gradient(115deg, #0b192c60, transparent 50%);
+}
+.wa-fielddesk button {
+  color: inherit;
+  background: #233439;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  border: 1px solid var(--edge-line);
+  font: 700 13px/1.35 var(--font-ui);
+  padding: 8px 16px;
+  transition: background 0.13s;
+}
+.wa-fielddesk button:disabled {
+  opacity: 0.58;
+  cursor: default;
+}
+.wa-fielddesk button:enabled:hover,
+.wa-fielddesk button:focus-visible {
+  outline: 1px solid var(--yellow);
+  outline-offset: -2px;
+}
+.wa-fielddesk button[aria-pressed='true'] {
+  background: var(--yellow);
+  color: #202629;
+}
+.wa-fielddesk header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 22px;
+  background: #101b1ff7;
+  border-bottom: 1px solid var(--edge-line);
+}
+.wa-fielddesk header div,
+.wa-fielddesk nav,
+.field-purse {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.wa-fielddesk header b {
+  font: italic 950 27px var(--font-mono);
+  color: var(--yellow);
+  letter-spacing: -2px;
+  padding-right: 12px;
+  border-right: 1px solid var(--edge-line);
+}
+.wa-fielddesk header span {
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1.1;
+}
+.wa-fielddesk header small {
+  display: block;
+  color: var(--mint);
+  font: 700 9px var(--font-mono);
+  letter-spacing: 0.14em;
+  margin-top: 4px;
+}
+.wa-fielddesk nav {
+  gap: 3px;
+}
+.wa-fielddesk nav button {
+  min-width: 105px;
+  clip-path: var(--cut);
+}
+.field-purse {
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 2px 24px;
+  background: #142227ea;
+  color: #cae0dc;
+  font-size: 12px;
+  padding: 7px;
+}
+.field-purse b {
+  font: 800 15px var(--font-mono);
+  color: white;
+}
+.field-purse strong {
+  color: var(--yellow);
+}
+.wa-fielddesk .field-stage {
+  display: grid;
+  grid-template-columns: clamp(234px, 21vw, 298px) auto;
+  min-height: 0;
+}
+.wa-fielddesk aside {
+  padding: 16px 13px;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  background: linear-gradient(115deg, #112226f7, #112226e3);
+  scrollbar-width: thin;
+}
+.wa-fielddesk aside > div {
+  display: flex;
+  justify-content: space-between;
+  color: var(--frost);
+  padding: 0 3px 8px;
+  align-items: center;
+}
+.wa-fielddesk aside > div span {
+  font: 600 12px var(--font-mono);
+}
+.wa-fielddesk aside button {
+  flex: 1;
+  max-height: 79px;
+  min-height: 50px;
+  text-align: left;
+  padding: 6px 11px;
+  gap: 12px;
+  justify-content: start;
+  background: #40535577;
+}
+.wa-fielddesk kbd {
+  margin-left: auto;
+  background: #152329;
+  color: white;
+  min-width: 1.55em;
+  padding: 3px;
+  text-align: center;
+  font: 800 12px var(--font-mono);
+}
+.wa-fielddesk aside svg {
+  width: 34px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.wa-fielddesk aside small {
+  display: block;
+  margin-top: 3px;
+  font-size: 11px;
+  font-weight: 600;
+  opacity: 0.83;
+}
+.wa-fielddesk aside .short:not([aria-pressed='true']) small {
+  color: #ffab85;
+}
+.wa-fielddesk aside [data-do='pack'] {
+  background: #0e1a1d;
+  color: var(--mint);
+  min-height: 35px;
+  max-height: 43px;
+  margin-top: auto;
+}
+.wa-fielddesk aside [data-do='pack'][aria-pressed='true'] {
+  background: var(--mint);
+  color: #172027;
+}
+.field-work {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  align-items: center;
+}
+.field-floor {
+  width: 100%;
+  flex: 1;
+  cursor: crosshair;
+  touch-action: none;
+}
+.field-sky,
+.field-prompt,
+.field-keys {
+  background: #101f24ed;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-shadow: 0 1px 2px #0004;
+}
+.field-sky {
+  align-self: flex-end;
+  padding: 4px 4px 4px 14px;
+  color: white;
+  font-size: 12px;
+  margin: 14px 18px 0 0;
+}
+.field-sky button {
+  font-size: 12px;
+  padding: 7px 10px;
+}
+.field-prompt {
+  min-height: 70px;
+  width: min(600px, 96%);
+  justify-content: space-between;
+  padding: 12px 14px;
+  border-left: 4px solid var(--mint);
+  clip-path: var(--cut);
+}
+.field-prompt b {
+  color: var(--mint);
+}
+.field-prompt small {
+  display: block;
+  color: #e4ebeb;
+  margin-top: 4px;
+}
+.field-prompt.warn {
+  border-color: #ff9977;
+}
+.field-prompt.warn b {
+  color: #ffac80;
+}
+.field-prompt button {
+  white-space: nowrap;
+  padding: 10px 16px;
+}
+.field-prompt button:enabled {
+  background: var(--yellow);
+  color: var(--ink);
+}
+.field-keys {
+  margin: 6px 0 16px;
+  font-size: 12px;
+  padding: 4px 11px;
+}
+.field-status {
+  position: absolute;
+  top: 28%;
+  left: 56%;
+  transform: translateX(-50%);
+  padding: 9px 20px;
+  background: #0e191ef5;
+  color: var(--yellow);
+  font-weight: bold;
+  pointer-events: none;
+  clip-path: var(--cut);
+}
+.field-paper {
+  background: #091418db;
+  backdrop-filter: blur(6px);
+  overflow: auto;
+  padding: clamp(16px, 4vh, 60px) 4vw;
+}
+.wa-atlas-layout {
+  max-width: 1290px;
+  margin: auto;
+  display: grid;
+  grid-template-columns: 1fr minmax(270px, 29%);
+  gap: 20px;
+}
+.wa-atlas-layout > div {
+  min-width: 0;
+}
+.wa-atlas {
+  display: block;
+  border: 1px solid var(--edge-line);
+  width: 100%;
+}
+.wa-atlas g[data-pin] {
+  cursor: pointer;
+}
+.wa-atlas g[data-pin]:hover path {
+  fill: var(--yellow);
+}
+.wa-atlas-banner,
+.wa-atlas-stops section > div,
+.wa-atlas-camps > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.wa-atlas-banner {
+  margin: 0 0 14px;
+}
+.wa-atlas-banner span {
+  font-size: 12px;
+  color: var(--frost);
+}
+.wa-atlas-banner i {
+  display: inline-block;
+  border-radius: 50%;
+  width: 8px;
+  height: 8px;
+  background: var(--yellow);
+}
+.wa-atlas-banner button {
+  margin-left: auto;
+}
+.wa-fielddesk .field-paper button {
+  font-size: 12px;
+  padding: 6px 10px;
+}
+.wa-atlas-stops {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.wa-atlas-stops section,
+.wa-atlas-camps,
+.wa-field-trade {
+  background: #203136;
+  padding: 16px 19px;
+  border-top: 2px solid #72c9b4;
+  clip-path: var(--cut);
+}
+.wa-atlas-stops section:nth-child(2) {
+  border-color: #efac64;
+}
+.wa-atlas-stops section:nth-child(3) {
+  border-color: #7caac9;
+}
+.wa-atlas-stops section > div {
+  justify-content: space-between;
+}
+.wa-atlas-stops b,
+.wa-atlas-stops p,
+.wa-atlas-camps p,
+.wa-field-trade p {
+  font-size: 13px;
+  line-height: 1.5;
+}
+.wa-atlas-stops p,
+.wa-atlas-camps p,
+.wa-field-trade p {
+  color: var(--frost);
+  margin: 8px 0;
+}
+.wa-atlas-stops .wa-post-yield {
+  color: var(--mint);
+}
+.wa-atlas-camps {
+  margin-top: 16px;
+  border-top: 1px solid var(--edge-line);
+}
+.wa-atlas-camps > div {
+  padding: 6px 0;
+  border-top: 1px solid var(--edge-line);
+}
+.wa-atlas-camps > div button:first-of-type {
+  margin-left: auto;
+}
+.wa-field-trade {
+  max-width: 570px;
+  margin: auto;
+  padding: 20px 28px;
+}
+.wa-field-trade h2 {
+  font-size: 18px;
+  margin: 12px 0;
+}
+.wa-fielddesk .wa-field-trade button {
+  background: #30464a;
+  justify-content: space-between;
+  margin: 5px 0;
+  width: 100%;
+  padding: 12px 15px;
+  font-size: 14px;
+}
+.wa-field-trade button span {
+  color: var(--mint);
+}
+.wa-field-trade button small {
+  color: #c1cfcf;
+  margin-left: 6px;
+}
+.wa-field-trade h2:nth-of-type(2) {
+  margin-top: 26px;
+}
+.wa-field-trade output {
+  color: var(--yellow);
+  display: block;
+  margin-top: 8px;
+}
+.wa-field-shortcut,
+.wa-field-pin {
+  position: absolute;
+  top: calc(var(--edge) + 43px);
+  right: var(--edge);
+  font: 650 12px var(--font-ui);
+  background: #0f1b20dd;
+  color: #fff;
+  padding: 5px 11px;
+  clip-path: var(--cut);
+  text-shadow: 0 1px #091711;
+}
+.wa-field-shortcut b {
+  color: var(--yellow);
+  font-family: var(--font-mono);
+}
+.wa-field-pin {
+  left: var(--edge);
+  right: auto;
+  color: #ffec00;
+  top: var(--mission-top);
+  border-left: 3px solid #7ce1c9;
+}
+.wa-hud:has(.wa-field-cue:not([hidden])) :is(.wa-context-hint, .wa-highland-note, .wa-activate) {
+  display: none;
+}
+.wa-hud:has(.wa-field-pin:not([hidden])) :is(.wa-highland-note, .wa-objective) {
+  visibility: hidden;
+}
+@media (max-width: 930px) {
+  .wa-fielddesk header small,
+  .wa-fielddesk header b,
+  .field-keys {
+    display: none;
+  }
+  .wa-fielddesk header {
+    padding: 8px;
+  }
+  .wa-fielddesk header button,
+  .wa-fielddesk nav button {
+    padding: 6px 9px;
+    min-width: 0;
+    font-size: 12px;
+  }
+  .field-purse {
+    column-gap: 12px;
+  }
+  .wa-fielddesk .field-stage {
+    grid-template-columns: 198px auto;
+  }
+  .wa-fielddesk aside {
+    gap: 3px;
+    padding: 8px;
+  }
+  .wa-fielddesk aside button {
+    padding: 4px 7px;
+    gap: 7px;
+    min-height: 46px;
+  }
+  .wa-fielddesk aside svg {
+    width: 25px;
+  }
+  .wa-fielddesk aside b {
+    font-size: 12px;
+  }
+  .wa-fielddesk aside small {
+    font-size: 10px;
+  }
+  .field-prompt {
+    margin-bottom: 8px;
+    padding: 8px;
+    font-size: 12px;
+  }
+  .field-prompt button {
+    padding: 8px;
+  }
+  .field-sky {
+    margin: 6px 6px 0 0;
+    font-size: 11px;
+  }
+  .wa-atlas-layout {
+    display: block;
+  }
+  .wa-atlas-stops {
+    margin-top: 10px;
+  }
+  .wa-field-shortcut {
+    right: 10px;
+    top: calc(var(--edge) + 38px);
+    font-size: 10px;
+  }
+}
+@media (max-width: 610px) {
+  .wa-fielddesk header div,
+  .field-sky span,
+  .wa-fielddesk aside svg,
+  .wa-fielddesk aside kbd {
+    display: none;
+  }
+  .wa-fielddesk .field-stage {
+    grid-template-columns: 124px auto;
+  }
+  .field-prompt {
+    display: block;
+  }
+  .field-prompt button {
+    width: 100%;
+    margin-top: 5px;
+  }
+  .field-purse b,
+  .field-purse {
+    font-size: 10px;
+  }
+}
+@media (max-height: 560px) {
+  .field-prompt {
+    margin-bottom: 6px;
+    min-height: 42px;
+    padding: 5px;
+  }
+  .field-prompt small,
+  .field-keys {
+    display: none;
+  }
+  .field-sky {
+    margin-top: 4px;
+  }
+  .wa-field-shortcut {
+    display: none;
+  }
+}
+
+.wa-atlas text.crowded {
+  visibility: hidden;
+}
+.wa-atlas g[data-pin]:hover text.crowded {
+  visibility: visible;
+}
+.wa-atlas g[data-pin] text {
+  pointer-events: none;
+}
+.wa-atlas-banner .wa-yard-way {
+  margin-left: auto;
+}

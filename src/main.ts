@@ -9,6 +9,7 @@ import { WhaleView } from './east/WhaleView';
 import { Letters, eastStart, letters, nearReceiver } from './east/Letters';
 import type { EastLine } from './east/EastLine';
 import { EastHud } from './ui/EastHud';
+import { FieldCamps } from './recovery/world/FieldCamps';
 import { RecoveryController } from './recovery/world/RecoveryController';
 import { RecoveryHud } from './recovery/view/RecoveryHud';
 import { BOWLING_RESET } from './sandbox/BowlingTrial';
@@ -187,9 +188,11 @@ async function bootstrap(): Promise<void> {
     sound.playImpact(e, position.distanceTo(player.position));
   }
 
+  let camps: FieldCamps | undefined;
   let recovery: RecoveryController | undefined;
   const physics = new PhysicsWorld(scene, {
     onImpact: impact,
+    onFieldGrowth: (p,r) => camps?.grow(p,r),
     onWeatherEffect: (phase,point,radius) => weatherBursts.trigger(phase,point,radius,physics.isInWater(point)),
     onReactionLog: (msg, phase, comboId) => hud.pushLog(msg, phase, comboId),
     onFloatingNumber: (pos, text, color) => hud.spawnFloatingNumber(pos, text, color),
@@ -326,6 +329,7 @@ async function bootstrap(): Promise<void> {
     highlands.reset(arena.riftWall,arena.rotor,enemies.riftGuards);
     highlandBeacons.update(0,highlands);
     bridge.reset();
+    camps?.sync(true);
     physics.world.updateSceneQueries();
     water.reset();
     for (const { state, mesh } of physics.bodies) {
@@ -338,6 +342,9 @@ async function bootstrap(): Promise<void> {
   resetArena(false);
 
   const player = new PlayerController(scene, camera, physics, energy, sound);
+  camps = new FieldCamps(app,recovery,player,msg=>hud.pushLog(msg));
+  const fieldCamps = camps;
+  const fieldDesk = camps.desk;
   const skyTarget = arena.landmarks.find(mark=>mark.id==='sky')!.position;
   function routeState() {
     const guard = enemies.riftGuards.find((enemy,index) =>
@@ -508,6 +515,7 @@ async function bootstrap(): Promise<void> {
       ? '北侧洗矿 · 南侧林田　F 查看检修台　J 切换路线'
       : '沿前方坡道下矿 · 用凝霜与动能破矿，F 拾取。J 可自由切换路线');
     if (start === 'field') hud.pushLog('WASD 移动　J 选择路线　H 查看操作');
+    if (start !== 'astra') hud.pushLog('I 选址建造　O 查看各地补给和营地');
     if (start === 'astra') hud.pushLog('星矢贴身时按 Space 闪避，或用凝霜打断蓄力');
     if (recovery?.loadWarning) hud.pushLog(recovery.loadWarning);
     if (!(rig instanceof RabbitRig)) hud.pushLog('兔耳干员载入失败，已启用备用模型');
@@ -532,12 +540,22 @@ async function bootstrap(): Promise<void> {
 
   hud.onPreviewDefeat = () => { graphics.close(); recoveryHud.close(); input.queueDefeatPreview(); };
   let restoreLook = false;
+  fieldDesk.onToggle = open => {
+    input.clearHeldInputs();
+    if (open) {
+      stopViewing();
+      hud.setWheelOpen(false,player.activePhase);
+      restoreLook = input.isPointerLocked();
+      input.exitLock();
+    } else if (restoreLook) input.requestLock();
+    hud.setRelockPrompt(!open && !input.isPointerLocked());
+  };
   input.onEscapePressed = () => {
     stopViewing();
     recoveryHud.close();
   };
   input.onCodexPressed = () => {
-    if (!hud.isTitleVisible() && !graphics.open) {
+    if (!hud.isTitleVisible() && !graphics.open && !fieldDesk.active) {
       recoveryHud.close();
       codex.toggle();
     }
@@ -554,7 +572,7 @@ async function bootstrap(): Promise<void> {
       restoreLook = input.isPointerLocked();
       input.exitLock();
     } else if (restoreLook) input.requestLock();
-    hud.setRelockPrompt(!open && !codex.open && !graphics.open && !recoveryHud.open && !input.isPointerLocked());
+    hud.setRelockPrompt(!open && !codex.open && !graphics.open && !recoveryHud.open && !fieldDesk.active && !input.isPointerLocked());
   };
   let beforeTrial = codex.tracking;
   recoveryHud.onTrialChange = active => {
@@ -571,7 +589,7 @@ async function bootstrap(): Promise<void> {
     } else if (restoreLook) input.requestLock();
     hud.setRelockPrompt(!open && !codex.open && !graphics.open && !input.isPointerLocked());
   };
-  input.onPointerLockChange = locked => hud.setRelockPrompt(!locked && !codex.open && !graphics.open && !recoveryHud.open);
+  input.onPointerLockChange = locked => hud.setRelockPrompt(!locked && !codex.open && !graphics.open && !recoveryHud.open && !fieldDesk.active);
 
   window.addEventListener('resize', () => {
     camera.aspect = window.innerWidth / window.innerHeight;
@@ -621,6 +639,12 @@ async function bootstrap(): Promise<void> {
       return;
     }
     // Editing freezes both simulations and leaves the player's view untouched.
+    if (fieldDesk.active) {
+      fieldDesk.frame();
+      if (fieldDesk.building || redraw) draw(elapsed, fieldDesk.building ? fieldDesk.camera : camera);
+      queueFrame();
+      return;
+    }
     if (recoveryHud.editor.active) {
       recoveryHud.editor.frame(editorCamera);
       draw(elapsed, editorCamera);
@@ -655,6 +679,7 @@ async function bootstrap(): Promise<void> {
     updateSurfaces(rawDt);
     updateVfxMasks(rawDt);
     weather.update(elapsed);
+    recovery!.raining = weather.state.rain > .45;
     weatherPanel.update();
     const fighting = astra.unit && astra.engaged && player.hp > 0 && astra.inRange(player.position);
     const skyWeight = !fighting ? 0 : astra.phase === 1 ? .38 : astra.phase === 2 ? .85 : 1;
@@ -687,6 +712,7 @@ async function bootstrap(): Promise<void> {
 
     plants.update(foliage.windTime, player.position, atmosphere.liveSunColor, atmosphere.hemiLight.color, atmosphere.liveSunDir);
     if(watching){
+      fieldCamps.hide();
       east?.update(journal,trail,foliage.windTime,rawDt,daylight,weather.state.rain,watching,null);
       const wasVisible=player.group.visible;
       if(seated) operators.update(rawDt,atmosphere.liveSunColor,rig);
@@ -712,6 +738,16 @@ async function bootstrap(): Promise<void> {
       return;
     }
 
+    if (!recoveryHud.open && (snap.buildPressed || snap.atlasPressed) && !snap.tabHeld) {
+      if (fighting || astra.pending || player.hp <= 0) hud.pushLog('战斗结束并安全落地后可打开营造台');
+      else if (snap.buildPressed && !fieldDesk.canBuild) {
+        hud.pushLog('请在地表站稳后建造，O 可查看地图');
+      } else {
+        fieldDesk.open(snap.atlasPressed ? 'atlas' : 'build');
+        queueFrame();
+        return;
+      }
+    }
     if (recoveryHud.open) {
       if (fighting) {
         recoveryHud.close();
@@ -810,6 +846,7 @@ async function bootstrap(): Promise<void> {
     astral?.beforeStep(scaledDt);
     physics.step(scaledDt, player.damage);
     recovery!.update(scaledDt, rawDt, true);
+    fieldCamps.sync();
     const beacons=east?.step(trail,scaledDt,player)??0;
     const grew=east?.observe(journal)??false;
     if(beacons){
@@ -955,7 +992,9 @@ async function bootstrap(): Promise<void> {
     const atLane = canGuide && inBowlingLane(player.position) &&
       (pin==='slope' || pin==='auto' || pin==='free' || arena.bowling.canReset(player));
     bowlingHud.update(arena.bowling,player,atLane);
-    const tracking = highlandHud.update(route,player,codex.tracking,canGuide && !atLane);
+    const outdoor = fieldCamps.update(recEligible && !recCandidate,canGuide && !atLane,interact,hudState.yawDeg);
+    const routeMarker = highlandHud.update(route,player,codex.tracking,canGuide && !atLane && !outdoor);
+    const tracking = outdoor ?? routeMarker;
     const compassLandmarks = [
       ...arena.landmarks,
       { id: 'recovery', label: '07号站检修院', shortCode: 'R-01', complete: recovery!.state.rewards.firstIrrigation, color: '#38bdf8', position: { x: 52.8, y: 1.5, z: 5.8 } },

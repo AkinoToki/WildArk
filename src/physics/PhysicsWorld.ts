@@ -107,6 +107,7 @@ export interface ParticleBurst {
 }
 
 export interface SandboxEventCallbacks {
+  onFieldGrowth?: (point: THREE.Vector3, radius:number) => void;
   onWeatherEffect?: (phase: PhaseId, point: THREE.Vector3, radius: number) => void;
   onImpact?: (event: ImpactEvent) => void;
   onReactionLog: (msg: string, phase?: PhaseId, comboId?: string) => void;
@@ -372,6 +373,7 @@ export class PhysicsWorld {
     const fires = this.meadow.burning.size;
     if (phase === 'cryo') radius *= this.climate.frostScale;
     const changed = this.meadow.react(phase,point,radius);
+    if (phase === 'bio') this.callbacks.onFieldGrowth?.(point,radius);
     this.climate.surface(phase,point,radius,changed);
     if (phase === 'cryo') {
       // Aiming beside an ignited shrub must also extinguish its thermal column.

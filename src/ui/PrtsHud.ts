@@ -157,6 +157,7 @@ export class PrtsHud {
           <div class="wa-hint-row"><span>锁定 / 御杖 / 交互</span><span class="wa-kbd">Q / R / F</span></div>
           <div class="wa-hint-row"><span>昼夜 / 天气 / 音效</span><span class="wa-kbd">T / Y / M</span></div>
           <div class="wa-hint-row"><span>路线与手册 / 画质</span><span class="wa-kbd">J / G</span></div>
+          <div class="wa-hint-row"><span>野外建造 / 踏勘地图</span><span class="wa-kbd">I / O</span></div>
           <div class="wa-hint-row"><span>切换干员 · 击败 Astra 解锁</span><span class="wa-kbd">B</span></div>
           <div class="wa-hint-row"><span>复归或再战 / 重置全图</span><span class="wa-kbd">N / Backspace</span></div>
           <div class="wa-field-tip">F 与管理员交谈　·　入队后 U 交接 / 切回</div>
