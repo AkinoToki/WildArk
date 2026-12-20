@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Structure } from '../sim/homestead';
 import { PaintedBatch } from './PaintedBatch';
+import { buildWarehouse } from './Warehouse';
 
 const DARK = 0x2a4040, TEAL = 0x236e68, JADE = 0x51a391;
 const BRASS = 0xd79341, GOLD = 0xffc65b, CREAM = 0xffedbf;
@@ -409,6 +410,7 @@ function path(b: PaintedBatch) {
  * material. Every returned mesh has independent geometry and material so a
  * placement ghost can replace its tint without modifying an installed piece. */
 export function buildHomesteadModel(kind: Structure, stage: number): THREE.Group {
+  if (kind === 'warehouse') return buildWarehouse();
   const group = new THREE.Group(), body = new PaintedBatch(), accent = new PaintedBatch();
   group.name = 'homestead_' + kind;
   switch (kind) {
