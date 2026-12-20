@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "field": {
+    "starterSeedCount": 3,
+    "starterResidue": 1,
+    "growthTicks": 120,
+    "bloomStartTick": 45,
+    "bloomEndTick": 95,
+    "moistureCapMl": 2000,
+    "waterDoseMl": 1000,
+    "waterPerTickMl": 10,
+    "compostTicks": 120,
+    "woodCompostTicks": 240,
+    "thrivingTicks": 60,
+    "pollinationBonusTicks": 65,
+    "grainPerHarvest": 2,
+    "thrivingGrainBonus": 1,
+    "pollinationGrainBonus": 2
+  },
+  "maple": {
+    "growthTicks": 180,
+    "sapPerTickMl": 10,
+    "sapCapMl": 600,
+    "woodPerTree": 3
+  },
+  "apiary": {
+    "buildCost": {
+      "fe": 2,
+      "roadBrick": 1
+    },
+    "wildHoneyTicks": 40,
+    "apiaryHoneyTicks": 15,
+    "honeyCap": 12
+  },
+  "kitchen": {
+    "grain": 2,
+    "sapMl": 200,
+    "honey": 1,
+    "buffTicks": 900
+  },
+  "spring": {
+    "refillTicks": 30,
+    "refillMl": 3000
+  }
+}

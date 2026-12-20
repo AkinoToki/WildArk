@@ -1,6 +1,9 @@
 import itemsData from '../../../data/recovery/items.json';
 import recipesData from '../../../data/recovery/recipes.json';
 import worldData from '../../../data/recovery/world.json';
+import type { EcologyState } from './ecology';
+import type { FactoryState } from './factory';
+import type { HomesteadState } from './homestead';
 
 export type ItemId = (typeof itemsData.items)[number]['id'];
 export type RecipeId = (typeof recipesData.recipes)[number]['id'];
@@ -178,11 +181,15 @@ export interface RewardsState {
   grantedReceipts: string[];
 }
 
+export type IndustrialStock = 'fe' | 'roadBrick';
+
 export interface LedgerTotals {
   mined: Partial<Record<ItemId, number>>;
   produced: Partial<Record<ItemId, number>>;
   granted: Partial<Record<ItemId, number>>;
   consumed: Partial<Record<ItemId, number>>;
+  /** Subset of consumed materials used outside the recovery yard. */
+  transferred?: Partial<Record<IndustrialStock, number>>;
 }
 
 export interface DiagnosticEntry {
@@ -190,8 +197,6 @@ export interface DiagnosticEntry {
   code: string;
   message: string;
 }
-
-import type { FactoryState } from './factory';
 
 export interface RecoverySnapshot {
   header: WorldHeader;
@@ -209,6 +214,8 @@ export interface RecoverySnapshot {
   diagnostics: DiagnosticEntry[];
   layoutFallbackUsed: boolean;
   factory?: FactoryState;
+  ecology?: EcologyState;
+  homestead?: HomesteadState;
 }
 
 export interface FractureReceipt {
@@ -227,6 +234,7 @@ export interface StepOptions {
   paused?: boolean;
   blocked?: boolean;
   powered?: boolean;
+  raining?: boolean;
 }
 
 export interface StepResult {

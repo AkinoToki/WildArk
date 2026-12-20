@@ -1,9 +1,15 @@
+import trialData from '../../../data/recovery/irrigated-trial.json';
+import { computeSeedbedStage, createEcologyState } from '../sim/ecology';
+import { isValidEcology } from '../sim/ecologyAudit';
+import { isValidFactory } from '../sim/factory';
+import { validateHomestead } from '../sim/homestead';
 import { cloneSnapshot, createRecoveryWorld, verifyConservation } from '../sim/engine';
 import { fnv1a32 } from '../sim/seed';
 import {
   ITEM_BY_ID,
   RECIPE_BY_ID,
   SCHEMA_VERSION,
+  WORLD_CONFIG,
   type ItemId,
   type RecoverySnapshot,
 } from '../sim/types';
@@ -186,12 +192,65 @@ export function validateSnapshot(raw: unknown): {
     return { valid: false, error: '设备或账本字段缺失' };
   }
 
-  const audit = verifyConservation(raw as unknown as RecoverySnapshot);
-  if (!audit.ok) {
-    return { valid: false, error: `守恒校验失败: ${audit.errors[0]}` };
+  const { rateMlPerTick, sourceInitialMl, sourceCapMl, targetMl } = WORLD_CONFIG.pump;
+  const { firstIrrigation, firstIrrigationTick } = raw.rewards;
+  const validTick = firstIrrigation
+    ? typeof firstIrrigationTick === 'number' && Number.isSafeInteger(firstIrrigationTick) &&
+      firstIrrigationTick > 0 && firstIrrigationTick <= (header.tick as number)
+    : firstIrrigationTick === null;
+  if (
+    raw.tank.initialMl !== sourceInitialMl || raw.tank.capacityMl !== sourceCapMl ||
+    raw.seedbed.capacityMl !== targetMl || raw.pump.rateMlPerTick !== rateMlPerTick ||
+    typeof raw.tank.waterMl !== 'number' || raw.tank.waterMl % rateMlPerTick !== 0 ||
+    typeof raw.seedbed.waterMl !== 'number' || raw.seedbed.waterMl % rateMlPerTick !== 0 ||
+    raw.seedbed.stage !== computeSeedbedStage(raw.seedbed.waterMl, targetMl) ||
+    typeof firstIrrigation !== 'boolean' || !validTick ||
+    !Array.isArray(raw.rewards.grantedReceipts) || !Array.isArray(raw.rewards.unlocks)
+  ) {
+    return { valid: false, error: '供水规格或首泵奖励状态非法' };
+  }
+
+  for (const counts of [raw.ledger.mined, raw.ledger.granted, raw.ledger.produced, raw.ledger.consumed]) {
+    if (!isPlainObject(counts) || Object.entries(counts).some(([item, count]) =>
+      !ITEM_BY_ID.has(item) || typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0
+    )) {
+      return { valid: false, error: '复苏物料账本非法' };
+    }
+  }
+  if (raw.factory !== undefined && !isValidFactory(raw.factory, firstIrrigation)) {
+    return { valid: false, error: '工业地块、在制品或矿带账目无效' };
+  }
+  if (raw.ecology !== undefined && !isValidEcology(raw.ecology)) {
+    return { valid: false, error: '林田数据损坏或版本不兼容' };
+  }
+
+  try {
+    const snapshot = raw as unknown as RecoverySnapshot;
+    if (!validateHomestead(snapshot)) return { valid: false, error: '野外建造位置或物资校验失败' };
+    const audit = verifyConservation(snapshot);
+    if (!audit.ok) {
+      return { valid: false, error: `守恒校验失败: ${audit.errors[0]}` };
+    }
+  } catch {
+    return { valid: false, error: '存档结构损坏，无法校验守恒' };
   }
 
   return { valid: true };
+}
+
+// Verify the original payload and its checksum before filling in optional v1 extensions.
+// Migration must never issue seed bags or replay the first irrigation reward.
+function migrateSnapshot(snapshot: RecoverySnapshot): RecoverySnapshot {
+  if (snapshot.rewards.firstIrrigation) snapshot.ecology ??= createEcologyState();
+  return snapshot;
+}
+
+/** Returns an independent snapshot without reading or writing the player's save slots. */
+export function createIrrigatedTrial(): RecoverySnapshot {
+  const trial = structuredClone(trialData);
+  const check = validateSnapshot(trial);
+  if (!check.valid) throw new Error(check.error);
+  return migrateSnapshot(trial as RecoverySnapshot);
 }
 
 function defaultBackend(): StorageBackend | null {
@@ -265,7 +324,7 @@ export class RecoveryStore {
       if (!check.valid) {
         return { futureVersion: check.futureVersion, error: check.error };
       }
-      return { snapshot: env.snapshot };
+      return { snapshot: migrateSnapshot(env.snapshot) };
     } catch (err) {
       return { error: err instanceof Error ? err.message : 'parse error' };
     }
@@ -468,7 +527,7 @@ export class RecoveryStore {
       }
     }
 
-    const imported = cloneSnapshot(candidate as RecoverySnapshot);
+    const imported = migrateSnapshot(cloneSnapshot(candidate as RecoverySnapshot));
     // Bump revision & reset runtime physics epochs so imported world binds cleanly
     imported.header.revision = Math.max(this.knownRevision + 1, imported.header.revision + 1);
     for (const v of imported.veins) {

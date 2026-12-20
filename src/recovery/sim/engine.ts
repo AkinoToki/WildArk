@@ -7,10 +7,14 @@ import {
   removeItemsAtomic,
 } from './inventory';
 import {
+  FACTORY_CONFIG,
   collectFactoryOutputs as rawCollectFactoryOutputs,
   createFactoryState,
   stepFactory,
 } from './factory';
+import { computeSeedbedStage, createEcologyState, stepEcology } from './ecology';
+import { verifyEcologyConservation } from './ecologyAudit';
+import { tickHomestead } from './homestead';
 import { resolveStarterLayout } from './seed';
 import {
   GENERATOR_VERSION,
@@ -24,6 +28,7 @@ import {
   type BenchStopReason,
   type DepositDef,
   type FractureReceipt,
+  type IndustrialStock,
   type ItemId,
   type PendingDrop,
   type PumpStopReason,
@@ -66,13 +71,6 @@ function pushDiagnostic(state: RecoverySnapshot, code: string, message: string):
   if (state.diagnostics.length > MAX_DIAGNOSTICS) {
     state.diagnostics.splice(0, state.diagnostics.length - MAX_DIAGNOSTICS);
   }
-}
-
-function computeSeedbedStage(waterMl: number, targetMl: number): 0 | 1 | 2 | 3 {
-  if (waterMl >= targetMl) return 3;
-  if (waterMl >= 6000) return 2;
-  if (waterMl >= 2500) return 1;
-  return 0;
 }
 
 export interface CreateWorldOptions {
@@ -630,6 +628,7 @@ function grantFirstIrrigationRewards(state: RecoverySnapshot): boolean {
   if (!state.rewards.unlocks.includes('seeding_blueprint')) {
     state.rewards.unlocks.push('seeding_blueprint');
   }
+  state.ecology = createEcologyState();
   state.factory ??= createFactoryState(true);
   state.factory.unlocked = true;
 
@@ -654,13 +653,33 @@ function grantFirstIrrigationRewards(state: RecoverySnapshot): boolean {
   return true;
 }
 
-export function collectFactoryToBag(state: RecoverySnapshot): { fe: number; roadBrick: number } {
+export function collectFactoryToBag(
+  state: RecoverySnapshot,
+  lineId?: string
+): { fe: number; roadBrick: number } {
   if (!state.factory) return { fe: 0, roadBrick: 0 };
-  const moved = rawCollectFactoryOutputs(state.factory, state.bag);
+  const moved = rawCollectFactoryOutputs(state.factory, state.bag, lineId);
   if (moved.fe > 0) addRecord(state.ledger.produced, 'fe', moved.fe);
   if (moved.roadBrick > 0) addRecord(state.ledger.produced, 'roadBrick', moved.roadBrick);
   if (moved.fe > 0 || moved.roadBrick > 0) state.header.revision += 1;
   return moved;
+}
+
+/** Spend collected materials at an external site. Protect the starter pump's iron.
+ * The caller advances revision once for the entire transaction. */
+export function consumeIndustrialStock(
+  state: RecoverySnapshot,
+  item: IndustrialStock,
+  qty = 1
+): boolean {
+  if (!state.rewards.firstIrrigation || (item !== 'fe' && item !== 'roadBrick') ||
+      !Number.isSafeInteger(qty) || qty <= 0 || !removeItemsAtomic(state.bag, { [item]: qty })) {
+    return false;
+  }
+  const transferred = state.ledger.transferred ??= {};
+  addRecord(state.ledger.consumed, item, qty);
+  addRecord(transferred, item, qty);
+  return true;
 }
 
 /**
@@ -851,6 +870,8 @@ export function stepRecovery(
   if (state.factory?.unlocked && state.factory.machines.length > 0) {
     stepFactory(state.factory);
   }
+  stepEcology(state);
+  if (state.homestead) tickHomestead(state.homestead, options.raining ?? false);
 
   return {
     tick: state.header.tick,
@@ -904,6 +925,24 @@ export function verifyConservation(state: RecoverySnapshot): { ok: boolean; erro
 
   // 2. Item conservation: mined + produced + granted - consumed === bag + output + drops + escrow + installed
   const bagTotals = inventoryTotals(state.bag);
+  // Direct smelting is one-to-one. Only collected output crosses from the
+  // factory's separate inventory into the recovery ledger.
+  const { consumed, produced } = state.ledger;
+  const collected = state.factory?.stats;
+  if (
+    (produced.fe ?? 0) !== (consumed.feOre ?? 0) + (collected?.collectedIngots ?? 0) ||
+    (produced.roadBrick ?? 0) !== (collected?.collectedBricks ?? 0)
+  ) {
+    errors.push('Factory collection and recovery production totals disagree');
+  }
+  // A purchased machine can be dismantled. Its refundable cost is still owned.
+  const machineCosts: Partial<Record<ItemId, number>> = {};
+  for (const machine of state.factory?.machines ?? []) {
+    if (machine.loaned) continue;
+    const cost = FACTORY_CONFIG.machines[machine.kind]?.buildCost;
+    if (!cost) errors.push(`Unknown machine type: ${machine.kind}`);
+    else for (const [item, qty] of Object.entries(cost)) addRecord(machineCosts, item, qty);
+  }
   for (const item of ITEMS) {
     const id = item.id;
     const expected =
@@ -923,7 +962,8 @@ export function verifyConservation(state: RecoverySnapshot): { ok: boolean; erro
       (state.bench.output[id] ?? 0) +
       dropsQty +
       escrowQty +
-      installedQty;
+      installedQty +
+      (machineCosts[id] ?? 0);
 
     if (expected !== actual) {
       errors.push(`Item conservation mismatch for ${id}: expected=${expected}, actual=${actual}`);
@@ -933,14 +973,20 @@ export function verifyConservation(state: RecoverySnapshot): { ok: boolean; erro
     }
   }
 
-  // 3. Water conservation
-  if (state.tank.waterMl < 0 || state.seedbed.waterMl < 0) {
-    errors.push(`Negative water: tank=${state.tank.waterMl}, seedbed=${state.seedbed.waterMl}`);
+  // 3. Water in the field and water consumed by crops belong to the same circuit.
+  errors.push(...verifyEcologyConservation(state));
+  const { tank, seedbed, ecology } = state;
+  if (
+    !Number.isSafeInteger(tank.waterMl) || tank.waterMl < 0 || tank.waterMl > tank.capacityMl ||
+    !Number.isSafeInteger(seedbed.waterMl) || seedbed.waterMl < 0 || seedbed.waterMl > seedbed.capacityMl
+  ) {
+    errors.push(`Water reservoir out of bounds: tank=${tank.waterMl}, seedbed=${seedbed.waterMl}`);
   }
-  if (state.tank.waterMl + state.seedbed.waterMl !== state.tank.initialMl) {
-    errors.push(
-      `Water conservation mismatch: tank(${state.tank.waterMl}) + seedbed(${state.seedbed.waterMl}) != initial(${state.tank.initialMl})`
-    );
+  const input = tank.initialMl + (ecology?.ledger?.springRefilledMl ?? 0);
+  const accounted = tank.waterMl + seedbed.waterMl + (ecology?.field?.moistureMl ?? 0) +
+    (ecology?.ledger?.waterUsedMl ?? 0);
+  if (input !== accounted) {
+    errors.push(`Water conservation mismatch: accounted=${accounted}, input=${input}`);
   }
 
   // 4. Energy conservation
