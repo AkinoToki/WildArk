@@ -13,7 +13,7 @@ const shapes = {
   spire: new THREE.CylinderGeometry(.12, .5, 1, 8),
 };
 
-type Shape = keyof typeof shapes;
+type Shape = keyof typeof shapes | THREE.BufferGeometry;
 type Point = readonly [number, number, number];
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -46,7 +46,7 @@ export class PaintedBatch {
     const transform = new THREE.Matrix4().compose(
       this.offset.set(x, y, z), this.rotation, this.scale.set(width, height, depth)
     );
-    this.stamps.push({ shape: shapes[key], color, transform });
+    this.stamps.push({ shape: typeof key === 'string' ? shapes[key] : key, color, transform });
   }
 
   bake(): THREE.BufferGeometry {
