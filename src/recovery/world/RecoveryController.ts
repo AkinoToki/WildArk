@@ -17,28 +17,49 @@ import {
   togglePumpValve,
 } from '../sim/engine';
 import {
+  ECOLOGY_CONFIG,
+  applyEcologyAction,
+  isEcologyActive,
+  type EcologyAction,
+  type EcologyResult,
+} from '../sim/ecology';
+import {
+  applyBlueprint,
+  availableLoanIds,
   createFactoryState,
+  deployTwinLines,
+  factoryLines,
+  isCellInBounds,
+  machineAt,
+  toggleFactoryLine,
   deployStarterLine,
   dismantleMachine,
   exportBlueprint,
   FACTORY_CONFIG,
   placeMachine,
 } from '../sim/factory';
+import { traceFactory } from '../sim/factoryNetwork';
 import { countInInventory } from '../sim/inventory';
 import {
   ITEM_BY_ID,
   TICK_MS,
   WORLD_CONFIG,
   type ItemId,
-  type PendingDrop,
   type RecipeId,
   type RecoverySnapshot,
   type StepResult,
 } from '../sim/types';
-import { RecoveryStore, type StorageBackend } from '../storage/store';
-import { FactoryYard } from './FactoryYard';
+import { createIrrigatedTrial, RecoveryStore, type StorageBackend } from '../storage/store';
+import { FACTORY_TERMINAL, FactoryYard } from './FactoryYard';
+import { GARDEN_POINTS, GardenYard } from './GardenYard';
 import { FractureBridge } from './FractureBridge';
 import { ServiceYard } from './ServiceYard';
+
+export type RecoveryTab = 'service' | 'garden' | 'factory' | 'save';
+type GardenStation = keyof typeof GARDEN_POINTS;
+const STATION_NAMES: Record<GardenStation, string> = {
+  field: '复种田', maple: '糖枫林', hive: '授粉花带', kitchen: '野外厨房',
+};
 
 export type InteractableKind =
   | 'drop'
@@ -48,6 +69,7 @@ export type InteractableKind =
   | 'pump'
   | 'pipe'
   | 'seedbed'
+  | 'garden'
   | 'factory_terminal';
 
 export interface RecoveryInteractable {
@@ -63,15 +85,15 @@ export interface RecoveryInteractable {
 export interface RecoveryEventSink {
   onLog?: (message: string, phase?: 'thermal' | 'cryo' | 'kinetic' | 'bio') => void;
   onSound?: (kind: 'ui' | 'ready' | 'shatter') => void;
-  onOpenBench?: () => void;
+  onOpenBench?: (tab?: RecoveryTab, station?: string) => void;
 }
 
 const MAX_CATCHUP_STEPS_PER_FRAME = 5;
 
 /**
- * Runtime coordinator uniting the pure deterministic S1+S2 recovery simulation,
+ * Runtime coordinator uniting the pure deterministic recovery simulation,
  * 100ms fixed-step accumulator (driven by scaledDt), Rapier FractureBridge,
- * 3D ServiceYard & FactoryYard visuals, and versioned dual-slot RecoveryStore.
+ * 3D yard visuals, and versioned dual-slot RecoveryStore.
  */
 export class RecoveryController {
   public state: RecoverySnapshot;
@@ -79,12 +101,18 @@ export class RecoveryController {
   public readonly bridge: FractureBridge;
   public readonly yard: ServiceYard;
   public readonly factoryYard: FactoryYard;
+  public readonly garden: GardenYard;
+  public onStateChange?: () => void;
+
+  // Keep the original state and partial tick untouched while the player experiments.
+  private parked?: { state: RecoverySnapshot; accumulatorMs: number };
 
   private accumulatorMs = 0;
   private lastPumpedMl = 0;
   private dirtyTicks = 0;
   private dirty = false;
   private clockTime = 0;
+  public raining = false;
   public loadWarning = '';
 
   constructor(
@@ -101,6 +129,7 @@ export class RecoveryController {
     this.bridge = new FractureBridge(physics);
     this.yard = new ServiceYard(physics);
     this.factoryYard = new FactoryYard(physics);
+    this.garden = new GardenYard(physics);
   }
 
   public mount(isReset = false): void {
@@ -108,6 +137,8 @@ export class RecoveryController {
     this.bridge.mount(this.state, isReset);
     this.yard.mount();
     this.factoryYard.mount(this.state.factory);
+    this.garden.mount();
+    this.syncGarden(0);
     this.yard.update(this.state, 0, this.clockTime, 0);
     if (isReset) {
       this.saveNow();
@@ -139,7 +170,13 @@ export class RecoveryController {
 
       while (this.accumulatorMs >= TICK_MS && steps < MAX_CATCHUP_STEPS_PER_FRAME) {
         this.accumulatorMs -= TICK_MS;
-        const res = stepRecovery(this.state);
+        // Sample before the tick so the last frame of a harvest or buff is persisted.
+        if (this.state.ecology && isEcologyActive(this.state.ecology)) this.dirty = true;
+        const home = this.state.homestead;
+        if (home && (home.pieces.length || home.stops.some((stop) => stop.cooldown))) {
+          this.dirty = true;
+        }
+        const res = stepRecovery(this.state, { raining: this.raining });
         results.push(res);
         steps++;
         pumpedThisFrame += res.pumpedMl;
@@ -152,14 +189,14 @@ export class RecoveryController {
           }
           this.sink.onSound?.('ready');
         }
-        if (res.pumpedMl > 0) {
+        if (res.pumpedMl > 0 || res.energySpentJ > 0 || this.state.factory?.machines.length) {
           this.dirty = true;
         }
         if (res.firstIrrigationTriggered) {
           this.dirty = true;
           this.sink.onSound?.('shatter');
           this.sink.onLog?.(
-            '第一畦苗床已通水 10.0 L！解锁复种图纸与起始花种袋，可前往树庭屋顶试种',
+            '首泵通水 · 南侧花田可以播种了，西北角的洗矿线也已开放',
             'bio'
           );
           this.bridge.syncDropMeshes(this.state);
@@ -185,6 +222,7 @@ export class RecoveryController {
     }
 
     // 3. Refresh 3D visuals strictly from real sim state
+    this.syncGarden(Math.max(0, rawDt));
     this.bridge.updateVisuals(this.clockTime);
     this.yard.update(this.state, Math.max(0, rawDt), this.clockTime, this.lastPumpedMl);
     if (this.state.factory) {
@@ -194,10 +232,73 @@ export class RecoveryController {
     return results;
   }
 
+  private syncGarden(dt: number): void {
+    const eco = this.state.ecology;
+    const { maple, field } = ECOLOGY_CONFIG;
+    this.garden.update({
+      unlocked: !!eco && this.state.rewards.firstIrrigation,
+      tree: eco?.maple.stage === 'felled' ? -1
+        : eco?.maple.stage === 'growing' ? eco.maple.growthTicks / maple.growthTicks : 1,
+      crop: (eco?.field.growthTicks ?? 0) / field.growthTicks,
+      water: (eco?.field.moistureMl ?? 0) / field.moistureCapMl,
+      hive: !!eco?.apiary.built,
+      pollinating: eco?.field.stage === 'bloom' && eco.field.moistureMl > 0,
+      tapped: !!eco?.maple.tapped,
+      meals: eco?.ledger.cooked ?? 0,
+    }, dt);
+  }
+
+  public uiEcology(action: EcologyAction): EcologyResult {
+    const result = applyEcologyAction(this.state, action);
+    if (result.ok) {
+      this.syncGarden(0);
+      this.saveNow();
+      this.sink.onSound?.('ready');
+    }
+    return result;
+  }
+
+  public gardenGuidance() {
+    const guide = (id: GardenStation, tip: string, done = false) => ({
+      point: GARDEN_POINTS[id], tip, done,
+    });
+    const eco = this.state.ecology;
+    if (!eco) return guide('field', '给苗床通水 10 L，复苏花田');
+    const { stock, field, maple, apiary, ledger } = eco;
+    const meal = ECOLOGY_CONFIG.kitchen;
+    if (ledger.cooked) return guide('kitchen', '枫蜜行粮已做成，食用后出发吧', true);
+    const needsGrain = stock.grain < meal.grain;
+    const needsHoney = stock.honey < meal.honey;
+    if (field.stage === 'empty' && (needsGrain || (needsHoney && !apiary.honey))) {
+      return guide('field', '沿水渠向南，在花田播种。开花会引来野蜂');
+    }
+    if ((field.stage === 'growing' || field.stage === 'bloom') && !field.moistureMl) {
+      return guide('field', '作物缺水 · 从苗床引水，一季需 1.2 L');
+    }
+    if (stock.sapMl < meal.sapMl) {
+      if (maple.stage === 'felled') return guide('maple', '枫树已伐，种下留下的枫种');
+      if (maple.stage === 'growing') return guide('maple', '枫苗长大后可以采汁');
+      if (!maple.tapped) return guide('maple', '趁花田生长，去枫树上装取汁管');
+      if (maple.sapMl + stock.sapMl >= meal.sapMl) return guide('maple', '收集枫汁，带回厨房');
+    }
+    if (needsHoney && apiary.honey) return guide('hive', '野蜂已酿蜜，去花带收蜜');
+    if (needsGrain || needsHoney) {
+      return guide('field', field.stage === 'mature' ? '收割谷物，留下下一季的种子' : '花期过后即可收割，趁现在看看蜂巢');
+    }
+    if (stock.sapMl < meal.sapMl) return guide('maple', '等枫汁积满 200 mL 再收取');
+    return guide('kitchen', '在野外厨房烹制第一份枫蜜行粮');
+  }
+
+  public flushSave(): void {
+    if (this.dirty) this.saveNow();
+  }
+
   public saveNow(): void {
     this.dirty = false;
     this.dirtyTicks = 0;
-    this.store.save(this.state);
+    if (this.inTrial) return;
+    const saved = this.store.save(this.state);
+    if (!saved.ok) this.loadWarning = saved.warning ?? this.store.lastWarning;
   }
 
   /**
@@ -331,10 +432,10 @@ export class RecoveryController {
         id: 'seedbed',
         label: '第一畦苗床',
         prompt: this.state.rewards.firstIrrigation
-          ? `F　查看已通水苗床 (${liters}/10.0 L)`
+          ? `F　打开林田 (${liters}/10.0 L)`
           : `F　查看苗床水尺 (${liters}/10.0 L)`,
         detail: this.state.rewards.firstIrrigation
-          ? '已解锁复种图纸与起始花种袋，可去树庭屋顶试种'
+          ? '引水至南侧的复种田'
           : '累计净收水达到 10.0 L 后完成首泵复苏',
         position: yCfg.seedbed,
         distance: dBed,
@@ -342,11 +443,7 @@ export class RecoveryController {
     }
 
     // 8. S2 Factory Control Terminal (at SE corner of 12x12 pad)
-    const termPos = {
-      x: yCfg.factoryOrigin.x + 10.8,
-      y: 0,
-      z: yCfg.factoryOrigin.z + 10.8,
-    };
+    const termPos = FACTORY_TERMINAL;
     const dTerm = dist2d(termPos);
     if (dTerm <= 2.65 && Math.abs(feet.y - termPos.y) <= 2.0) {
       const fac = this.state.factory;
@@ -360,6 +457,16 @@ export class RecoveryController {
           : '完成首泵 10.0 L 通水后解锁 S2 自动化产线',
         position: termPos,
         distance: dTerm,
+      });
+    }
+
+    for (const [id, point] of Object.entries(GARDEN_POINTS)) {
+      const distance = dist2d(point);
+      if (distance > 2.45 || Math.abs(feet.y - point.y) > 2) continue;
+      const label = STATION_NAMES[id as GardenStation];
+      candidates.push({
+        kind: 'garden', id, label, position: point, distance,
+        prompt: 'F　查看' + label, detail: this.gardenGuidance().tip,
       });
     }
 
@@ -477,10 +584,7 @@ export class RecoveryController {
         const liters = (this.state.seedbed.waterMl / 1000).toFixed(1);
         this.sink.onSound?.('ui');
         if (this.state.rewards.firstIrrigation) {
-          this.sink.onLog?.(
-            `苗床已完成首轮通水 (${liters}/10.0 L)，复种图纸、花种与 S2 自动化产线已解锁`,
-            'bio'
-          );
+          this.sink.onOpenBench?.('garden', 'field');
         } else {
           this.sink.onLog?.(
             `第一畦苗床当前受水 ${liters}/10.0 L · 水泵状态：${this.state.pump.lastDetail}`
@@ -489,9 +593,14 @@ export class RecoveryController {
         return true;
       }
 
+      case 'garden':
+        this.sink.onSound?.('ui');
+        this.sink.onOpenBench?.('garden', candidate.id);
+        return true;
+
       case 'factory_terminal': {
         this.sink.onSound?.('ui');
-        this.sink.onOpenBench?.();
+        this.sink.onOpenBench?.('factory');
         return true;
       }
     }
@@ -550,33 +659,88 @@ export class RecoveryController {
     return n;
   }
 
-  public uiDeployStarterLine(): number {
-    this.state.factory ??= createFactoryState(this.state.rewards.firstIrrigation);
-    if (!this.state.factory.unlocked) return 0;
-    const count = deployStarterLine(this.state.factory, false);
+  public commitFactoryEdit(): void {
+    if (!this.state.factory) return;
     this.factoryYard.update(this.state.factory, 0, this.clockTime);
-    this.sink.onLog?.('S2 借出洗矿产线已部署至 12×12 工业地块（24 kW 调试供电，尾料箱上限 10）', 'cryo');
     this.saveNow();
-    return count;
+  }
+
+  public uiDeployStarterLine(twin = false): number {
+    const fac = this.state.factory;
+    if (!fac?.unlocked || (!twin && fac.machines.length)) return 0;
+    const added = twin ? deployTwinLines(fac) : deployStarterLine(fac, false);
+    if (added) {
+      this.commitFactoryEdit();
+      this.sink.onSound?.('ready');
+    }
+    return added;
+  }
+
+  public uiToggleLine(lineId: string): boolean {
+    const fac = this.state.factory;
+    if (!fac?.unlocked) return false;
+    const paused = toggleFactoryLine(fac, lineId);
+    this.commitFactoryEdit();
+    return paused;
   }
 
   public uiToggleBrickPress(): boolean {
+    const change = this.uiLineBrickPress();
+    return change.ok ? !!change.added : !!this.state.factory?.machines.some((m) => m.kind === 'brickPress');
+  }
+
+  /** Attach to the selected line's own tailings bin. Never remove a different line's press. */
+  public uiLineBrickPress(lineId?: string): { ok: boolean; error?: string; added?: boolean } {
     const fac = this.state.factory;
-    if (!fac || !fac.unlocked) return false;
-    const existing = fac.machines.find((m) => m.kind === 'brickPress');
-    if (existing) {
-      dismantleMachine(fac, existing.id);
-      this.factoryYard.update(fac, 0, this.clockTime);
-      this.saveNow();
-      return false;
+    if (!fac?.unlocked) return { ok: false, error: '先完成首泵通水' };
+    const lines = factoryLines(fac);
+    const line = lineId ? lines.find((entry) => entry.id === lineId) : lines[0];
+    if (!line) return { ok: false, error: '先用逐格建造连接洗矿机与尾料箱' };
+    const devices = fac.machines.filter((machine) => line.machineIds.includes(machine.id));
+    const press = devices.find((m) => m.kind === 'brickPress');
+    if (press) {
+      const result = dismantleMachine(fac, press.id, this.state.bag);
+      if (result.ok) this.commitFactoryEdit();
+      return { ...result, added: false };
     }
-    const res = placeMachine(fac, 'brickPress', 7, 7, 90, { loaned: true, id: 'loan:brickPress' });
-    if (res.ok) {
-      this.factoryYard.update(fac, 0, this.clockTime);
-      this.sink.onLog?.('已接入尾料压砖机 (3 kW)：2 尾料 → 1 路基砖，解除洗矿堵塞', 'cryo');
-      this.saveNow();
+    const bin = devices.find((m) => m.kind === 'tailBin');
+    if (!bin) return { ok: false, error: '请先在洗矿机旁接入尾料箱' };
+    const id = availableLoanIds(fac, 'brickPress')[0];
+    if (!id) return { ok: false, error: '借用名额已用完，可在逐格建造中自制压砖机' };
+    // Preview the same exclusive service connections as the simulation. A nearer
+    // bin on a neighbouring line must not capture a quick-installed press.
+    const offsets = [[2, 0], [1, 0], [-1, 0], [-2, 0], [0, 1], [0, -1], [0, 2], [0, -2]];
+    for (const [dx, dz] of offsets) {
+      const x = bin.gx + dx;
+      const z = bin.gz + dz;
+      if (!isCellInBounds(x, z) || machineAt(fac, x, z)) continue;
+      const preview = structuredClone(fac);
+      const options = { loaned: true, id };
+      const proposed = placeMachine(preview, 'brickPress', x, z, 90, options).machine;
+      if (!proposed || traceFactory(preview).presses.get(proposed)?.id !== bin.id) continue;
+      const result = placeMachine(fac, 'brickPress', x, z, 90, options);
+      if (result.ok) this.commitFactoryEdit();
+      return { ok: result.ok, error: result.error, added: result.ok };
     }
-    return res.ok;
+    return { ok: false, error: '尾料箱旁没有合适的空位，请进入逐格建造另选位置' };
+  }
+
+  public uiPasteBlueprint(raw: string, gx: number, gz: number) {
+    const fac = this.state.factory;
+    if (!fac?.unlocked) return { ok: false, placed: 0, error: '先完成首泵通水' };
+    if (!isCellInBounds(gx, gz)) {
+      return { ok: false, placed: 0, error: '行和列都要填 1 至 12 的整数' };
+    }
+    let blueprint: unknown;
+    try {
+      if (raw.length > 32768) throw new Error();
+      blueprint = JSON.parse(raw);
+    } catch {
+      return { ok: false, placed: 0, error: '需要有效的产线蓝图 JSON（不超过 32K 字符）' };
+    }
+    const result = applyBlueprint(fac, blueprint, gx, gz, this.state.bag, true);
+    if (result.ok) this.commitFactoryEdit();
+    return result;
   }
 
   public uiToggleFactoryPowerMode(): number {
@@ -598,8 +762,8 @@ export class RecoveryController {
     return fac.seamMode;
   }
 
-  public uiCollectFactoryOutputs(): { fe: number; roadBrick: number } {
-    const moved = collectFactoryToBag(this.state);
+  public uiCollectFactoryOutputs(lineId?: string): { fe: number; roadBrick: number } {
+    const moved = collectFactoryToBag(this.state, lineId);
     if (moved.fe > 0 || moved.roadBrick > 0) this.saveNow();
     return moved;
   }
@@ -632,15 +796,48 @@ export class RecoveryController {
   }
 
   public importSaveJson(raw: string): { ok: boolean; error?: string } {
+    if (this.inTrial) return { ok: false, error: '请先返回自己的检修院' };
     const res = this.store.importJson(raw, this.state);
     if (!res.ok || !res.snapshot) return { ok: false, error: res.error };
-    this.state = res.snapshot;
-    this.state.factory ??= createFactoryState(this.state.rewards.firstIrrigation);
-    this.accumulatorMs = 0;
-    this.bridge.mount(this.state, false);
-    this.yard.update(this.state, 0, this.clockTime, 0);
-    this.factoryYard.update(this.state.factory, 0, this.clockTime);
+    this.resume(res.snapshot, 0);
     return { ok: true };
+  }
+
+  public get inTrial(): boolean {
+    return this.parked !== undefined;
+  }
+
+  public toggleTrial(): boolean {
+    if (this.parked) {
+      const { state, accumulatorMs } = this.parked;
+      this.parked = undefined;
+      this.resume(state, accumulatorMs);
+    } else {
+      let trial: RecoverySnapshot;
+      try {
+        trial = createIrrigatedTrial();
+      } catch {
+        return false;
+      }
+      this.flushSave();
+      this.parked = { state: this.state, accumulatorMs: this.accumulatorMs };
+      this.resume(trial, 0);
+    }
+    return true;
+  }
+
+  private resume(state: RecoverySnapshot, accumulatorMs: number): void {
+    this.state = state;
+    state.factory ??= createFactoryState(state.rewards.firstIrrigation);
+    this.accumulatorMs = accumulatorMs;
+    this.dirtyTicks = 0;
+    this.dirty = false;
+    this.lastPumpedMl = 0;
+    this.bridge.mount(state, false);
+    this.syncGarden(0);
+    this.yard.update(state, 0, this.clockTime, 0);
+    this.factoryYard.update(state.factory, 0, this.clockTime);
+    this.onStateChange?.();
   }
 
   /**
@@ -691,8 +888,8 @@ export class RecoveryController {
 
     if (s.rewards.firstIrrigation) {
       return {
-        point: { x: 83, y: 13.5, z: 12 },
-        tip: '第一畦苗床已通水 10.0 L · 去树庭屋顶试种',
+        point: GARDEN_POINTS.field,
+        tip: '第一畦苗床已通水 10.0 L · 沿水渠前往复种田',
         done: true,
         stageLabel: '已通水',
       };

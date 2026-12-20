@@ -1,7 +1,15 @@
+import { factoryAdvice, factoryLines } from '../sim/factory';
 import { countInInventory } from '../sim/inventory';
 import { ITEM_BY_ID, RECIPE_BY_ID, WORLD_CONFIG } from '../sim/types';
-import type { RecoveryController, RecoveryInteractable } from '../world/RecoveryController';
+import type { RecoveryController, RecoveryInteractable, RecoveryTab } from '../world/RecoveryController';
+import { FactoryEditor } from './FactoryEditor';
+import { FactoryLinesView } from './FactoryLinesView';
+import { GardenPanel } from './GardenPanel';
 import './recovery.css';
+
+const TABS: Record<RecoveryTab, string> = {
+  service: '检修与水泵', factory: '洗矿产线', garden: '林田厨房', save: '存档与蓝图',
+};
 
 function escapeHtml(text: string): string {
   return text
@@ -16,7 +24,7 @@ function setText(el: Element, text: string): void {
 }
 
 /**
- * PRTS-styled S1 Recovery HUD:
+ * Recovery yard HUD
  * 1. Contextual F interaction prompt (shares exact candidate with RecoveryController)
  * 2. Live read-only monitor strip (battery, bench WIP, water flow, bag summary)
  * 3. Interactive Composite Service Bench & Yard Control Modal using a stable DOM
@@ -27,6 +35,14 @@ export class RecoveryHud {
   private readonly monitor = document.createElement('aside');
   private readonly dialog = document.createElement('dialog');
   private readonly bodyEl = document.createElement('div');
+  public readonly editor: FactoryEditor;
+  public onTrialChange?: (active: boolean) => void;
+  private readonly garden: GardenPanel;
+  private readonly lines = new FactoryLinesView();
+  private readonly tabs = document.createElement('nav');
+  private readonly boost = document.createElement('div');
+  private tab: RecoveryTab = 'service';
+  private lastTick = -1;
   private lastMonitorKey = '';
 
   // Stable dialog DOM references (created once, updated in place)
@@ -61,6 +77,9 @@ export class RecoveryHud {
   private facDiagEl!: HTMLElement;
   private facMetricsEl!: HTMLElement;
   private facBuffersEl!: HTMLElement;
+  private btnFacTwin!: HTMLButtonElement;
+  private btnFacEdit!: HTMLButtonElement;
+  private btnFacPaste!: HTMLButtonElement;
   private btnFacDeploy!: HTMLButtonElement;
   private btnFacBrick!: HTMLButtonElement;
   private btnFacPower!: HTMLButtonElement;
@@ -85,22 +104,48 @@ export class RecoveryHud {
     this.monitor.hidden = true;
     this.monitor.setAttribute('aria-live', 'polite');
 
-    hud.append(this.cue, this.monitor);
+    this.boost.className = 'wa-trail-food';
+    this.boost.hidden = true;
+    hud.append(this.cue, this.monitor, this.boost);
+
+    this.editor = new FactoryEditor(app, controller, () => {
+      setText(this.ioMsgEl, '已返回调度，产线继续运行');
+      this.dialog.showModal();
+      this.syncDialog();
+      this.btnFacEdit.focus({ preventScroll: true });
+    });
+    this.garden = new GardenPanel((action) => {
+      const result = controller.uiEcology(action);
+      setText(this.ioMsgEl, result.message);
+      this.syncDialog();
+    });
 
     this.dialog.className = 'wa-rec-bench';
     this.dialog.setAttribute('aria-labelledby', 'wa-rec-bench-title');
     this.dialog.innerHTML = `
       <header class="wa-rec-bench-head">
         <div>
-          <small>PRTS / RECOVERY YARD · 07 SERVICE · S1 + S2</small>
-          <h2 id="wa-rec-bench-title">复合检修台 · 水泵与 S2 自动化产线</h2>
+          <small>PRTS　/　07　RECOVERY</small>
+          <h2 id="wa-rec-bench-title">七号站检修院</h2>
         </div>
+        <span class="wa-yard-hint">返回游戏按 <kbd>I</kbd> 野外建造</span>
+        <button type="button" class="wa-yard-trial" data-action="trial">试玩已通水样板院</button>
         <button type="button" data-action="close">返回游戏 [Esc]</button>
       </header>
     `;
     this.bodyEl.className = 'wa-rec-bench-body';
     this.buildStaticDialogBody();
-    this.dialog.append(this.bodyEl);
+    this.tabs.className = 'wa-yard-tabs';
+    this.tabs.setAttribute('aria-label', '检修院分区');
+    for (const [id, label] of Object.entries(TABS)) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.action = 'tab_' + id;
+      button.textContent = label;
+      this.tabs.append(button);
+    }
+    this.ioMsgEl.setAttribute('role', 'status');
+    this.dialog.append(this.tabs, this.bodyEl, this.ioMsgEl);
     app.append(this.dialog);
 
     // Handle dialog actions before stopping propagation to the canvas/document
@@ -112,14 +157,11 @@ export class RecoveryHud {
       }
       const btn = (e.target as Element).closest<HTMLButtonElement>('button[data-action]');
       if (!btn || btn.disabled) return;
-      this.handleAction(btn.dataset.action!, btn.dataset.recipe);
+      this.handleAction(btn.dataset.action!, btn.dataset.recipe, btn.dataset.lineId);
     });
-    for (const type of ['pointerdown', 'pointerup', 'mousedown', 'mouseup']) {
+    for (const type of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'keydown', 'keyup', 'wheel']) {
       this.dialog.addEventListener(type, (e) => e.stopPropagation());
     }
-    this.dialog.addEventListener('keydown', (e) => {
-      if (e.code === 'Tab') e.stopPropagation();
-    });
     this.dialog.addEventListener('cancel', (e) => {
       e.preventDefault();
       this.close();
@@ -180,38 +222,50 @@ export class RecoveryHud {
             <button type="button" data-action="toggle_pipe" data-ref="btn-toggle-pipe">断开引水管</button>
           </div>
           <div class="wa-rec-status-line" data-ref="reward-banner" style="color:#86efac;margin-top:8px" hidden>
-            ✓ 首泵通水已完成！已解锁复种图纸、起始花种袋与 S2 自动化洗矿产线。
+            ✓ 首泵已通水，洗矿产线和林田厨房已开放。
           </div>
-        </div>
-
-        <div class="wa-rec-card">
-          <h3>本地复苏存档（v${WORLD_CONFIG.schemaVersion} · 独立于旧记录）</h3>
-          <div class="wa-rec-status-line fault" data-ref="save-warn" hidden></div>
-          <div class="wa-rec-actions">
-            <button type="button" data-action="export_json">导出 JSON 存档</button>
-            <button type="button" data-action="import_json">导入 JSON 存档</button>
-          </div>
-          <textarea class="wa-rec-io-area" data-ref="io-box" placeholder="点击「导出 JSON 存档」或「导出产线蓝图」查看，也可粘贴备份 JSON 后点导入"></textarea>
-          <div class="wa-rec-status-line" data-ref="io-msg"></div>
         </div>
       </div>
 
-      <div style="grid-column:1/-1">
-        <div class="wa-rec-card" style="margin-bottom:0">
-          <h3>S2 自动化洗矿产线 · 12×12 工业地块（浅钻 → 破碎 → 洗矿 → 电炉 / 尾料压砖）</h3>
+      <section data-panel="factory">
+        <div class="wa-rec-card">
+          <h3>工业地块　/　12 × 12</h3>
+          <div class="wa-rec-actions">
+            <button type="button" class="primary" data-action="fac_twin" data-ref="btn-fac-twin">借用双线 · 含压砖机</button>
+            <button type="button" data-action="fac_edit" data-ref="btn-fac-edit">逐格建造 ↗</button>
+            <button type="button" data-action="fac_deploy" data-ref="btn-fac-deploy">借用整条洗矿线</button>
+            <button type="button" data-action="fac_brick" data-ref="btn-fac-brick">接入压砖机 (3 kW)</button>
+            <button type="button" data-action="fac_blueprint" data-ref="btn-fac-blueprint">导出产线蓝图 JSON</button>
+          </div>
+          <p class="wa-yard-instructions">各线独立送矿、供水和出料，共用电网与矿带。电力不足时可暂停一线。带野外矿料到产线旁按 I 补货。</p>
           <div class="wa-rec-status-line" data-ref="fac-diag"></div>
           <div class="wa-rec-status-line" data-ref="fac-metrics"></div>
           <div class="wa-rec-status-line" data-ref="fac-buffers"></div>
           <div class="wa-rec-actions">
-            <button type="button" class="primary" data-action="fac_deploy" data-ref="btn-fac-deploy">一键部署 S2 借出洗矿线</button>
-            <button type="button" data-action="fac_brick" data-ref="btn-fac-brick">接入压砖机 (3 kW)</button>
             <button type="button" data-action="fac_power" data-ref="btn-fac-power">切换 14 kW 欠电演练</button>
             <button type="button" data-action="fac_seam" data-ref="btn-fac-seam">切换矿带</button>
-            <button type="button" data-action="fac_collect" data-ref="btn-fac-collect">领取铁锭与路基砖</button>
-            <button type="button" data-action="fac_blueprint" data-ref="btn-fac-blueprint">导出产线蓝图 JSON</button>
+            <button type="button" data-action="fac_collect" data-ref="btn-fac-collect">领取全部成品</button>
           </div>
         </div>
-      </div>
+      </section>
+
+      <section class="wa-rec-card" data-panel="save">
+        <h3>本地复苏存档（v${WORLD_CONFIG.schemaVersion} · 独立于旧记录）</h3>
+        <div class="wa-rec-status-line fault" data-ref="save-warn" hidden></div>
+        <div class="wa-rec-actions">
+          <button type="button" data-action="export_json">导出 JSON 存档</button>
+          <button type="button" data-action="import_json">导入 JSON 存档</button>
+        </div>
+        <textarea class="wa-rec-io-area" aria-label="存档或蓝图 JSON" data-ref="io-box"
+          placeholder="导出存档或产线蓝图后可在此复制。也可粘贴存档或蓝图 JSON 后导入。"></textarea>
+        <div class="wa-rec-actions wa-blueprint">
+          <label>列 <input type="number" min="1" max="12" value="2" data-axis="x"></label>
+          <label>行 <input type="number" min="1" max="12" value="4" data-axis="z"></label>
+          <button type="button" data-action="fac_paste" data-ref="btn-fac-paste">按左上角坐标铺设蓝图</button>
+        </div>
+        <p class="wa-yard-instructions">蓝图只含设备和朝向。优先借用设备，超出名额后从背包扣料。格位冲突或缺料时取消整次铺设。</p>
+      </section>
+      <div class="wa-rec-status-line" data-ref="io-msg"></div>
     `;
 
     const q = <T extends HTMLElement>(ref: string) =>
@@ -248,6 +302,11 @@ export class RecoveryHud {
     this.ioBox = q('io-box');
     this.ioMsgEl = q('io-msg');
 
+    this.bodyEl.querySelector('[data-panel="factory"]')!.append(this.lines.element);
+    this.bodyEl.append(this.garden.element);
+    this.btnFacTwin = q('btn-fac-twin');
+    this.btnFacEdit = q('btn-fac-edit');
+    this.btnFacPaste = q('btn-fac-paste');
     this.facDiagEl = q('fac-diag');
     this.facMetricsEl = q('fac-metrics');
     this.facBuffersEl = q('fac-buffers');
@@ -260,21 +319,37 @@ export class RecoveryHud {
   }
 
   get open(): boolean {
-    return this.dialog.open;
+    return this.dialog.open || this.editor.active;
   }
 
-  public openBench(): void {
+  private selectTab(tab: RecoveryTab, station?: string): void {
+    this.tab = tab;
+    for (const panel of this.bodyEl.children) {
+      if (panel instanceof HTMLElement) panel.hidden = (panel.dataset.panel ?? 'service') !== tab;
+    }
+    for (const button of this.tabs.querySelectorAll('button')) {
+      button.setAttribute('aria-pressed', String(button.dataset.action === 'tab_' + tab));
+    }
+    this.garden.focus(station);
+    this.dialog.scrollTop = 0;
+    this.bodyEl.scrollTop = 0;
+    setText(this.ioMsgEl, '');
+    this.syncDialog();
+  }
+
+  public openBench(tab: RecoveryTab = 'service', station?: string): void {
     if (this.open) return;
     if (typeof document !== 'undefined' && document.pointerLockElement && document.exitPointerLock) {
       document.exitPointerLock();
     }
-    this.syncDialog();
+    this.selectTab(tab, station);
     this.dialog.showModal();
     this.onToggle?.(true);
   }
 
   public close(): void {
     if (!this.open) return;
+    this.editor.close();
     this.dialog.close();
     this.onToggle?.(false);
   }
@@ -284,6 +359,9 @@ export class RecoveryHud {
     showMonitor: boolean,
     visible: boolean
   ): void {
+    const buff = this.controller.state.ecology?.buffTicks ?? 0;
+    this.boost.hidden = !visible || !buff || this.open;
+    if (buff) setText(this.boost, `枫蜜行粮　${Math.ceil(buff / 10)} s`);
     if (!visible) {
       this.cue.hidden = true;
       this.monitor.hidden = true;
@@ -305,14 +383,50 @@ export class RecoveryHud {
       this.monitor.hidden = true;
     }
 
-    if (this.open) {
+    if (this.dialog.open && this.lastTick !== this.controller.state.header.tick) {
       this.syncDialog();
     }
   }
 
-  private handleAction(action: string, recipe?: string): void {
+  private handleAction(action: string, recipe?: string, lineId?: string): void {
     const c = this.controller;
+    if (action.startsWith('tab_')) {
+      this.selectTab(action.slice(4) as RecoveryTab);
+      return;
+    }
     switch (action) {
+      case 'trial': {
+        if (!c.toggleTrial()) {
+          setText(this.ioMsgEl, '样板存档校验失败，已保留当前进度');
+          break;
+        }
+        const active = c.inTrial;
+        this.dialog.classList.toggle('wa-trial', active);
+        setText(this.dialog.querySelector('[data-action="trial"]')!, active ? '退出样板院' : '试玩已通水样板院');
+        setText(this.dialog.querySelector('h2')!, active ? '临时样板院 · 不保存' : '七号站检修院');
+        for (const btn of this.dialog.querySelectorAll<HTMLButtonElement>('[data-action="export_json"], [data-action="import_json"]')) {
+          btn.disabled = active;
+        }
+        this.onTrialChange?.(active);
+        this.selectTab(active ? 'factory' : 'service');
+        setText(this.ioMsgEl, active
+          ? '原进度已暂停。可以借用双线或去林田厨房，退出样板院会丢弃试玩进度。'
+          : '已返回自己的检修院，原进度继续运行');
+        break;
+      }
+      case 'fac_edit':
+        if (c.state.factory?.unlocked) {
+          this.dialog.close();
+          this.editor.open();
+        }
+        return;
+      case 'fac_paste': {
+        const origin = (axis: 'x' | 'z') => this.bodyEl.querySelector<HTMLInputElement>(`[data-axis="${axis}"]`)!.valueAsNumber - 1;
+        const result = c.uiPasteBlueprint(this.ioBox.value, origin('x'), origin('z'));
+        if (result.ok) this.selectTab('factory');
+        setText(this.ioMsgEl, result.ok ? `蓝图已铺设 ${result.placed} 台设备` : result.error ?? '无法铺设蓝图');
+        break;
+      }
       case 'close':
         this.close();
         return;
@@ -394,24 +508,27 @@ export class RecoveryHud {
         );
         break;
       }
+      case 'fac_twin':
       case 'fac_deploy': {
-        const count = c.uiDeployStarterLine();
-        setText(
-          this.ioMsgEl,
-          count > 0
-            ? `已部署 ${count} 台借出洗矿产线设备至 12×12 工业地块`
-            : '请先完成首泵 10.0 L 通水以解锁 S2 产线'
-        );
+        const twin = action === 'fac_twin';
+        const added = c.uiDeployStarterLine(twin);
+        setText(this.ioMsgEl, added
+          ? `已借用 ${added} 台设备。${twin ? '可分别暂停北线或南线，观察另一线的产量。' : '尾料积满前可接入压砖机。'}`
+          : '该布局需要空地或原样单线。现有设备已保留，可进入逐格建造。');
         break;
       }
+      case 'fac_line_pause': {
+        if (!lineId) return;
+        const paused = c.uiToggleLine(lineId);
+        setText(this.ioMsgEl, paused ? '本线已暂停，保留在制品，电力可供其他产线使用' : '本线已恢复生产');
+        break;
+      }
+      case 'fac_line_brick':
       case 'fac_brick': {
-        const added = c.uiToggleBrickPress();
-        setText(
-          this.ioMsgEl,
-          added
-            ? '已接入尾料压砖机 (3 kW)：2 尾料 → 1 路基砖，开始疏通尾料箱'
-            : '已拆除尾料压砖机（未完工尾料已退回尾料箱）'
-        );
+        const result = c.uiLineBrickPress(lineId);
+        setText(this.ioMsgEl, !result.ok ? result.error ?? '压砖机操作失败'
+          : result.added ? '已接入压砖机，每 2 份尾料可压制 1 块路基砖'
+            : '已拆除压砖机，原位重新安装可取回在制尾料');
         break;
       }
       case 'fac_power': {
@@ -420,7 +537,7 @@ export class RecoveryHud {
           this.ioMsgEl,
           w <= 14000
             ? '已切换为 14 kW 欠电演练：优先保水泵与电炉，按优先级自动限载'
-            : '已恢复 24 kW 调试供电：产线满负荷稳定运转'
+            : '已恢复 24 kW 调试供电，各线按需分配'
         );
         break;
       }
@@ -429,13 +546,14 @@ export class RecoveryHud {
         setText(
           this.ioMsgEl,
           mode === 'branch'
-            ? '已切换至分支矿带（浅铁矿带 / 浅铜矿带）'
-            : '已切换至院内试样矿带（120 单位）'
+            ? '已切换至分支铁矿带'
+            : '已切换至院内试样矿带'
         );
         break;
       }
+      case 'fac_line_collect':
       case 'fac_collect': {
-        const moved = c.uiCollectFactoryOutputs();
+        const moved = c.uiCollectFactoryOutputs(lineId);
         const total = moved.fe + moved.roadBrick;
         setText(
           this.ioMsgEl,
@@ -446,8 +564,16 @@ export class RecoveryHud {
         break;
       }
       case 'fac_blueprint': {
-        const bp = c.uiExportBlueprint();
-        this.ioBox.value = bp;
+        this.selectTab('save');
+        // An unedited export can be placed at the identical origin in a fresh yard.
+        const devices = c.state.factory?.machines ?? [];
+        if (devices.length) {
+          const x = this.bodyEl.querySelector<HTMLInputElement>('[data-axis="x"]')!;
+          const z = this.bodyEl.querySelector<HTMLInputElement>('[data-axis="z"]')!;
+          x.valueAsNumber = Math.min(...devices.map((m) => m.gx)) + 1;
+          z.valueAsNumber = Math.min(...devices.map((m) => m.gz)) + 1;
+        }
+        this.ioBox.value = c.uiExportBlueprint();
         this.ioBox.select();
         setText(this.ioMsgEl, '已导出当前 12×12 产线蓝图 JSON（可复制分享）');
         break;
@@ -459,6 +585,25 @@ export class RecoveryHud {
   private renderMonitor(): void {
     const s = this.controller.state;
     const store = this.controller.store;
+    const eco = s.ecology;
+    if (eco && s.rewards.firstIrrigation) {
+      const tip = this.controller.gardenGuidance().tip;
+      const production = s.factory?.machines.length ? s.factory.diagnosis.message : '西北侧可布置洗矿线';
+      const stock = `待收蜜 ${eco.apiary.honey} · 枫汁 ${eco.maple.sapMl} mL · 行粮 ${eco.stock.ration}`;
+      const title = this.controller.inTrial ? '07　临时样板院 · 不保存' : '07　林田与工坊';
+      const key = [title, tip, production, stock, store.lastWarning].join('|');
+      if (key === this.lastMonitorKey) return;
+      this.lastMonitorKey = key;
+      this.monitor.replaceChildren();
+      for (const [tag, text] of [['header', title], ['div', tip], ['small', stock],
+        ['div', production], ['small', store.lastWarning]]) {
+        if (!text) continue;
+        const row = document.createElement(tag);
+        row.textContent = text;
+        this.monitor.append(row);
+      }
+      return;
+    }
     const job = s.bench.activeJob;
     const pct = job ? Math.round((job.ticksDone / job.ticksTotal) * 100) : 0;
     const energyPct = Math.round((s.battery.energyJ / s.battery.capJ) * 100);
@@ -516,7 +661,16 @@ export class RecoveryHud {
   public syncDialog(): void {
     const s = this.controller.state;
     const store = this.controller.store;
-
+    this.lastTick = s.header.tick;
+    this.btnFacPaste.disabled = !s.factory?.unlocked;
+    if (this.tab === 'garden') {
+      this.garden.sync(s, this.controller.gardenGuidance().tip);
+      return;
+    }
+    if (this.tab === 'factory') {
+      this.syncFactory();
+      return;
+    }
     const job = s.bench.activeJob;
     const pct = job ? Math.round((job.ticksDone / job.ticksTotal) * 100) : 0;
     const benchFault =
@@ -609,81 +763,59 @@ export class RecoveryHud {
     if (showWarn) {
       setText(this.saveWarnEl, `⚠ ${store.lastWarning}`);
     }
+  }
 
-    // S2 Automated Washing Line panel
-    const fac = s.factory;
-    if (!fac || !fac.unlocked) {
-      setText(
-        this.facDiagEl,
-        '状态：待解锁（完成 S1 首泵 10.0 L 通水后自动解锁 12×12 工业地块与借出洗矿产线）'
-      );
+  private syncFactory(): void {
+    const fac = this.controller.state.factory;
+    this.btnFacEdit.disabled = !fac?.unlocked;
+    if (!fac?.unlocked) {
+      this.btnFacDeploy.hidden = this.btnFacBrick.hidden = false;
+      setText(this.btnFacDeploy, '借用整条洗矿线');
+      setText(this.btnFacTwin, '借用双线 · 含压砖机');
+      setText(this.btnFacBrick, '接入压砖机 (3 kW)');
+      setText(this.btnFacPower, '切换 14 kW 欠电演练');
+      setText(this.btnFacSeam, '切换矿带');
+      setText(this.facDiagEl, '首次通水 10 L 后即可建造，也可以先试玩已通水样板院。');
       this.facDiagEl.classList.remove('fault');
-      setText(
-        this.facMetricsEl,
-        '供电配置：24 kW 调试供电 / 14 kW 欠电演练　·　基准稳态 30 铁锭/分钟'
-      );
-      setText(
-        this.facBuffersEl,
-        '洗矿链路：浅钻(5kW) → 破碎(4kW) → 洗矿(3kW) → 电炉(4kW) + 水泵(2kW) + 压砖(3kW)'
-      );
-      this.btnFacDeploy.disabled = true;
-      this.btnFacBrick.disabled = true;
-      this.btnFacPower.disabled = true;
-      this.btnFacSeam.disabled = true;
-      this.btnFacCollect.disabled = true;
-      this.btnFacBlueprint.disabled = true;
-    } else {
-      const hasLine = fac.machines.length > 0;
-      const hasBrick = fac.machines.some((m) => m.kind === 'brickPress');
-      const facFault =
-        fac.diagnosis.code === 'TAILINGS_FULL' ||
-        fac.diagnosis.code === 'POWER_DEFICIT' ||
-        fac.diagnosis.code === 'SEAM_DEPLETED' ||
-        fac.diagnosis.code === 'NO_WATER';
-
-      setText(this.facDiagEl, `诊断：${fac.diagnosis.message}`);
-      this.facDiagEl.classList.toggle('fault', facFault);
-
-      const seamLeft =
-        fac.seamMode === 'sample'
-          ? `试样矿带余 ${fac.sampleSeamRemaining}`
-          : `分支铁矿余 ${fac.branchIronRemaining}`;
-      setText(
-        this.facMetricsEl,
-        `供电：${(fac.allocatedW / 1000).toFixed(1)} / ${(fac.sourceW / 1000).toFixed(0)} kW（需 ${(fac.requestedW / 1000).toFixed(1)} kW） · 洗矿水 ${(fac.waterBufferMl / 1000).toFixed(1)} L · ${seamLeft} · 设备 ${fac.machines.length} 台`
-      );
-      setText(
-        this.facBuffersEl,
-        `缓冲：原矿 ${fac.buffers.feOre} · 矿砂 ${fac.buffers.feSand} · 精矿 ${fac.buffers.feConc} · 尾料 ${fac.buffers.tailings}/${fac.tailBinCap} · 出料 铁锭 ${fac.buffers.fe} / 路基砖 ${fac.buffers.roadBrick}（累计产锭 ${fac.stats.smeltedIngots}）`
-      );
-
-      this.btnFacDeploy.disabled = hasLine;
-      setText(
-        this.btnFacDeploy,
-        hasLine ? 'S2 洗矿线已部署' : '一键部署 S2 借出洗矿线'
-      );
-      this.btnFacBrick.disabled = !hasLine;
-      setText(
-        this.btnFacBrick,
-        hasBrick ? '拆除压砖机 (释放 3 kW)' : '接入压砖机 (3 kW · 清尾料)'
-      );
-      this.btnFacPower.disabled = !hasLine;
-      setText(
-        this.btnFacPower,
-        fac.sourceW <= 14000 ? '恢复 24 kW 调试供电' : '切换 14 kW 欠电演练'
-      );
-      this.btnFacSeam.disabled = !hasLine;
-      setText(
-        this.btnFacSeam,
-        fac.seamMode === 'sample' ? '切换分支矿带' : '切回试样矿带'
-      );
-      const outTotal = fac.buffers.fe + fac.buffers.roadBrick;
-      this.btnFacCollect.disabled = outTotal === 0;
-      setText(
-        this.btnFacCollect,
-        outTotal > 0 ? `领取成品 (${fac.buffers.fe} 锭 / ${fac.buffers.roadBrick} 砖)` : '领取铁锭与路基砖'
-      );
-      this.btnFacBlueprint.disabled = !hasLine;
+      setText(this.facMetricsEl, '院内供电 24 kW / 欠电演练 14 kW');
+      setText(this.facBuffersEl, '浅钻 → 破碎 → 洗矿 → 电炉 → 总仓。尾料可压砖，用于修建蜂箱。');
+      if (fac) this.lines.sync(fac, []);
+      for (const btn of [this.btnFacTwin, this.btnFacDeploy, this.btnFacBrick, this.btnFacPower,
+        this.btnFacSeam, this.btnFacCollect, this.btnFacBlueprint]) btn.disabled = true;
+      return;
     }
+    const active = fac.machines.length > 0;
+    const lines = factoryLines(fac);
+    this.lines.sync(fac, lines);
+    const hasPress = fac.machines.some((m) => m.kind === 'brickPress');
+    const hasTail = fac.machines.some((m) => m.kind === 'tailBin');
+    const multiple = lines.length > 1;
+    const diag = fac.diagnosis;
+    const fault = !['IDLE', 'NOMINAL'].includes(diag.code);
+    this.facDiagEl.classList.toggle('fault', active && fault);
+    setText(this.facDiagEl, !active
+      ? '浅钻 → 破碎 → 洗矿 → 电炉 → 总仓。可逐格自建或借用设备。'
+      : fault ? diag.message : factoryAdvice(fac));
+    const seam = fac.seamMode === 'sample'
+      ? `试样矿带余 ${fac.sampleSeamRemaining}` : `分支铁矿余 ${fac.branchIronRemaining}`;
+    setText(this.facMetricsEl,
+      `电网 ${fac.allocatedW / 1000} / ${fac.sourceW / 1000} kW（需求 ${fac.requestedW / 1000} kW） · ${seam} · 设备 ${fac.machines.length} 台`);
+    setText(this.facBuffersEl, active
+      ? `总库存　铁锭 ${fac.buffers.fe} · 路基砖 ${fac.buffers.roadBrick}　累计产锭 ${fac.stats.smeltedIngots}`
+      : '双线各配一台压砖机，可将尾料压成蜂箱的地基砖。');
+    this.btnFacTwin.disabled = multiple;
+    setText(this.btnFacTwin, multiple ? '已分线调度' : active ? '扩建为双线' : '借用双线 · 含压砖机');
+    this.btnFacDeploy.hidden = multiple;
+    this.btnFacDeploy.disabled = active;
+    setText(this.btnFacDeploy, active ? '已布置设备' : '借用整条洗矿线');
+    this.btnFacBrick.hidden = multiple;
+    this.btnFacBrick.disabled = !hasTail && !hasPress;
+    setText(this.btnFacBrick, hasPress ? '拆除压砖机' : '接入压砖机 (3 kW)');
+    this.btnFacPower.disabled = !active;
+    setText(this.btnFacPower, fac.sourceW <= 14000 ? '恢复 24 kW 调试供电' : '切换 14 kW 欠电演练');
+    this.btnFacSeam.disabled = !active;
+    setText(this.btnFacSeam, fac.seamMode === 'sample' ? '切换分支矿带' : '切回试样矿带');
+    this.btnFacCollect.disabled = !fac.buffers.fe && !fac.buffers.roadBrick;
+    this.btnFacBlueprint.disabled = !active;
   }
 }
