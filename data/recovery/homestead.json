@@ -12,7 +12,7 @@
     "lantern": { "name": "引路风灯", "footprint": [0.5, 0.5], "cost": { "wood": 1, "metal": 1 }, "note": "在地图留下路标。靠近按 F 开关灯光，方便夜间辨路。" }
   },
   "stations": [
-    { "id": "shore", "name": "寒湖种子库", "x": -9, "y": 0, "z": 6, "hint": "湖东岸的旧育苗架，等一副新铰链。", "yield": { "wood": 3, "seed": 4 }, "need": { "metal": 3 }, "effect": "水渠接通，十二米内的农田持续有水。" },
+    { "id": "shore", "name": "寒湖种子库", "x": -9, "y": 0, "z": 5, "hint": "湖东岸的旧育苗架，等一副新铰链。", "yield": { "wood": 3, "seed": 4 }, "need": { "metal": 3 }, "effect": "水渠接通，十二米内的农田持续有水。" },
     { "id": "street", "name": "旧城暖窗", "x": 110, "y": 0, "z": 24, "hint": "沿树庭门前的路向东，送去一袋新谷。", "yield": { "metal": 3, "ore": 4 }, "need": { "grain": 4 }, "effect": "街角重新开张，回收站供应量翻倍。" },
     { "id": "cloud", "name": "逐云采样站", "x": 166, "y": 13, "z": -20, "hint": "循白崖缓坡上行，给断环下的矿架补齐木梁。", "yield": { "ore": 8, "wood": 2 }, "need": { "wood": 6 }, "effect": "露天矿架复工，矿料每三十秒再生一批。" }
   ]

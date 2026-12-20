@@ -1,0 +1,177 @@
+import * as T from 'three';
+import RAPIER from '@dimforge/rapier3d-compat';
+import type { PhysicsWorld,SandboxBody } from '../../physics/PhysicsWorld';
+import { halfSize,siteError,stage,stations,recipes, type HomesteadState,type Location,type Structure } from '../sim/homestead';
+import type { Vec3Like } from '../sim/types';
+import { buildHomesteadModel } from './HomesteadModels';
+import { wildPost } from './WildPost';
+
+const up=new T.Vector3(0,1,0), down=new T.Vector3(0,-1,0), identity=new T.Quaternion();
+const heights: Record<Structure,number>={shelter:3.36,plot:1.1,maple:4.5,flowers:1,cistern:1.6,path:.1,lantern:2.4};
+type Mount = { root:T.Group; bodies:SandboxBody[]; label:string };
+export const snap=(n:number)=>Math.round(n*4)/4;
+
+/** Match the hero camera and physics, including the moving authority boundary on reset. */
+export class HomesteadScene {
+  private mounted=new Map<number,Mount>();
+  private frames=new Map<string,T.Group>();
+  private world?:RAPIER.World;
+  private preview=new T.Group();
+  private readonly green=new T.MeshBasicMaterial({color:0x59ffbf,transparent:true,opacity:.52,depthWrite:false});
+  private readonly blocked=new T.MeshBasicMaterial({color:0xff4534,transparent:true,opacity:.61,depthWrite:false});
+  private readonly base=new T.Mesh(new T.BoxGeometry(1,.06,1),this.green);
+  private readonly stripe=new T.Mesh(new T.BoxGeometry(1,.08,.095),new T.MeshBasicMaterial({color:0xffdf3e}));
+  private viewKey='';
+  constructor(private physics:PhysicsWorld) {
+    physics.scene.add(this.preview);
+    this.preview.visible=false;
+  }
+  private prototype(label:string,create:()=>T.Group) {
+    let model=this.frames.get(label);
+    if(!model){ model=create();this.frames.set(label,model) }
+    return model.clone();
+  }
+  previewAt(kind:Structure,at:Location,invalid:boolean,removing=false){
+    const next=kind+invalid+removing;
+    if(this.viewKey!==next){
+      this.preview.clear();
+      const material=invalid?this.blocked:this.green;
+      this.base.material=material;
+      const [width,depth]=recipes[kind].footprint;
+      this.base.scale.set(width,1,depth);
+      this.base.position.y=.04;
+      this.stripe.scale.x=width*.54;
+      this.stripe.position.set(0,.062,depth/2);
+      this.preview.add(this.base,this.stripe);
+      if(!removing) {
+        const model=this.prototype(kind+'0',()=>buildHomesteadModel(kind,0));
+        model.traverse(obj=>{
+          if(obj instanceof T.Mesh){obj.material=material;obj.castShadow=false}
+        });
+        this.preview.add(model);
+      }
+      this.viewKey=next;
+    }
+    this.preview.position.copy(at);
+    this.preview.rotation.y=at.turn*Math.PI/2;
+    this.preview.visible=true;
+  }
+  clearPreview(){this.preview.visible=false}
+
+  private ground(x:number,z:number,baseY:number) {
+    const hit=this.physics.world.castRayAndGetNormal(new RAPIER.Ray({x,y:baseY+2.2,z},down),4.35,true,
+      RAPIER.QueryFilterFlags.ONLY_FIXED,undefined,undefined,undefined,c=>{
+        const body=this.physics.bodyByHandle.get(c.handle);
+        return !body?.state.traits.has('Regrowable') && !body?.isIceConstruct;
+      });
+    if(!hit||hit.normal.y<.88||hit.timeOfImpact<.001)return null;
+    const owner=this.physics.bodyByHandle.get(hit.collider.handle);
+    if(owner?.state.traits.has('BrittleRock')||owner?.state.traits.has('Mechanical')||owner?.state.label.startsWith('营建 · '))return null;
+    return baseY+2.2-hit.timeOfImpact;
+  }
+
+  probe(h:HomesteadState,feet:Vec3Like,kind:Structure,x:number,z:number,turn:number){
+    x=snap(x);z=snap(z);
+    const floor=this.ground(x,z,feet.y);
+    const at={x,z,turn,y:Math.round((floor??feet.y)*100)/100};
+    const reason=siteError(h,kind,at,feet);
+    if(reason)return {at,reason};
+    if(floor===null)return {at,reason:'请选择稳定的地面'};
+    const size=halfSize(kind,turn),tolerance=kind==='path' ? .08 : .16;
+    for(const u of [-.96,.96])for(const v of [-.96,.96]){
+      const sample=this.ground(x+size.x*u,z+size.z*v,at.y);
+      if(sample===null||Math.abs(sample-at.y)>tolerance)return {at,reason:'地基不平或边角悬空'};
+    }
+    const height=heights[kind];
+    const overlap=this.physics.world.intersectionWithShape(
+      {x,y:at.y+tolerance+height*.5,z},identity,new RAPIER.Cuboid(size.x-.01,height*.5,size.z-.01),
+      undefined,undefined,undefined,undefined,c=>!this.physics.bodyByHandle.get(c.handle)?.state.traits.has('Regrowable'));
+    return {at,reason:overlap?'有物体挡住施工空间':''};
+  }
+
+  pick(h:HomesteadState,x:number,z:number) {
+    return h.pieces.find(p=>{
+      if(!p.at)return false;
+      const box=halfSize(p.kind,p.at.turn);
+      return Math.abs(x-p.at.x)<=Math.max(.45,box.x)&&Math.abs(z-p.at.z)<=Math.max(.45,box.z);
+    });
+  }
+  rayPick(ray:T.Raycaster){
+    let dist=Infinity,id=0;
+    for(const [key,v] of this.mounted){
+      if(key<=0)continue;
+      const hit=ray.intersectObject(v.root,true)[0];
+      if(hit&&hit.distance<dist){dist=hit.distance;id=key}
+    }
+    return id;
+  }
+
+  canArrive(at:Location) {
+    return !this.physics.world.intersectionWithShape({x:at.x,z:at.z,y:at.y+1.15},identity,
+      new RAPIER.Capsule(.54,.4),undefined,undefined,undefined,undefined,
+      c=>!this.physics.bodyByHandle.get(c.handle)?.state.traits.has('Regrowable'));
+  }
+
+  private mount(id:number,label:string,model:T.Group,at:Location,kind?:Structure) {
+    this.physics.scene.add(model);
+    model.position.copy(at);
+    model.rotation.y=at.turn*Math.PI/2;
+    model.updateMatrixWorld(true);
+    const bodies:SandboxBody[]=[];
+    const solid=(x:number,y:number,z:number,w:number,h:number,d:number,roll=0)=>{
+      const center=new T.Vector3(x,y,z).applyAxisAngle(up,model.rotation.y).add(model.position);
+      const rotation=model.quaternion.clone().multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(0,0,1),roll));
+      bodies.push(this.physics.addStaticBox(center,new T.Vector3(w/2,h/2,d/2),new T.Group(),
+        '营建 · '+(kind?recipes[kind].name:'补给站'),kind==='shelter'?['ClimbableWall']:[],rotation));
+    };
+    if(kind==='shelter'){
+      solid(0,1.2,-1.3,3.46,2.4,.16);
+      for(const side of [-1,1]){
+        solid(side*1.64,1.2,-.4,.18,2.4,1.8);
+        solid(side*1.64,1.2,1.3,.18,2.4,.18);
+        solid(side*.95,2.86,0,2.09,.12,3,-side*.434);
+      }
+    }else if(kind==='maple')solid(0,.78,0,.32,1.56,.32);
+    else if(kind==='cistern')solid(0,.58,0,.92,1.16,.92);
+    else if(kind==='lantern')solid(0,.93,0,.18,1.86,.18);
+    else if(kind==='plot')solid(0,.09,0,2.2,.18,1.5);
+    else if(kind==='path')solid(0,.035,0,2,.07,2);
+    else if(!kind)solid(0,.51,0,2.15,1.02,.92);
+    this.mounted.set(id,{root:model,bodies,label});
+  }
+
+  private detach(id:number) {
+    const old=this.mounted.get(id);
+    if(!old)return;
+    old.root.removeFromParent();
+    // clearDynamicWorld frees the previous Rapier world in its entirety.
+    if(this.world===this.physics.world)old.bodies.forEach(b=>this.physics.retireBody(b));
+    this.mounted.delete(id);
+  }
+  sync(h:HomesteadState){
+    let changed=false;
+    if(this.world!==this.physics.world){
+      for(const id of this.mounted.keys())this.detach(id);
+      this.world=this.physics.world;
+    }
+    for(const id of this.mounted.keys())if(id>0&&!h.pieces[id-1]?.at){this.detach(id);changed=true}
+    stations.forEach((s,i)=>{
+      const key=-i-1,label=s.id+h.stops[i].restored;
+      if(this.mounted.get(key)?.label===label)return;
+      this.detach(key);
+      this.mount(key,label,this.prototype(label,()=>wildPost(i,h.stops[i].restored)),{...s,turn:0});
+      changed=true;
+    });
+    for(const p of h.pieces){
+      if(!p.at)continue;
+      const at=p.at, value=stage(p), name=p.kind+value;
+      const label=name+'@'+[at.x,at.y,at.z,at.turn].join(',');
+      if(this.mounted.get(p.id)?.label===label)continue;
+      this.detach(p.id);
+      this.mount(p.id,label,this.prototype(name,()=>buildHomesteadModel(p.kind,value)),at,p.kind);
+      changed=true;
+    }
+    if(changed)this.physics.world.updateSceneQueries();
+  }
+}
+
