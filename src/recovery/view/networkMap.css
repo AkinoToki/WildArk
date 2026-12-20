@@ -1,0 +1,359 @@
+/* Keep the survey sheet independent from the field desk's icon/button rules. */
+.wa-network .nw-map > .wa-network-map {
+  position: absolute;
+  inset: 0;
+}
+.wa-network-map {
+  --map-ink: #19252b;
+  --map-sun: #ffea00;
+  --map-mint: #80ecd2;
+  --map-grey: #506167;
+  width: 100%;
+  height: 100%;
+  min-height: 170px;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  font: 700 12px/1.1 var(--font-ui, sans-serif);
+  color: var(--map-ink);
+  user-select: none;
+}
+.wa-network-map .nm-view {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: #f2f3ef;
+  touch-action: pan-y;
+  outline-offset: -2px;
+}
+.wa-network-map .nm-view::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(#1d242a2b 0.65px, transparent 0.9px) 0 0/4px 4px;
+  mask-image: linear-gradient(90deg, #0007, transparent 30%, transparent 70%, #0007);
+}
+.wa-network-map.nm-editing .nm-view {
+  cursor: crosshair;
+  touch-action: none;
+}
+.wa-network-map .nm-view > canvas,
+.wa-network-map svg.nm-chart {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.wa-network-map .nm-base text {
+  font: 800 10px var(--font-mono, monospace);
+  stroke: #f3f4ef;
+  stroke-width: 2px;
+  paint-order: stroke;
+}
+.wa-network-map .nm-lead {
+  stroke: #2c3a40;
+  stroke-width: 1px;
+  fill: none;
+}
+.wa-network-map .nm-pin {
+  cursor: pointer;
+  pointer-events: auto;
+}
+.wa-network-map .nm-pin:hover {
+  color: var(--map-sun);
+}
+.wa-network-map .nm-store {
+  color: white;
+}
+.wa-network-map .nm-output {
+  color: #f4952f;
+}
+.wa-network-map .nm-mill {
+  color: #429ad3;
+}
+.wa-network-map .nm-selected,
+.wa-network-map .nm-endpoint {
+  color: var(--map-sun);
+}
+.wa-network-map .nm-line {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  --nm-track: var(--map-mint);
+}
+.wa-network-map .nm-halo {
+  stroke: #ffffffdf;
+  stroke-width: 7;
+}
+.wa-network-map .nm-bed {
+  stroke: var(--map-ink);
+  stroke-width: 5;
+}
+.wa-network-map .nm-rail {
+  stroke: var(--nm-track);
+  stroke-width: 2.6;
+}
+.wa-network-map .nm-arrow {
+  fill: var(--nm-track);
+  stroke: var(--map-ink);
+  stroke-width: 1.6;
+}
+.wa-network-map .nm-saved .nm-rail {
+  stroke-dasharray: 5 3;
+}
+.wa-network-map .nm-paused {
+  opacity: 0.7;
+  --nm-track: #d7e0df;
+}
+.wa-network-map .nm-paused .nm-bed {
+  stroke-dasharray: 4 5;
+  stroke-width: 3;
+}
+.wa-network-map .nm-paused .nm-rail,
+.wa-network-map .nm-paused .nm-arrow {
+  display: none;
+}
+.wa-network-map .nm-paused .nm-halo {
+  stroke-width: 4;
+}
+.wa-network-map .nm-plan {
+  --nm-track: var(--map-sun);
+}
+.wa-network-map .nm-plan .nm-bed {
+  stroke-width: 7;
+}
+.wa-network-map .nm-plan .nm-rail {
+  stroke-width: 3.2;
+}
+.wa-network-map .nm-plan .nm-halo {
+  stroke-width: 10;
+}
+.wa-network-map .nm-hit {
+  stroke: transparent;
+  stroke-width: 14;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+.wa-network-map .nm-line:has(.nm-hit:hover) .nm-bed {
+  stroke-width: 9;
+}
+.wa-network-map .nm-ghost .nm-bed {
+  stroke-dasharray: 4 4;
+  stroke-width: 2;
+}
+.wa-network-map .nm-ghost .nm-halo {
+  stroke-width: 4;
+}
+.wa-network-map .nm-ghost .nm-rail,
+.wa-network-map .nm-ghost .nm-arrow {
+  display: none;
+}
+
+.wa-network-map .nm-labels button.nm-port,
+.wa-network-map .nm-via button[data-nm-via],
+.wa-network-map .nm-bar button[data-nm-zoom] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font: inherit;
+  line-height: 1;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  gap: 0;
+  border: 0;
+  margin: 0;
+  white-space: nowrap;
+  cursor: pointer;
+  clip-path: none;
+  color: var(--map-ink);
+  background: #fff;
+}
+.wa-network-map .nm-labels button.nm-port {
+  position: absolute;
+  justify-content: start;
+  box-shadow:
+    0 2px 6px #14242424,
+    0 0 0 1px #212a311f;
+  font-weight: 800;
+}
+.wa-network-map.nm-small {
+  font-size: 10px;
+}
+.wa-network-map .nm-port b {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  aspect-ratio: 1;
+  background: var(--map-ink);
+  color: white;
+  font-weight: 850;
+}
+.wa-network-map .nm-port span {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: center;
+  text-overflow: ellipsis;
+}
+.wa-network-map .nm-port b svg {
+  width: 68%;
+  height: 68%;
+  fill: currentColor;
+  stroke: none;
+}
+.wa-network-map .nm-port.nm-mill b {
+  background: #1c617b;
+}
+.wa-network-map .nm-port.nm-output b {
+  background: #9a5118;
+}
+.wa-network-map .nm-labels .nm-port.nm-selected,
+.wa-network-map .nm-labels .nm-port.nm-endpoint {
+  background: var(--map-ink);
+  color: white;
+}
+.wa-network-map .nm-port.nm-selected b,
+.wa-network-map .nm-port.nm-endpoint b {
+  background: var(--map-sun);
+  color: var(--map-ink);
+}
+.wa-network-map .nm-port.nm-blocked::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border: 1px solid white;
+  position: absolute;
+  right: -3px;
+  top: -3px;
+  background: #db4936;
+}
+.wa-network-map .nm-labels .nm-port:hover,
+.wa-network-map .nm-labels .nm-port:focus-visible,
+.wa-network-map .nm-zoom button:hover,
+.wa-network-map .nm-zoom button:focus-visible {
+  outline: 2px solid var(--map-ink);
+  outline-offset: 1px;
+}
+.wa-network-map .nm-via button[data-nm-via] {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--map-ink);
+  border-radius: 50%;
+  background: var(--map-sun);
+  color: var(--map-ink);
+  cursor: grab;
+  font: 900 12px var(--font-mono, monospace);
+  box-shadow: 0 0 0 2px white;
+  touch-action: none;
+}
+.wa-network-map .nm-via button[data-nm-via]:disabled {
+  pointer-events: none;
+  opacity: 1;
+}
+.wa-network-map .nm-via button[data-nm-via]:active {
+  cursor: grabbing;
+  z-index: 1;
+}
+.wa-network-map .nm-via button[data-nm-via]:is(:hover, :focus-visible) {
+  color: var(--map-sun);
+  background: var(--map-ink);
+}
+.wa-network-map .nm-coord {
+  position: absolute;
+  bottom: 4px;
+  right: 5px;
+  padding: 4px 6px;
+  color: #304048;
+  background: #f8f9f5de;
+  pointer-events: none;
+  font: 700 10px/1.2 var(--font-mono, monospace);
+}
+.wa-network-map .nm-coord:empty {
+  display: none;
+}
+.wa-network-map .nm-bar,
+.wa-network-map .nm-key,
+.wa-network-map .nm-key span,
+.wa-network-map .nm-zoom {
+  display: flex;
+  align-items: center;
+}
+.wa-network-map .nm-bar {
+  justify-content: space-between;
+  padding-top: 5px;
+  border-top: 1px solid #27343738;
+}
+.wa-network-map .nm-key {
+  gap: 14px;
+  font-size: 11px;
+}
+.wa-network-map .nm-key span {
+  gap: 5px;
+  white-space: nowrap;
+}
+.wa-network-map .nm-key i {
+  width: 21px;
+  height: 6px;
+  border-block: 2px solid var(--map-ink);
+}
+.wa-network-map .nm-key .nm-me {
+  background: #0f7162;
+  width: 7px;
+  height: 7px;
+  border: none;
+  outline: 1px solid #0f7162;
+  outline-offset: 2px;
+  margin-inline: 3px;
+  border-radius: 50%;
+}
+.wa-network-map .nm-key .nm-current {
+  background: var(--map-sun);
+}
+.wa-network-map .nm-key .nm-known {
+  background: var(--map-mint);
+}
+.wa-network-map .nm-key .nm-off {
+  border: 0;
+  border-top: 2px dashed var(--map-grey);
+  height: 0;
+}
+.wa-network-map .nm-bar button[data-nm-zoom] {
+  height: 25px;
+  padding: 0 10px;
+  font-size: 11px;
+  color: var(--map-grey);
+}
+.wa-network-map .nm-bar button[data-nm-zoom][aria-pressed='true'] {
+  color: #fff;
+  background: var(--map-ink);
+  box-shadow: inset 0 -2px var(--map-sun);
+}
+.wa-network-map.nm-small .nm-key {
+  gap: 7px;
+  font-size: 10px;
+}
+.wa-network-map.nm-small .nm-key i:not(.nm-me) {
+  width: 13px;
+}
+.wa-network-map.nm-small .nm-bar button[data-nm-zoom] {
+  padding: 0 6px;
+  font-size: 10px;
+  height: 22px;
+}
+.wa-network-map.nm-narrow .nm-key span:last-child {
+  display: none;
+}
+.wa-network-map.nm-narrow .nm-key {
+  gap: 5px;
+}
+.wa-network-map.nm-narrow .nm-via button[data-nm-via] {
+  width: 18px;
+  height: 18px;
+  font-size: 10px;
+}
