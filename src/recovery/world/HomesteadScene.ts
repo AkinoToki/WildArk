@@ -2,11 +2,24 @@ import {
   builtTiles,
   components,
   fittings,
+  levelHeight,
+  type Level,
   snapBase,
   type Tile,
   type Part,
   type KitAction,
 } from '../sim/architecture';
+import {
+  span,
+  stairStart,
+  stairRun,
+  stairEnd,
+  stairRise,
+  stairHalfWidth,
+  stairElevation,
+  landingDepth,
+  approachEnd,
+} from '../sim/stairLayout';
 import { buildKitPart, kitSolids } from './KitArchitecture';
 import * as T from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
@@ -38,6 +51,7 @@ const heights: Record<Structure | 'base', number> = {
   cistern: 1.6,
   path: 0.1,
   lantern: 2.4,
+  warehouse: 1.85,
 };
 type Mount = { root: T.Group; bodies: SandboxBody[]; label: string };
 export const snap = (n: number) => Math.round(n * 4) / 4;
@@ -139,7 +153,7 @@ export class HomesteadScene {
     this.preview.rotation.y = (at.turn * Math.PI) / 2;
     this.preview.visible = true;
   }
-  previewKit({ at, kind, remove }: KitAction, invalid: boolean) {
+  previewKit({ at, kind, remove, level = 0 }: KitAction, invalid: boolean) {
     const key = 'part' + kind + at.turn + !!remove + invalid;
     if (key !== this.viewKey) {
       this.preview.clear();
@@ -155,22 +169,26 @@ export class HomesteadScene {
       this.viewKey = key;
     }
     this.preview.position.copy(at);
+    this.preview.position.y += level * levelHeight;
     this.preview.rotation.y = 0;
     this.preview.visible = true;
   }
 
-  pickKit(ray: T.Raycaster): KitAction | undefined {
+  pickKit(ray: T.Raycaster, level?: Level, point?: T.Vector3): KitAction | undefined {
     let best: KitAction | undefined,
       dist = Infinity;
     for (const [id, entry] of this.kitMap) {
       const root = this.mounted.get(id)?.root;
       if (!root) continue;
       for (const child of root.children) {
+        if (level !== undefined && child.userData.level !== level) continue;
         const hit = ray.intersectObject(child, true)[0];
         if (hit && hit.distance < dist) {
           dist = hit.distance;
+          point?.copy(hit.point);
           best = {
             kind: child.userData.part,
+            level: child.userData.level,
             at: { ...entry.location, turn: child.userData.facing },
             remove: true,
           };
@@ -243,6 +261,70 @@ export class HomesteadScene {
     return { at, reason: overlap ? '有物体挡住施工空间' : '' };
   }
 
+  /** Live checks in addition to kitError. No Rapier handles are serialized.
+   * Ignore this cell's existing fixtures, but keep moving crates and every
+   * neighbouring room solid during placement. */
+  kitObstruction(h: HomesteadState, op: KitAction, _feet: Vec3Like): string {
+    const { at, kind, level = 0 } = op;
+    if (op.remove || kind === 'base') return '';
+    const tile = builtTiles(h).find((t) => t.at.x === at.x && t.at.z === at.z);
+    if (!tile) return '请先选择地基';
+    const own = this.mounted.get(100 + tile.id)?.bodies;
+    const facing = new T.Quaternion().setFromAxisAngle(up, (at.turn * Math.PI) / 2);
+    const point = (x: number, y: number, z: number) => new T.Vector3(x, y, z).applyQuaternion(facing).add(at);
+    const occupied = (z: number, low: number, high: number, width: number, depth: number) =>
+      !!this.physics.world.intersectionWithShape(
+        point(0, (low + high) / 2, z),
+        facing,
+        new RAPIER.Cuboid(width / 2, (high - low) / 2, depth / 2),
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        (c) => {
+          const b = this.physics.bodyByHandle.get(c.handle);
+          return !b || (!own?.includes(b) && !b.state.traits.has('Regrowable'));
+        },
+      );
+    if (kind === 'stairs') {
+      // Require actual fixed ground under both posts, the whole run and the
+      // approach. A distant or elevated column is not support for the foot.
+      for (const z of [
+        stairStart - landingDepth / 2,
+        stairStart,
+        stairStart + stairRun / 4,
+        stairStart + stairRun / 2,
+        stairStart + (3 * stairRun) / 4,
+        stairEnd - 0.15,
+        stairEnd,
+        approachEnd - 0.15,
+      ]) {
+        for (const x of [-0.81, 0, 0.81]) {
+          const p = point(x, 0, z),
+            y = this.ground(p.x, p.z, at.y);
+          if (y == null || Math.abs(y - at.y) > 0.12) return '楼梯或落脚处悬空，换到平坦的一侧';
+        }
+      }
+      // Slice the clearance along the flight to include the full standing
+      // capsule above each tread and the handrails on both sides.
+      const slice = (approachEnd - span / 2 - 0.02) / 10;
+      for (let i = 0; i < 10; i++) {
+        const start = span / 2 + 0.01 + i * slice;
+        if (occupied(start + slice / 2, 0.13, stairElevation(start) + 2.12, 2 * stairHalfWidth, slice))
+          return '楼梯上方或两侧有障碍，请按 R 换边';
+      }
+    } else {
+      const low = level * levelHeight;
+      if (level && occupied(0, stairRise + 0.015, low + 2.65, 3.46, 3.46))
+        return '露台上方有障碍，无法搭建二层';
+      if (kind === 'roof' || kind === 'terrace') {
+        if (occupied(0, low + 2.665, low + (kind === 'roof' ? 3.83 : 2.81), 3.49, 3.49))
+          return '屋顶施工位置有障碍';
+      } else if (occupied(1.68, low + 0.17, low + 2.65, 3.48, 0.138)) return '墙体位置有障碍';
+    }
+    return '';
+  }
+
   pick(h: HomesteadState, x: number, z: number) {
     return h.pieces.find((p) => {
       if (!p.at) return false;
@@ -307,6 +389,7 @@ export class HomesteadScene {
         solid(side * 0.95, 2.86, 0, 2.09, 0.12, 3, -side * 0.434);
       }
     } else if (kind === 'maple') solid(0, 0.78, 0, 0.32, 1.56, 0.32);
+    else if (kind === 'warehouse') solid(0, 0.925, 0, 2.02, 1.85, 1.5);
     else if (kind === 'cistern') solid(0, 0.58, 0, 0.92, 1.16, 0.92);
     else if (kind === 'lantern') solid(0, 0.93, 0, 0.18, 1.86, 0.18);
     else if (kind === 'plot') solid(0, 0.09, 0, 2.2, 0.18, 1.5);
@@ -324,13 +407,18 @@ export class HomesteadScene {
       bodies: SandboxBody[] = [];
     root.position.copy(tile.at);
     root.name = '自建屋 ' + tile.id;
-    for (const { kind, turn } of components(tile)) {
+    for (const { kind, turn, level } of components(tile)) {
       const model = this.prototype('kit' + kind + turn, () => buildKitPart(kind, turn));
+      model.position.y = level * levelHeight;
+      model.userData.level = level;
       model.userData.part = kind;
       model.userData.facing = turn;
       root.add(model);
       for (const { x, y, z, w, h, d, roll } of kitSolids(kind, turn)) {
-        const center = new T.Vector3(x, y, z).applyQuaternion(model.quaternion).add(root.position);
+        const center = new T.Vector3(x, y, z)
+          .applyQuaternion(model.quaternion)
+          .add(model.position)
+          .add(root.position);
         const orientation = model.quaternion
           .clone()
           .multiply(new T.Quaternion().setFromAxisAngle(this.axisX, roll));

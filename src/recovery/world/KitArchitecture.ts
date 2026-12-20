@@ -1,7 +1,8 @@
 import * as THREE from 'three';
+import { span as CELL, stairStart, stairEnd, stairRise, stairRun, landingDepth } from '../sim/stairLayout';
 import { PaintedBatch } from './PaintedBatch';
 
-export type KitPart = 'base' | 'wall' | 'door' | 'window' | 'roof' | 'terrace';
+export type KitPart = 'base' | 'wall' | 'door' | 'window' | 'roof' | 'terrace' | 'stairs';
 
 /** Full dimensions in metres. Rotate about local X by roll, then apply the
  * cell's quarter turn to both the centre and the orientation. */
@@ -15,7 +16,7 @@ export interface KitSolid {
   roll: number;
 }
 
-const CELL = 3.5, HALF = CELL / 2, FLOOR = .16, EAVE = 2.66, TERRACE = 2.80;
+const HALF = CELL / 2, FLOOR = .16, EAVE = 2.66, TERRACE = stairRise;
 const WALL = .14, EDGE = HALF - WALL / 2, JAMB = .82, LINTEL = 2.42;
 const RUN = 1.708, RISE = .72, PITCH = Math.atan2(RISE, RUN), SLOPE = Math.hypot(RUN, RISE);
 const SHEET = .108, TOP = EAVE + RISE / 2 + SHEET * Math.cos(PITCH) / 2;
@@ -30,10 +31,37 @@ function slope(side: number): KitSolid {
   return box(0, TOP, side * RUN / 2, 3.44, SHEET, SLOPE, side * PITCH);
 }
 
+const stairAngle = Math.atan2(stairRise, stairRun);
+const diagonal = Math.hypot(stairRun, stairRise);
+const landingZ = (HALF + stairStart) / 2;
+const middleZ = (stairStart + stairEnd) / 2;
+const railX = .811;
+
+// Lift the top of the sloped box onto the line between the upper landing
+// and the foot of the flight. A capsule can walk it at any frame cadence.
+function stairSolids(): KitSolid[] {
+  const skin = .16, normalY = Math.cos(stairAngle), normalZ = Math.sin(stairAngle);
+  const solids = [
+    box(0, stairRise - .07, landingZ, 1.71, .14, landingDepth),
+    box(0, stairRise / 2 - skin * normalY / 2, middleZ - skin * normalZ / 2,
+      1.71, skin, diagonal, stairAngle),
+  ];
+  for (const side of SIDES) {
+    const x = side * railX;
+    solids.push(
+      box(x, stairRise + .46, landingZ, .09, .92, landingDepth),
+      box(x, stairRise / 2 + .45, middleZ, .09, .96 * normalY, diagonal, stairAngle),
+      box(x, 1.33, landingZ, .115, 2.66, .135),
+    );
+  }
+  return solids;
+}
+
 /** Local boxes stay invariant across turns so the scene can compose its own
  * world transform once. The opening has no sill, hidden centre or floor. */
 export function kitSolids(kind: KitPart, _turn: number): KitSolid[] {
   switch (kind) {
+    case 'stairs': return stairSolids();
     case 'base': return [box(0, FLOOR / 2, 0, CELL, FLOOR, CELL)];
     case 'terrace': return [box(0, (EAVE + TERRACE) / 2, 0, CELL, TERRACE - EAVE, CELL)];
     case 'window':
@@ -321,6 +349,49 @@ function roof(b: PaintedBatch) {
   b.add('box', TEAL, x, CAP - .031, z, .39, .062, .39);
 }
 
+function stairs(b: PaintedBatch) {
+  const treads = 18, run = stairRun / treads, rise = stairRise / treads;
+  b.add('box', STEEL, 0, stairRise - .10, landingZ, 1.71, .08, landingDepth);
+  for (let i = 0; i < 4; i++) {
+    b.add('box', WOODS[i], 0, stairRise - .032, HALF + (i + .5) * landingDepth / 4,
+      1.69, .064, landingDepth / 4 - .006);
+  }
+  // Each visible tread crosses the walkable plane at its midpoint.
+  for (let i = 0; i < treads; i++) {
+    const z = stairStart + (i + .5) * run, y = stairRise - (i + .5) * rise;
+    b.add('box', WOODS[i % 6], 0, y - .034, z, 1.608, .068, run + .018);
+    b.add('box', i % 3 ? BIRCH : GOLD, 0, y - .014, z + run * .49, 1.59, .035, .037);
+    if (i < treads - 1) b.add('box', WALNUT, 0, y - .107, z + run * .364, 1.50, .112, .044);
+    for (const side of SIDES) b.add('hex', STEEL, side * .694, y, z, .037, .008, .037);
+  }
+  for (const side of SIDES) {
+    const x = side * railX;
+    b.add('box', PETROL, x, 1.333, landingZ, .115, 2.666, .135);
+    b.add('box', STEEL, x, .106, landingZ, .162, .212, .182);
+    b.add('box', GOLD, x, .215, landingZ, .154, .044, .171);
+    b.limb([x, 1.53, landingZ], [x, 1.97, stairStart + 1.14], .088, CEDAR, 'box');
+    b.add('box', TEAL, x, stairRise / 2 + .033, middleZ - .016, .10, .188, diagonal - .19, 0, stairAngle);
+    // The posts at the far end are keyed into the ground. The brass bands
+    // and gold nosings distinguish the entrance from the outer stringers.
+    for (let j = -1; j <= 6; j++) {
+      const t = Math.max(0, j) / 6;
+      const z = j < 0 ? HALF + .046 : stairStart + t * (stairRun - .041);
+      const y = stairRise * (1 - t);
+      b.add('box', PETROL, x, y + .445, z, .077, .89, .077);
+      b.add('box', COPPER, x, y + .848, z, .088, .084, .088);
+      if (j === 6 || j === 0) {
+        b.add('box', STEEL, x, y + .108, z, .116, .214, .118);
+        b.add('box', GOLD, x, y + .221, z, .113, .061, .113);
+      }
+    }
+    for (const height of [.4, .92]) {
+      const color = height > .8 ? BIRCH : TEAL;
+      b.add('box', color, x, stairRise + height, landingZ, .085, .062, landingDepth);
+      b.add('box', color, x, stairRise / 2 + height, middleZ, .085, .062, diagonal, 0, stairAngle);
+    }
+  }
+}
+
 /** The pivot is the cell centre at ground level for every part. Ghosts can
  * replace the material on each mesh of a clone while preserving its pivot. */
 export function buildKitPart(kind: KitPart, turn: number): THREE.Group {
@@ -335,6 +406,7 @@ export function buildKitPart(kind: KitPart, turn: number): THREE.Group {
     case 'door': frame(b); entrance(b, accent); break;
     case 'window': frame(b); windowWall(b, accent); break;
     case 'roof': roof(b); break;
+    case 'stairs': stairs(b); break;
   }
   const material = new THREE.MeshStandardMaterial({
     vertexColors: true, roughness: kind === 'roof' ? .64 : .84, metalness: kind === 'roof' ? .21 : .035,

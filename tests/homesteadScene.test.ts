@@ -77,6 +77,30 @@ it('puts the counters on real terrain, gives the cabin a doorway, and retires ev
     expect(physics.raycast(new Vector3(60, 1, 27), new Vector3(1, 0, 0), 3)?.distance).toBeCloseTo(1.61, 1);
     scene.sync(h);
     expect(physics.world.colliders.len()).toBe(before);
+    // A complete two-storey room on the same playable old-town apron. Test
+    // the stock starter sequence while all of EastLine's real colliders exist.
+    const house = newHomestead();
+    const pad = scene.probe(house, feet, 'base', 66, 27, 0);
+    expect(pad.reason).toBe('');
+    for (const [kind, turn, level] of [
+      ['base', 0, 0],
+      ['door', 0, 0],
+      ['wall', 2, 0],
+      ['terrace', 0, 0],
+      ['stairs', 2, 0],
+      ['door', 2, 1],
+      ['wall', 0, 1],
+      ['roof', 0, 1],
+    ] as const) {
+      const op = { kind, at: { ...pad.at, turn }, level };
+      expect(scene.kitObstruction(house, op, feet), kind).toBe('');
+      expect(editKit(house, op, feet), kind).toBe('');
+      scene.sync(house);
+    }
+    expect(scene.canArrive(campPorts(house)[0].at)).toBe(true);
+    scene.sync(h);
+    expect(physics.world.colliders.len()).toBe(before);
+
     expect(place(h, 'shelter', site.at, feet)).toBe('');
     scene.sync(h);
     scene.sync(h);

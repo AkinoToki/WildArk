@@ -131,4 +131,23 @@ describe('Field house kit', () => {
       expect(solid.d).toBe(3.5);
     }
   });
+
+  it('batches the eighteen treads and rails around their single continuous walking surface', () => {
+    const stairs = buildKitPart('stairs', 0);
+    const bounds = new THREE.Box3().setFromObject(stairs, true);
+    expect(bounds.min.z).toBeCloseTo(1.75);
+    expect(bounds.max.z).toBeCloseTo(6.9, 1);
+    expect(bounds.min.y).toBeCloseTo(0);
+    expect(stairs.children).toHaveLength(1);
+    const [landing, slope] = kitSolids('stairs', 0);
+    expect(landing.y + landing.h / 2).toBeCloseTo(2.8);
+    expect(slope.roll).toBeCloseTo(Math.atan2(2.8, 4.5));
+    for (let step = 0; step < 18; step++) {
+      const z = 2.4 + (step + .5) * .25;
+      const down = new THREE.Raycaster(new THREE.Vector3(0, 5, z), new THREE.Vector3(0, -1, 0));
+      const visible = down.intersectObject(stairs, true)[0].point.y;
+      const supported = slope.y + slope.h / (2 * Math.cos(slope.roll)) - (z - slope.z) * Math.tan(slope.roll);
+      expect(visible).toBeCloseTo(supported, 4);
+    }
+  });
 });
