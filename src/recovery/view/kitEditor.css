@@ -1,0 +1,97 @@
+/* The level control belongs to the house palette. The work area stays clear for picking. */
+.wa-fielddesk aside .kit-levels {
+  gap: 4px;
+  padding: 0;
+}
+.wa-fielddesk .kit-levels button {
+  min-height: 34px;
+  gap: 6px;
+  padding: 5px;
+  justify-content: center;
+  white-space: nowrap;
+  background: #14252a;
+  color: var(--frost);
+}
+.wa-fielddesk .kit-levels button[aria-pressed='true'] {
+  background: var(--mint);
+  color: #132828;
+}
+.wa-fielddesk aside .kit-levels svg {
+  width: 18px;
+}
+.wa-fielddesk aside .kit-levels span {
+  font: 600 11px var(--font-ui);
+  margin-left: 4px;
+  white-space: nowrap;
+}
+.wa-fielddesk aside .kit-levels kbd {
+  display: inline-block;
+  padding: 2px 4px;
+}
+.wa-fielddesk aside .kit-route {
+  justify-content: center;
+  padding: 3px 0 5px;
+  color: var(--mint);
+  font-size: 11px;
+}
+.wa-fielddesk [data-part].kit-return {
+  color: var(--frost);
+  background: #16272ca8;
+  border-style: dashed;
+}
+.wa-fielddesk [data-part].kit-return b::after {
+  content: '一层';
+  display: inline-block;
+  margin-left: 5px;
+  padding: 1px 3px;
+  background: #2a4849;
+  font-size: 10px;
+  color: var(--mint);
+}
+@media (min-width: 611px) {
+  .wa-fielddesk [data-palette='house'] [data-cap]::before {
+    content: '地基 ';
+    font: 600 11px var(--font-ui);
+  }
+}
+@media (max-height: 680px) {
+  .wa-fielddesk aside[data-palette='house'] {
+    padding-block: 7px;
+    gap: 3px;
+  }
+  .wa-fielddesk [data-palette='house'] > div:first-child {
+    padding-bottom: 0;
+  }
+  .wa-fielddesk [data-palette='house'] [data-part] {
+    padding-block: 2px;
+    min-height: 41px;
+  }
+  .wa-fielddesk [data-palette='house'] [data-part] small {
+    margin-top: 0;
+  }
+}
+@media (max-height: 560px) {
+  .wa-fielddesk aside .kit-route {
+    display: none;
+  }
+  .wa-fielddesk [data-palette='house'] > div:first-child {
+    display: none;
+  }
+  .wa-fielddesk[data-view='house'] .field-prompt small {
+    display: block;
+    margin-top: 2px;
+    font-size: 10px;
+  }
+}
+@media (max-width: 610px) {
+  .wa-fielddesk aside .kit-levels span {
+    display: none;
+  }
+  .wa-fielddesk aside .kit-route {
+    text-align: center;
+    line-height: 1.35;
+  }
+  .wa-fielddesk [data-palette='house'] [data-part] {
+    padding-inline: 5px;
+  }
+}
