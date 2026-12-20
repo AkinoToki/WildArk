@@ -189,3 +189,11 @@
 @media(prefers-reduced-motion:reduce) {
   .wa-title,.wa-deploy-btn { transition:none !important; }
 }
+@media(max-width:640px) {
+  .wa-records div[data-mode=recovery] { display:none; }
+}
+@media(max-height:625px) and (min-width:641px) {
+  .wa-title .wa-deploy-btn { height:clamp(32px,9.5vh,48px); }
+  .wa-title-panel .wa-kicker { margin:5px 0 10px; }
+  .wa-deploy-btn span { font-size:10px; }
+}

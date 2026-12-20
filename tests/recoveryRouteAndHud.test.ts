@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chooseRoute, waypoint, type RouteState } from '../src/ui/FieldRoute';
+import { advanceTracking, chooseRoute, waypoint, type RouteState } from '../src/ui/FieldRoute';
 import { HighlandTrials } from '../src/sandbox/HighlandTrials';
 import { LakeTrial } from '../src/sandbox/LakeTrial';
 
@@ -24,6 +24,27 @@ function baseRouteState(): RouteState {
 }
 
 describe('R04 / A09: voluntary R-01 route integration without disturbing legacy objectives', () => {
+  it('continues a pinned R-01 to R-02 only after irrigation, and releases it after cooking', () => {
+    const feet = { x: 53.48, y: 0, z: 1.32 };
+    const pump = { x: 52.5, y: 0, z: 5.8 };
+    const field = { x: 52.5, y: 0, z: 15 };
+    const state = {
+      ...baseRouteState(),
+      recovery: { point: pump, tip: '打开水泵', done: false, stageLabel: '供水', waterMl: 0, targetMl: 10000 },
+      garden: { point: field, tip: '播种', done: false },
+    };
+    expect(advanceTracking('recovery', state, feet)).toBe('recovery');
+    expect(waypoint('garden', state, feet).point).toBe(pump);
+    state.recovery.done = true;
+    expect(advanceTracking('recovery', state, feet)).toBe('garden');
+    expect(advanceTracking('free', state, feet)).toBe('free');
+    expect(chooseRoute('auto', null, state, feet)?.stop).toBe('lake');
+    expect(chooseRoute('garden', null, state, feet)).toMatchObject({ code: 'R-02', tip: '播种', point: field });
+    state.garden.done = true;
+    expect(advanceTracking('garden', state, feet)).toBe('auto');
+    expect(advanceTracking('recovery', state, feet)).toBe('auto');
+  });
+
   it('keeps legacy auto-route order intact while allowing explicit R-01 tracking', () => {
     const state: RouteState = {
       ...baseRouteState(),
@@ -50,8 +71,8 @@ describe('R04 / A09: voluntary R-01 route integration without disturbing legacy 
 
     // Once firstIrrigation completes, waypoint marks done and returns to auto
     state.recovery = {
-      point: { x: 83, y: 13.5, z: 12 },
-      tip: '第一畦苗床已通水 10.0 L · 去树庭屋顶试种',
+      point: { x: 52.5, y: 0, z: 15 },
+      tip: '第一畦苗床已通水 10.0 L · 沿水渠前往复种田',
       done: true,
       stageLabel: '已通水',
       waterMl: 10000,

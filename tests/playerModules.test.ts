@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PerspectiveCamera, Scene } from 'three';
+import { Group, PerspectiveCamera, Scene, Vector3 } from 'three';
 import { EnergyCircuit } from '../src/arts/EnergyCircuit';
 import type { InputSnapshot } from '../src/core/InputManager';
 import { SoundSynth } from '../src/core/SoundSynth';
@@ -29,6 +29,44 @@ beforeEach(async () => {
   player.position.set(0,0,0);
 });
 afterEach(() => physics.world.free());
+
+describe('Maple honey field ration', () => {
+  const sprint = { ...idle, moveX: 1, sprint: true };
+
+  it('adds 15% to ordinary ground sprints and returns to base speed when it expires', () => {
+    function run() {
+      for (let i = 0; i < 30; i++) player.update(1/60, sprint, false);
+      return player.velocity.x;
+    }
+    expect(run()).toBeCloseTo(12.2);
+    player.fieldRation = true;
+    expect(run()).toBeCloseTo(12.2 * 1.15);
+    player.fieldRation = false;
+    expect(run()).toBeCloseTo(12.2);
+  });
+
+  it.each(['walk', 'crouching', 'airborne', 'riding', 'gliding', 'locked', 'ice'] as const)(
+    'does not affect %s movement', mode => {
+      const target = mode === 'locked'
+        ? physics.addStaticBox(new Vector3(0,1,-6), new Vector3(1,1,1), new Group(), 'target', ['CombatUnit']) : null;
+      if (mode === 'ice') physics.spawnSurfacePatch('ice_slide', new Vector3(), new Vector3(0,1,0), 3);
+      physics.world.updateSceneQueries();
+      function speed(buff: boolean) {
+        player.resetPosition();
+        player.position.set(0, 0, 0);
+        player.fieldRation = buff;
+        player.lockedTarget = target;
+        if (mode === 'airborne' || mode === 'gliding' || mode === 'riding') player.position.y = 5;
+        if (mode !== 'locked' && mode !== 'walk' && mode !== 'ice') player.locomotion = mode;
+        player.update(1/60, { ...sprint, sprint: mode !== 'walk' }, false);
+        expect(player.lockedTarget).toBe(target);
+        return player.velocity.x;
+      }
+      const normal = speed(false);
+      expect(normal).toBeGreaterThan(0);
+      expect(speed(true)).toBeCloseTo(normal, 8);
+    });
+});
 
 describe('Player input order', () => {
   it('keeps moving while the phase wheel blocks mouse look and cast release', () => {

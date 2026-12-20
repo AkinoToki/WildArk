@@ -37,14 +37,14 @@ export function mountRoutes(panel:HTMLElement, select:(id:Tracking)=>void) {
     nav.scrollTop=0;
     nav.querySelector('.wa-east-route')!.innerHTML=state.east ? lineMap(state.east,feet,state.trail,mode==='passage') : '';
     nav.querySelector('span')!.textContent = '本次信标　'+[t.lake,t.rift,t.tower].filter(Boolean).length+' / 3';
-    nav.querySelector('.wa-routes')!.innerHTML = ids.map(id=>{
+    nav.querySelector('.wa-routes')!.innerHTML = ids.filter(id=>id!=='garden' || state.recovery?.done).map(id=>{
       const stop = waypoint(id,state,feet);
       const dist = routeReading(feet,stop.point,0).distance;
       const {hits,peakSpeed}=state.bowling;
       const detail=id==='east' && state.east ? '本次 '+state.east.found.size+'/4　'+(stop.done?'屋顶已开花':stop.name) :
         id==='passage' && state.trail ? (stop.done?'东线落地按 P 观鲸':
           '航标 '+state.trail.count+'/3　'+(state.trail.unlocked?'P 观鲸':stop.name)) :
-        id==='recovery' && state.recovery ? (stop.done?'已通水 10.0 L · 去树庭屋顶试种':
+        id==='recovery' && state.recovery ? (stop.done?'已通水 10.0 L · 南侧林田已复苏':
           state.recovery.stageLabel+' · '+(state.recovery.waterMl/1000).toFixed(1)+'/10.0 L') :
         id==='slope' && hits>0 ? '最佳 '+hits+'/3 · '+peakSpeed.toFixed(1)+' m/s' : stop.tip;
       const locked = id==='sky' && !state.flight;

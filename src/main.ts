@@ -40,7 +40,7 @@ import { OperatorSwitch } from './player/OperatorSwitch';
 import { PlayerController } from './player/PlayerController';
 import { LakeHud } from './ui/LakeHud';
 import { ContextHint } from './ui/ContextHint';
-import { waypoint } from './ui/FieldRoute';
+import { advanceTracking } from './ui/FieldRoute';
 import { DiscoveryCodex } from './ui/DiscoveryCodex';
 import { FlightHud } from './ui/FlightHud';
 import { HighlandHud } from './ui/HighlandHud';
@@ -257,7 +257,7 @@ async function bootstrap(): Promise<void> {
   }
   const eastHud=new EastHud(app);
   let east: EastLine | undefined;
-  let eastLoading=false, fromEast=false;
+  let eastLoading=false, fromEast=false, fromRecovery=false;
   // Keep the old title's first paint independent of the four new districts.
   function enterEast() {
     if(east || eastLoading) return;
@@ -290,9 +290,15 @@ async function bootstrap(): Promise<void> {
       else if (kind === 'ready') sound.playReady('cryo');
       else sound.playUiSwitch();
     },
-    onOpenBench: () => recoveryHud.openBench(),
+    onOpenBench: (tab, focus) => recoveryHud.openBench(tab, focus),
   });
   recoveryHud = new RecoveryHud(app, recovery);
+  const editorCamera = new THREE.PerspectiveCamera(31, camera.aspect, .1, 320);
+  const recoveryRecord = app.querySelector('#wa-recovery-record');
+  if (recoveryRecord && recovery.state.rewards.firstIrrigation) {
+    recoveryRecord.textContent = recovery.gardenGuidance().done ? '粮仓已开' : '枫蜜行粮';
+  }
+  window.addEventListener('pagehide', () => recovery?.flushSave());
 
   let astral: AstraArts | undefined;
   let astralHud: AstraArtsHud | undefined;
@@ -339,6 +345,7 @@ async function bootstrap(): Promise<void> {
     const recGuide = recovery!.routeGuidance(player.position);
     return {
       trials:highlands, lake:trial, east:journal, trail,
+      garden: recovery!.gardenGuidance(),
       recovery: { ...recGuide, waterMl: recovery!.state.seedbed.waterMl, targetMl: recovery!.state.seedbed.capacityMl },
       core:highlands.world.skyReward, sky:skyTarget, anchor:astraLanding,
       rotor:arena.rotor.mesh.position, wall:arena.riftWall.mesh.position,
@@ -439,6 +446,19 @@ async function bootstrap(): Promise<void> {
     player.setPhase('cryo');
   }
 
+  function startAtRecovery() {
+    player.position.set(53.48, 0, 1.32);
+    player.yaw = 0;
+    player.pitch = .17;
+    player.group.position.copy(player.position);
+    player.group.rotation.y = player.yaw;
+    player.setPhase('cryo');
+    camera.position.set(53.48, 3.7, 7.3);
+    camera.lookAt(53.48, 1.45, -1);
+    codex.tracking = !recovery!.state.rewards.firstIrrigation ? 'recovery'
+      : recovery!.gardenGuidance().done ? 'free' : 'garden';
+  }
+
   function startAtEast() {
     player.position.copy(eastStart);
     player.yaw=-.85;
@@ -461,18 +481,20 @@ async function bootstrap(): Promise<void> {
     // Keep title-screen lighting changes out of the field reaction log.
     hud.clearTransient();
     fromEast=start==='east';
+    fromRecovery=start==='recovery';
     void Promise.all([import('./player/FieldGuide'),modelUrl(adminUrl).then(url=>characterLoader.loadAsync(url))])
       .then(([{FieldGuide},asset])=>{
         guide=new FieldGuide(app,scene,asset,player,operatorLighting,start);
         if (guide.recruited) hud.pushLog('U　切换管理员');
       }).catch(error=>{ console.warn(error);hud.pushLog('管理员载入失败'); });
-    destination = start==='east'?'field':start;
+    destination = start==='east' || start==='recovery' ? 'field' : start;
     codex.tracking = start==='astra' ? 'free' : 'auto';
     player.flight.configure(destination,trial.online);
     player.group.visible = true;
     camera.fov = settings.fov;
     camera.updateProjectionMatrix();
-    if (fromEast) startAtEast();
+    if (fromRecovery) startAtRecovery();
+    else if (fromEast) startAtEast();
     else if (start === 'lake') startAtLake();
     else if (start === 'astra') startAtAstra(astra, player);
     else camera.position.set(.35, 4.55, 29.78);
@@ -482,6 +504,9 @@ async function bootstrap(): Promise<void> {
     sound.playUiSwitch();
     if (records.astraUnlocked) hud.pushLog('B　切换干员 · Astra 已解锁');
     if (fromEast) hud.pushLog(trail.unlocked?'P 观鲸　·　J 路线图':'给明年的信　·　找四只黄匣　J 候鲸航线');
+    if (fromRecovery) hud.pushLog(recovery?.state.rewards.firstIrrigation
+      ? '北侧洗矿 · 南侧林田　F 查看检修台　J 切换路线'
+      : '沿前方坡道下矿 · 用凝霜与动能破矿，F 拾取。J 可自由切换路线');
     if (start === 'field') hud.pushLog('WASD 移动　J 选择路线　H 查看操作');
     if (start === 'astra') hud.pushLog('星矢贴身时按 Space 闪避，或用凝霜打断蓄力');
     if (recovery?.loadWarning) hud.pushLog(recovery.loadWarning);
@@ -530,6 +555,11 @@ async function bootstrap(): Promise<void> {
       input.exitLock();
     } else if (restoreLook) input.requestLock();
     hud.setRelockPrompt(!open && !codex.open && !graphics.open && !recoveryHud.open && !input.isPointerLocked());
+  };
+  let beforeTrial = codex.tracking;
+  recoveryHud.onTrialChange = active => {
+    if (active) beforeTrial = codex.tracking;
+    codex.tracking = active ? 'garden' : beforeTrial;
   };
   recoveryHud.onToggle = open => {
     input.clearHeldInputs();
@@ -587,6 +617,13 @@ async function bootstrap(): Promise<void> {
     // Reading should never cost the operator a hit or run down a timed relay.
     if (codex.open || (graphics.open && !hud.isTitleVisible())) {
       if (redraw) draw(0);
+      queueFrame();
+      return;
+    }
+    // Editing freezes both simulations and leaves the player's view untouched.
+    if (recoveryHud.editor.active) {
+      recoveryHud.editor.frame(editorCamera);
+      draw(elapsed, editorCamera);
       queueFrame();
       return;
     }
@@ -697,6 +734,7 @@ async function bootstrap(): Promise<void> {
       resetArena(true);
       player.resetPosition();
       player.flight.configure(destination,trial.online);
+      if (fromRecovery) startAtRecovery();
       if (fromEast) startAtEast();
       if (destination === 'lake') startAtLake();
       if (destination === 'astra') startAtAstra(astra, player);
@@ -751,6 +789,7 @@ async function bootstrap(): Promise<void> {
 
     const poseDt = feedback.beginFrame(rawDt, worldScale < 1 || player.locomotion === 'defeated');
     effects?.flashes.update(scaledDt, rawDt);
+    player.fieldRation = !astra.engaged && (recovery!.state.ecology?.buffTicks ?? 0) > 0;
     player.update(rawDt, snap, wheelOpen, poseDt);
     astral?.prepare(scaledDt,snap);
     operators.update(poseDt, feedback.operatorLight(atmosphere.liveSunColor, player.position), rig);
@@ -905,13 +944,13 @@ async function bootstrap(): Promise<void> {
     }
     const nearYard = player.position.x >= 36 && player.position.x <= 64 &&
       player.position.z >= -46 && player.position.z <= 22;
-    const showRecMonitor = nearYard || codex.tracking === 'recovery' ||
+    const showRecMonitor = nearYard || codex.tracking === 'recovery' || codex.tracking === 'garden' ||
       !!recovery!.state.bench.activeJob || recovery!.state.pump.lastReason === 'RUNNING';
     recoveryHud.update(recCandidate, showRecMonitor && !cutaway && !wheelOpen && alive, !hud.isTitleVisible());
 
     const route = routeState();
     const pin = codex.tracking;
-    if (pin!=='auto' && pin!=='free' && waypoint(pin,route,player.position).done) codex.tracking='auto';
+    codex.tracking = advanceTracking(pin, route, player.position);
     const canGuide = !cutaway && !wheelOpen && !astra.pending && !fighting && alive;
     const atLane = canGuide && inBowlingLane(player.position) &&
       (pin==='slope' || pin==='auto' || pin==='free' || arena.bowling.canReset(player));

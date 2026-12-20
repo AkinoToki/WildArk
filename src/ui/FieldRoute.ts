@@ -7,7 +7,8 @@ import type { CompassLandmark } from '../sandbox/SandboxArena';
 
 type Point = Readonly<{x:number; y:number; z:number}>;
 export const stops = {
-  east:['E-01','东线旧城'], passage:['W-01','候鲸航线'], recovery:['R-01','首泵复苏'],
+  east:['E-01','东线旧城'], passage:['W-01','候鲸航线'],
+  recovery:['R-01','首泵复苏'], garden:['R-02','枫蜜行粮'],
   lake:['Z-02','寒湖复航'], golf:['Z-01','裂谷爆破'], tower:['Z-04','观测风车'],
   slope:['Z-03','冰道保龄球'], combat:['Z-05','奇点遭遇'], sky:['SKY','浮空残骸'],
 } as const;
@@ -19,6 +20,7 @@ export interface RouteState {
   east?: Letters;
   trail?: WhaleTrail;
   recovery?: { point: Point; tip: string; done: boolean; stageLabel: string; waterMl: number; targetMl: number };
+  garden?: { point: Point; tip: string; done: boolean };
   core: HighlandTrials['world']['skyReward'];
   sky: Point;
   anchor:Point;
@@ -59,6 +61,11 @@ export function waypoint(stop:Stop, state:RouteState, feet:Point): Waypoint {
       const step=eastGuide(book,feet);
       return {stop,...step,done:book.complete};
     }
+    case 'garden': {
+      const garden = state.garden;
+      if (garden && state.recovery?.done) return target(garden.point, garden.tip, garden.done);
+      return target(state.recovery?.point ?? { x: 52.5, y: 0, z: 12.2 }, '先给第一畦苗床通水');
+    }
     case 'recovery': {
       const rec = state.recovery;
       if (!rec) return target({ x: 52.8, y: 0, z: 5.8 }, '前往 07 号站检修院与短矿硐');
@@ -90,6 +97,12 @@ export function waypoint(stop:Stop, state:RouteState, feet:Point): Waypoint {
     case 'combat':
       return target(state.anchor,state.bossActive ? '返回战区继续挑战' : state.bossWon ? '回到蓝色晶体旁按 F 再战' : '靠近蓝色晶体，按 F 挑战 Astra');
   }
+}
+
+/** Only an explicit recovery route continues to the garden after irrigation. */
+export function advanceTracking(mode:Tracking, state:RouteState, feet:Point): Tracking {
+  if (mode==='auto' || mode==='free' || !waypoint(mode,state,feet).done) return mode;
+  return mode==='recovery' && state.garden && !state.garden.done ? 'garden' : 'auto';
 }
 
 export function chooseRoute(mode:Tracking, region: Stop | null, state:RouteState, feet:Point) {

@@ -11,7 +11,7 @@ function setup() {
   doc.activeElement = doc.body;
   vi.stubGlobal('document',doc);
   vi.stubGlobal('window',globalThis);
-  const buttons = ['field','lake','east','astra'].map(() => ({
+  const buttons = ['field','lake','east','astra','recovery'].map(() => ({
     disabled:true, current:'', onfocus() {}, onclick() {}, onpointerleave() {},
     onpointerenter(_e:{pointerType:string}) {},
     setAttribute(key:string,value:string) { if (key === 'aria-current') this.current = value; },
@@ -63,12 +63,23 @@ describe('live destination previews', () => {
     astra.onpointerenter({pointerType:'mouse'});
     vi.advanceTimersByTime(250);
     expect(desk.preview).toBe('astra');
-    expect(buttons.map(b=>b.current)).toEqual(['false','false','false','true']);
+    expect(buttons.map(b=>b.current)).toEqual(['false','false','false','true','false']);
     expect(rows[3].classList.toggle).toHaveBeenLastCalledWith('current',true);
     expect(start).not.toHaveBeenCalled();
     lake.onpointerenter({pointerType:'mouse'});
     lake.click();
     expect(start).toHaveBeenCalledExactlyOnceWith('lake');
+  });
+
+  it('shares the east preview with the yard but deploys to the yard', () => {
+    const {desk,buttons,press,rows,start,doc} = setup();
+    desk.complete();
+    press('ArrowUp');
+    expect(doc.activeElement).toBe(buttons[4]);
+    expect(rows[4].classList.toggle).toHaveBeenLastCalledWith('current',true);
+    expect(desk.preview).toBe('east');
+    buttons[4].click();
+    expect(start).toHaveBeenCalledExactlyOnceWith('recovery');
   });
 
   it('syncs focus when changing input and leaves Tab, other modes and dialogs alone', () => {
@@ -78,7 +89,9 @@ describe('live destination previews', () => {
     desk.complete();
     expect(press('Tab')).toBe(false);
     expect(press('ArrowUp')).toBe(true);
+    expect(press('ArrowUp')).toBe(true);
     expect(desk.preview).toBe('astra');
+    press('ArrowDown');
     press('ArrowDown');
     expect(doc.activeElement).toBe(buttons[0]);
     buttons[1].onpointerenter({pointerType:'mouse'});
