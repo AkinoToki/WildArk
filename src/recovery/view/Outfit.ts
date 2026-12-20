@@ -14,6 +14,7 @@ import type { RecoverySnapshot, Vec3Like } from '../sim/types';
 import { byFactory } from '../sim/fieldTrade';
 
 const icons: Record<Structure, string> = {
+  warehouse: 'M3 26V10l13-6 13 6v16H3M7 26V13h18v13M7 17h18M7 21h11M14 8h4M20 21h5',
   shelter: 'M3 15 16 5l13 10M6 13v14h20V13M12 27V16h8v11M9 11h14M6 24h6m8 0h6',
   plot: 'M3 19l13-5 13 5-13 5zM3 19v5l13 5 13-5v-5M16 24v5M16 18V9m0 4C8 13 8 7 8 7s8 0 8 6zm0-3c0-6 8-6 8-6s0 6-8 6',
   maple: 'M16 30V14m-5 1 5 6 6-8M14 22Q1 23 6 14q-1-6 5-6 5-10 10 0 6 0 5 7 5 8-8 7M10 30h12',

@@ -6,7 +6,7 @@ import { FreightDesk } from '../src/recovery/view/FreightDesk';
 
 // The game mounts a fresh child inside .field-paper on every edit. Exercise the
 // delegated actions through that child, keeping the real freight simulation.
-function fixture() {
+function fixture(onPlan?: () => void) {
   const h = newHomestead();
   const ports = freightPorts(h);
   const feet = { ...ports[0].at };
@@ -26,7 +26,7 @@ function fixture() {
   const desk = new FreightDesk((message) => {
     changes.push(message);
     render();
-  }, (at, name) => pins.push({ at, name }));
+  }, (at, name) => pins.push({ at, name }), onPlan);
   function button(action: string, value?: string) {
     return paper.innerHTML.match(/<button\b[^>]*>/g)?.find(tag =>
       tag.includes(`data-freight="${action}"`) && (!value || tag.includes(`data-value="${value}"`)));
@@ -47,6 +47,16 @@ function fixture() {
 }
 
 describe('Freight desk', () => {
+  it('branches into the player planner without accepting a trade or paying for it', () => {
+    let visited = 0;
+    const { h, click, changes } = fixture(() => visited++);
+    const initial = structuredClone(h);
+    click('plan');
+    expect(visited).toBe(1);
+    expect(h).toEqual(initial);
+    expect(changes).toEqual([]);
+  });
+
   it('previews costs, bonuses and an unavailable second trade at the same station without dispatching', () => {
     const { h, paper, click, button, changes, render } = fixture();
     expect(paper.innerHTML).toContain('界面内暂停计时');

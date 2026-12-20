@@ -1,4 +1,5 @@
 import { FACTORY_CONFIG, type FactoryLine, type FactoryState, type MachineKind } from '../sim/factory';
+import { machinePortId } from '../sim/industrialPorts';
 
 const STAGES: [MachineKind, string][] = [
   ['drill', '浅钻'], ['mill', '破碎'], ['wash', '洗矿'], ['furnace', '电炉'], ['outBin', '总仓'],
@@ -19,6 +20,8 @@ class LineCard {
   private readonly pause = document.createElement('button');
   private readonly press = document.createElement('button');
   private readonly collect = document.createElement('button');
+  private readonly supply = document.createElement('button');
+  private readonly dispatch = document.createElement('button');
   private readonly stages = new Map<MachineKind, HTMLElement>();
 
   constructor(id: string) {
@@ -42,19 +45,26 @@ class LineCard {
     this.output.dataset.ref = 'line-output';
     const actions = document.createElement('div');
     actions.className = 'wa-rec-actions';
-    for (const [key, button] of Object.entries({ pause: this.pause, brick: this.press, collect: this.collect })) {
+    for (const [key, button] of Object.entries({ pause: this.pause, brick: this.press, collect: this.collect, supply: this.supply, dispatch: this.dispatch })) {
       button.type = 'button';
       button.dataset.action = 'fac_line_' + key;
       button.dataset.lineId = id;
       actions.append(button);
     }
     this.collect.textContent = '领取本线';
+    this.supply.textContent = '运入矿料 ↗';
+    this.dispatch.textContent = '配送成品 ↗';
     this.element.append(head, flow, this.status, this.stock, this.output, actions);
   }
 
   public sync(factory: FactoryState, line: FactoryLine, multiple: boolean): void {
     const { paused, diagnosis, buffers, allocatedW, requestedW, waterBufferMl } = line;
     const devices = factory.machines.filter((m) => line.machineIds.includes(m.id));
+    for (const [button, kind] of [[this.supply, 'mill'], [this.dispatch, 'outBin']] as const) {
+      const port = devices.find(m => m.kind === kind);
+      button.hidden = !port;
+      if (port && button.dataset.port !== machinePortId(port)) button.dataset.port = machinePortId(port);
+    }
     const binCount = devices.filter((m) => m.kind === 'tailBin').length;
     const press = devices.some((m) => m.kind === 'brickPress');
     const wash = devices.find((m) => m.kind === 'wash');

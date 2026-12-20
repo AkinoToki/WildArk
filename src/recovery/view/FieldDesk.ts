@@ -1,3 +1,5 @@
+import { NetworkDesk } from './NetworkDesk';
+import { occupiedPort } from '../sim/distributionTypes';
 import { KitEditor, kitPalette } from './KitEditor';
 import { Loadout } from './Loadout';
 import { FreightDesk } from './FreightDesk';
@@ -34,12 +36,13 @@ import { atlas, destinations, type Destination } from './FieldAtlas';
 import { catalogue, updateCatalogue, inventoryStrip, tradePanel } from './Outfit';
 import './fieldDesk.css';
 
-type Mode = 'build' | 'house' | 'atlas' | 'trade' | 'pack' | 'freight';
+type Mode = 'build' | 'house' | 'atlas' | 'trade' | 'pack' | 'freight' | 'network';
 const views: Record<Mode, string> = {
   build: '野外建造',
   house: '房屋拼装',
   atlas: '踏勘地图',
   freight: '跨区货运',
+  network: '物流规划',
   pack: '背包装备',
   trade: '物资调拨',
 };
@@ -78,6 +81,8 @@ export class FieldDesk {
   private readonly workCentre = new T.Vector3();
   private readonly floor: HTMLElement;
   private readonly kit: KitEditor;
+  private readonly planner: NetworkDesk;
+  private socket?: Destination;
   private readonly manifest: FreightDesk;
   private readonly loadout: Loadout;
   private selected: Structure = 'shelter';
@@ -104,6 +109,7 @@ export class FieldDesk {
     return (this.controller.state.homestead ??= newHomestead());
   }
   get goal(): Destination | undefined {
+    if (this.socket && this.pin === this.socket.key) return this.socket;
     return this.pin ? destinations(this.h).find((p) => p.key === this.pin) : undefined;
   }
   private get feet() {
@@ -142,7 +148,24 @@ export class FieldDesk {
           spots.find((s) => s.name === name)?.key ?? spots.sort((a, b) => flat(at, a) - flat(at, b))[0].key;
         this.close();
       },
+      () => this.switchMode('network'),
     );
+    this.planner = new NetworkDesk(
+      (msg) => this.changed(msg),
+      (port) => {
+        const target = destinations(this.h).find((p) => p.name === port.name);
+        this.pin = target?.key ?? 'factory-' + port.id;
+        this.socket = target ? undefined : { ...port.at, name: port.name, key: this.pin };
+        this.close();
+      },
+      () => {
+        if (!this.canBuild) return this.flash('请先在地表站稳');
+        this.selected = 'warehouse';
+        this.switchMode('build');
+      },
+    );
+    // Keep form and chart keystrokes inside the panel, away from combat bindings.
+    ui.addEventListener('keydown', (e) => e.stopPropagation());
     this.loadout = new Loadout(
       (msg) => this.changed(msg),
       (mode, kind) => {
@@ -156,7 +179,7 @@ export class FieldDesk {
     });
     ui.addEventListener('click', (e) => {
       const target = (e.target as Element).closest<HTMLElement>(
-        '[data-mode],[data-do],[data-part],[data-kit],[data-pin],[data-trade],[data-travel]',
+        '[data-mode],[data-do],[data-level],[data-part],[data-kit],[data-pin],[data-trade],[data-travel]',
       );
       if (target) this.action(target.dataset);
     });
@@ -188,13 +211,20 @@ export class FieldDesk {
       'keydown',
       (e) => {
         if (!this.active) return;
+        if (
+          this.mode === 'network' &&
+          !['Escape', 'KeyL', 'KeyI', 'KeyO', 'KeyK'].includes(e.code) &&
+          e.target instanceof Element &&
+          ui.contains(e.target)
+        )
+          return;
         e.stopImmediatePropagation();
         if (e.code === 'Tab' || e.ctrlKey || e.metaKey || e.altKey) return;
         if (e.code === 'Enter' && document.activeElement instanceof HTMLButtonElement) return;
         e.preventDefault();
         if (e.repeat && !e.code.startsWith('Arrow')) return;
         if (e.code === 'KeyK' || e.code === 'KeyL') {
-          const next = e.code === 'KeyK' ? 'pack' : 'freight';
+          const next = e.code === 'KeyK' ? 'pack' : e.shiftKey ? 'network' : 'freight';
           if (this.mode === next) this.close();
           else this.switchMode(next);
           return;
@@ -216,6 +246,7 @@ export class FieldDesk {
         const i = Number(e.code.replace('Digit', '')) - 1;
         if (i >= 0 && this.mode === 'house') this.kit.number(i);
         else if (kinds[i]) this.choose(kinds[i]);
+        else if (this.mode === 'house' && e.code === 'KeyB') this.kit.toggleLevel();
         else if (e.code === 'KeyR') this.rotate();
         else if (e.code === 'KeyX') this.togglePack();
         else if (e.code === 'KeyE' || e.code === 'KeyQ') this.rotateView(e.code === 'KeyE' ? 1 : -1);
@@ -239,7 +270,7 @@ export class FieldDesk {
     this.pin = '';
     this.scene.clearPreview();
   }
-  open(mode: Mode = 'build') {
+  open(mode: Mode = 'build', portId?: string) {
     if (this.active) return;
     this.remove = false;
     this.zoom = 1;
@@ -248,7 +279,7 @@ export class FieldDesk {
     this.panel.showModal();
     this.panel.focus();
     this.scene.sync(this.h);
-    this.switchMode(mode);
+    this.switchMode(mode, portId);
   }
   close() {
     if (!this.active) return;
@@ -268,7 +299,9 @@ export class FieldDesk {
     const target = (this.mode === 'house' ? this.workCentre : this.feet).clone();
     target.y += 0.2;
     const v = new T.Vector3(0, 13.6, 8.8)
-      .multiplyScalar(this.zoom)
+      .multiplyScalar(
+        this.zoom * (this.mode === 'house' ? Math.max(1, (0.92 * h) / Math.max(1, rect.width)) : 1),
+      )
       .applyAxisAngle(T.Object3D.DEFAULT_UP, this.orbit);
     this.camera.position.copy(target).add(v);
     this.camera.lookAt(target);
@@ -306,7 +339,7 @@ export class FieldDesk {
   get canBuild() {
     return this.feet.y >= -0.12 && ['grounded', 'crouching'].includes(this.player.locomotion);
   }
-  private switchMode(mode: Mode) {
+  private switchMode(mode: Mode, portId?: string) {
     if ((mode === 'build' || mode === 'house') && !this.canBuild) {
       this.flash('请先在地表站稳，再切换至野外建造');
       return;
@@ -319,13 +352,16 @@ export class FieldDesk {
       .forEach((el) => (el.hidden = el.dataset.palette !== mode));
     if (mode === 'house') {
       this.kit.begin();
-      this.workCentre.copy(this.feet).lerp(this.cursor, 0.46);
+      this.workCentre.copy(this.feet).lerp(this.cursor, 0.88);
+      this.workCentre.y += 2.1;
+      this.zoom = 1.15;
     }
+    if (mode === 'network') this.planner.reset(portId);
     if (mode === 'build') this.suggestSite();
     this.el('.field-paper').scrollTop = 0;
     this.el('.field-keys').textContent =
       mode === 'house'
-        ? '左键或空格安装　·　右键拆除　·　R 换边　·　Q / E 环绕　·　滚轮缩放'
+        ? '空格 / 左键安装　·　右键拆除　·　B 切层　·　R 换边　·　Q / E 环绕　·　滚轮缩放'
         : '左键放置　·　右键收纳　·　方向键微调　·　Q / E 环绕　·　滚轮缩放';
     this.panel
       .querySelectorAll<HTMLElement>('[data-mode]')
@@ -341,6 +377,7 @@ export class FieldDesk {
     if (d.mode) this.switchMode(d.mode as Mode);
     if (d.kit) this.choose(d.kit as Structure);
     if (d.part) this.kit.choose(d.part as Part);
+    if (d.level !== undefined) this.kit.setLevel(d.level === '1' ? 1 : 0);
     if (d.pin) {
       this.pin = d.pin === this.pin ? '' : d.pin;
       if (this.pin) this.close();
@@ -398,7 +435,7 @@ export class FieldDesk {
     if (!this.building) return;
     this.aim.set((e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2);
     this.ray.setFromCamera(this.aim, this.camera);
-    this.plane.constant = -this.feet.y;
+    this.plane.constant = -(this.feet.y + (this.mode === 'house' ? this.kit.aimHeight : 0));
     if (!this.ray.ray.intersectPlane(this.plane, this.cursor)) return;
     if (this.mode === 'house') {
       const remove = this.remove;
@@ -436,6 +473,8 @@ export class FieldDesk {
     if (this.mode === 'house') return this.kit.paint();
     if (this.mode === 'pack')
       return this.loadout.render(this.el('.field-paper'), this.controller.state, this.h);
+    if (this.mode === 'network')
+      return this.planner.render(this.el('.field-paper'), this.controller.state, this.feet);
     if (this.mode === 'freight') return this.manifest.render(this.el('.field-paper'), this.h, this.feet);
     if (this.building) {
       updateCatalogue(this.panel, this.h, this.selected, this.remove);
@@ -448,6 +487,11 @@ export class FieldDesk {
           : tradePanel(this.controller.state, this.h, this.feet);
     }
   }
+  private packError(p: Piece) {
+    const id = (p.kind === 'warehouse' ? 'store:' : 'camp:') + p.id;
+    if (occupiedPort(this.h, id)) return '请先取空仓库并移除相关物流线路';
+    return freightUsesCamp(this.h, p.id) ? '请先结束此处货运并收货' : '';
+  }
   private refresh() {
     if (this.mode === 'house') return this.kit.refresh();
     const { x, z } = this.cursor;
@@ -459,15 +503,10 @@ export class FieldDesk {
       this.el('.field-prompt').classList.remove('warn');
       this.toPack = this.scene.pick(this.h, x, z);
       const p = this.toPack;
-      button.disabled = !p?.at || flat(p.at, this.feet) > reach(this.h) || freightUsesCamp(this.h, p.id);
+      button.disabled = !p?.at || flat(p.at, this.feet) > reach(this.h) || !!this.packError(p);
       if (p?.at) this.scene.previewAt(p.kind, p.at, button.disabled, true);
       else this.scene.clearPreview();
-      title.textContent =
-        p && freightUsesCamp(this.h, p.id)
-          ? '请先结束此处货运并收货'
-          : p
-            ? recipes[p.kind].name
-            : '选择要搬迁的设施';
+      title.textContent = p ? this.packError(p) || recipes[p.kind].name : '选择要搬迁的设施';
       sub.textContent = '收纳保留生长进度与存水。再次选择同类设施即可重放。';
       button.textContent = '收进行囊';
       return;
@@ -526,9 +565,7 @@ export class FieldDesk {
     if (this.remove) {
       const p = this.toPack;
       if (!p || !pack(this.h, p.id, this.feet)) {
-        this.flash(
-          p && freightUsesCamp(this.h, p.id) ? '请先结束此处货运并收货' : '请在施工范围内选择自己的设施',
-        );
+        this.flash((p && this.packError(p)) || '请在施工范围内选择自己的设施');
         return;
       }
       this.remove = false;

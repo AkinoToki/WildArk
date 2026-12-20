@@ -580,6 +580,7 @@
   margin-right: 5px;
 }
 .wa-fielddesk[data-view='pack'] .field-status,
+.wa-fielddesk[data-view='network'] .field-status,
 .wa-fielddesk[data-view='freight'] .field-status {
   top: auto;
   bottom: 14px;
@@ -612,5 +613,33 @@
   }
   .wa-fielddesk nav button {
     padding: 5px;
+  }
+}
+
+@media (max-width: 1050px) {
+  .wa-fielddesk > header div span {
+    display: none;
+  }
+  .wa-fielddesk > header nav button {
+    padding-inline: clamp(4px, 0.9vw, 10px);
+  }
+}
+@media (max-width: 640px) {
+  .wa-fielddesk > header nav {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    flex: 1;
+  }
+  .wa-fielddesk > header nav button {
+    padding: 4px 1px;
+    font-size: 11px;
+  }
+  .wa-fielddesk > header button[data-do='close'] {
+    padding: 6px;
+  }
+}
+@media (max-width: 395px) {
+  .wa-fielddesk > header > div {
+    display: none;
   }
 }

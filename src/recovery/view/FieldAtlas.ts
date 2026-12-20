@@ -11,6 +11,8 @@ export function destinations(h: HomesteadState): Destination[] {
   for (const p of h.pieces)
     if (p.at && p.kind === 'lantern') {
       result.push({ ...p.at, name: '风灯 ' + p.id, key: p.kind + p.id });
+    } else if (p.at && p.kind === 'warehouse') {
+      result.push({ ...p.at, name: '中转仓 ' + String(p.id).padStart(2, '0'), key: 'store:' + p.id });
     }
   return result;
 }

@@ -36,6 +36,7 @@ export class RecoveryHud {
   private readonly dialog = document.createElement('dialog');
   private readonly bodyEl = document.createElement('div');
   public readonly editor: FactoryEditor;
+  public onNetwork?: (port: string) => void;
   public onTrialChange?: (active: boolean) => void;
   private readonly garden: GardenPanel;
   private readonly lines = new FactoryLinesView();
@@ -157,6 +158,12 @@ export class RecoveryHud {
       }
       const btn = (e.target as Element).closest<HTMLButtonElement>('button[data-action]');
       if (!btn || btn.disabled) return;
+      // Hand off the open modal directly, without reacquiring pointer lock between dialogs.
+      if (btn.dataset.port && this.onNetwork) {
+        this.dialog.close();
+        this.onNetwork(btn.dataset.port);
+        return;
+      }
       this.handleAction(btn.dataset.action!, btn.dataset.recipe, btn.dataset.lineId);
     });
     for (const type of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'keydown', 'keyup', 'wheel']) {
@@ -237,7 +244,7 @@ export class RecoveryHud {
             <button type="button" data-action="fac_brick" data-ref="btn-fac-brick">接入压砖机 (3 kW)</button>
             <button type="button" data-action="fac_blueprint" data-ref="btn-fac-blueprint">导出产线蓝图 JSON</button>
           </div>
-          <p class="wa-yard-instructions">各线独立送矿、供水和出料，共用电网与矿带。电力不足时可暂停一线。带野外矿料到产线旁按 I 补货。</p>
+          <p class="wa-yard-instructions">各线独立供料，共用电网与矿带。欠电时可暂停一线。按 I 手动补货，或在下方选一条产线设置自动配送。</p>
           <div class="wa-rec-status-line" data-ref="fac-diag"></div>
           <div class="wa-rec-status-line" data-ref="fac-metrics"></div>
           <div class="wa-rec-status-line" data-ref="fac-buffers"></div>

@@ -580,6 +580,11 @@ async function bootstrap(): Promise<void> {
     if (active) beforeTrial = codex.tracking;
     codex.tracking = active ? 'garden' : beforeTrial;
   };
+  recoveryHud.onNetwork = port => {
+    const relock = restoreLook;
+    fieldDesk.open('network', port);
+    restoreLook = relock;
+  };
   recoveryHud.onToggle = open => {
     input.clearHeldInputs();
     if (open) {
@@ -739,12 +744,12 @@ async function bootstrap(): Promise<void> {
       return;
     }
 
-    if (!recoveryHud.open && (snap.buildPressed || snap.atlasPressed || snap.inventoryPressed || snap.freightPressed) && !snap.tabHeld) {
+    if (!recoveryHud.open && (snap.buildPressed || snap.atlasPressed || snap.inventoryPressed || snap.freightPressed || snap.networkPressed) && !snap.tabHeld) {
       if (fighting || astra.pending || player.hp <= 0) hud.pushLog('战斗结束并安全落地后可打开营造台');
       else if (snap.buildPressed && !fieldDesk.canBuild) {
         hud.pushLog('请在地表站稳后建造，O 可查看地图');
       } else {
-        fieldDesk.open(snap.freightPressed ? 'freight' : snap.inventoryPressed ? 'pack' : snap.atlasPressed ? 'atlas' : 'build');
+        fieldDesk.open(snap.networkPressed ? 'network' : snap.freightPressed ? 'freight' : snap.inventoryPressed ? 'pack' : snap.atlasPressed ? 'atlas' : 'build');
         queueFrame();
         return;
       }

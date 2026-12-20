@@ -1,3 +1,4 @@
+import { NetworkTraffic } from './NetworkTraffic';
 import { FreightFlight } from './FreightFlight';
 import { SuccessionField } from './SuccessionField';
 import { campPorts } from '../sim/architecture';
@@ -7,6 +8,7 @@ import type { CompassLandmark } from '../../sandbox/SandboxArena';
 import { routeReading } from '../../ui/FieldRoute';
 import {
   describe,
+  goods,
   encourage,
   flat,
   harvestTicks,
@@ -47,10 +49,12 @@ function fieldHint(p: Piece) {
           ];
     case 'cistern':
       return ['F　装水　·　' + p.waterMl + ' mL', '六米内自动供水，雨天收集更快'];
+    case 'warehouse':
+      return ['F　打开中转仓 ' + p.id, '存入物资或按 Shift + L 规划线路'];
     case 'lantern':
       return [p.lit ? 'F　熄灭风灯' : 'F　点亮风灯', 'O 查看地图'];
     case 'shelter':
-      return ['F　营地路网', 'L 派送货物　·　消耗 2 谷物前往另一座营地'];
+      return ['F　营地路网', 'Shift + L 营地仓储　·　消耗 2 谷物前往另一座营地'];
     default:
       return [label, ''];
   }
@@ -66,6 +70,8 @@ export class FieldCamps {
   private readonly status = document.createElement('div');
   private readonly pin = document.createElement('div');
   private tick = -1;
+  private readonly traffic: NetworkTraffic;
+  private manifest = new Map<number, number>();
   private readonly drones: FreightFlight;
   private readonly ecosystem: SuccessionField;
   private readonly routeStatus = document.createElement('span');
@@ -77,6 +83,7 @@ export class FieldCamps {
     private log: (message: string) => void,
   ) {
     this.scene = new HomesteadScene(player.physics);
+    this.traffic = new NetworkTraffic(player.physics);
     this.drones = new FreightFlight(player.physics);
     this.ecosystem = new SuccessionField(player.physics);
     this.desk = new FieldDesk(app, controller, player, this.scene);
@@ -90,7 +97,7 @@ export class FieldCamps {
     this.cue.className = 'wa-rec-cue wa-field-cue';
     this.cue.innerHTML = '<b></b><small></small>';
     this.status.className = 'wa-field-shortcut';
-    this.status.innerHTML = '<b>I</b> 建造　<b>O</b> 地图　<b>L</b> 货运　<b>K</b> 背包';
+    this.status.innerHTML = '<b>I</b> 建造　<b>O</b> 地图　<b>K</b> 背包　<b>L</b> 货运　<b>⇧ L</b> 物流';
     this.status.appendChild(this.routeStatus);
     this.pin.className = 'wa-field-pin';
     this.hide();
@@ -101,6 +108,7 @@ export class FieldCamps {
   }
   sync(force = false, dt = 0) {
     const h = this.desk.h;
+    this.traffic.update(this.controller.state, dt, this.player.position);
     this.drones.update(h, dt, this.player.position);
     this.ecosystem.update(h, dt, this.player.position);
     if (force || this.tick !== this.controller.state.header.tick) {
@@ -114,6 +122,20 @@ export class FieldCamps {
         parts.push(
           '返航还需 ' + Math.ceil(Math.min(...active.map((o) => o.duration - o.elapsed)) / 10) + 's',
         );
+      const routes = h.distribution?.routes ?? [];
+      if (routes.length) {
+        const next = new Map<number, number>();
+        let activeRoutes = 0;
+        for (const r of routes) {
+          if (!force && this.tick >= 0 && r.delivered > 0 && this.manifest.get(r.id) === 0) {
+            this.log('线路 ' + r.id + ' 首次送达 · ' + goods[r.item] + ' ×' + r.delivered);
+          }
+          if (r.flight) activeRoutes++;
+          next.set(r.id, r.delivered);
+        }
+        this.manifest = next;
+        parts.push('配送 ' + activeRoutes + ' / ' + routes.length);
+      } else this.manifest.clear();
       const habitat = nearestSuccession(h, this.player.position, 9);
       if (habitat) parts.push(habitat.label + ' ' + Math.round(habitat.progress * 100) + '%');
       write(this.routeStatus, parts.join('　/　'));
@@ -182,13 +204,14 @@ export class FieldCamps {
           (p) => p.id > 100 && within(feet, p.at, 2.75) && flat(p.at, feet) < dist,
         );
         if (camp) {
-          this.prompt('F　' + camp.name + ' · 营地路网', 'L 派送货物　·　可前往另一座营地');
+          this.prompt('F　' + camp.name + ' · 营地路网', 'Shift + L 营地仓储　·　可前往另一座营地');
           if (pressed) this.desk.open('atlas');
         } else if (candidate) {
           const [title, detail] = fieldHint(candidate);
           this.prompt(title, detail);
           if (pressed) {
             if (candidate.kind === 'shelter') this.desk.open('atlas');
+            else if (candidate.kind === 'warehouse') this.desk.open('network', 'store:' + candidate.id);
             else this.changed(tend(h, candidate, feet));
           }
         }

@@ -323,6 +323,7 @@ export class FreightDesk {
   constructor(
     private readonly onChange: (message: string) => void,
     private readonly onPin: (position: Vec3Like, name: string) => void,
+    private readonly onPlan?: () => void,
   ) {}
 
   public render(container: HTMLElement, h: HomesteadState, feet: Vec3Like): void {
@@ -347,6 +348,7 @@ export class FreightDesk {
         <section class="air-chart">
           <div class="air-heading">
             <h2>货运航图</h2>
+            ${this.onPlan ? '<button data-freight="plan" title="Shift + L">自定航线 ↗</button>' : ''}
             <span class="air-nearest">${near ? '发货站' : '最近货站'} <b>${home.name}</b>　${meters(feet, home.at)} m</span>
           </div>
           ${routeMap(ports, trips, quote, feet)}
@@ -369,6 +371,7 @@ export class FreightDesk {
       if (!button || button.disabled) return;
       const action = button.dataset.freight;
       const value = button.dataset.value ?? '';
+      if (action === 'plan') return this.onPlan?.();
       if (action === 'home') return this.onPin(home.at, home.name);
       if (action === 'pin') {
         const origin = trips.find((trip) => trip.id === Number(value))?.origin;

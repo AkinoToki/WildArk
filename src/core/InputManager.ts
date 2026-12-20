@@ -27,6 +27,7 @@ export interface InputSnapshot {
   atlasPressed?: boolean;
   inventoryPressed?: boolean;
   freightPressed?: boolean;
+  networkPressed?: boolean;
   resetPressed: boolean;
   retryPressed?: boolean;
   operatorPressed?: boolean;
@@ -148,7 +149,7 @@ export class InputManager {
         if (this.pointerLocked) this.tabMotion = { x: 0, y: 0 };
       }
       if (!this.keysDown.has(e.code)) {
-        this.keysPressed.add(e.code);
+        this.keysPressed.add(e.code === 'KeyL' && e.shiftKey ? 'NetworkDesk' : e.code);
       }
       this.keysDown.add(e.code);
 
@@ -279,6 +280,7 @@ export class InputManager {
       interactPressed: this.keysPressed.has('KeyF'),
       buildPressed: this.keysPressed.has('KeyI'),
       freightPressed: this.keysPressed.has('KeyL'),
+      networkPressed: this.keysPressed.has('NetworkDesk'),
       inventoryPressed: this.keysPressed.has('KeyK'),
       atlasPressed: this.keysPressed.has('KeyO'),
       resetPressed: this.keysPressed.has('Backspace'),
