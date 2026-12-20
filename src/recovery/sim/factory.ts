@@ -1,6 +1,16 @@
 import factoryData from '../../../data/recovery/factory.json';
 import { addItemsAtomic, removeItemsAtomic } from './inventory';
 import type { InventoryState, ItemId } from './types';
+import { coordinates, isCellInBounds, traceFactory } from './factoryNetwork';
+import {
+  collectStock, emptyBuffers, ensureFactoryStorage, factoryItems, parkStock, restoreStock, summarizeStock,
+  syncStock, type FactoryBuffers, type FactoryStorage, type LocalStock,
+} from './factoryStock';
+import { factoryDiagnosis, powerTotals, refreshPower } from './factoryOperations';
+
+export { isCellInBounds } from './factoryNetwork';
+export { diagnoseFactory, stepFactory } from './factoryOperations';
+export { isValidFactory, verifyFactoryConservation } from './factoryValidation';
 
 export type MachineKind = keyof typeof factoryData.machines;
 export type RotationStep = 0 | 90 | 180 | 270;
@@ -14,9 +24,11 @@ export type MachineStatus =
   | 'NO_WATER'
   | 'OUTPUT_FULL'
   | 'SEAM_DEPLETED'
+  | 'DISCONNECTED'
   | 'DISABLED';
 
-export interface PlacedMachine {
+export interface PlacedMachine extends LocalStock {
+  linePaused?: boolean;
   id: string;
   kind: MachineKind;
   gx: number;
@@ -46,7 +58,7 @@ export interface FactoryBlueprint {
 }
 
 export interface FactoryDiagnosis {
-  code: 'NOMINAL' | 'TAILINGS_FULL' | 'POWER_DEFICIT' | 'SEAM_DEPLETED' | 'NO_WATER' | 'IDLE';
+  code: 'NOMINAL' | 'DISCONNECTED' | 'OUTPUT_FULL' | 'TAILINGS_FULL' | 'POWER_DEFICIT' | 'SEAM_DEPLETED' | 'NO_WATER' | 'IDLE';
   message: string;
   targetMachineId?: string;
 }
@@ -63,20 +75,16 @@ export interface FactoryState {
   branchCopperRemaining: number;
   waterBufferMl: number;
   waterBufferCapMl: number;
-  buffers: {
-    feOre: number;
-    feSand: number;
-    feConc: number;
-    tailings: number;
-    fe: number;
-    roadBrick: number;
-  };
+  /** Read-only totals for existing HUDs. Deliveries use machine-local stock. */
+  buffers: FactoryBuffers;
+  storage?: FactoryStorage;
   tailBinCap: number;
   outBinCap: number;
   machines: PlacedMachine[];
   mergerPointer: number;
   nextMachineSeq: number;
   stats: {
+    replenishedOre?: number;
     extractedOre: number;
     crushedSand: number;
     washedConc: number;
@@ -104,20 +112,14 @@ export function createFactoryState(unlocked = false): FactoryState {
     branchCopperRemaining: FACTORY_CONFIG.branchCopperUnits,
     waterBufferMl: 0,
     waterBufferCapMl: FACTORY_CONFIG.waterBufferCapMl,
-    buffers: {
-      feOre: 0,
-      feSand: 0,
-      feConc: 0,
-      tailings: 0,
-      fe: 0,
-      roadBrick: 0,
-    },
+    buffers: emptyBuffers(),
     tailBinCap: FACTORY_CONFIG.tailBinCap,
     outBinCap: FACTORY_CONFIG.outBinCap,
     machines: [],
     mergerPointer: 0,
     nextMachineSeq: 1,
     stats: {
+      replenishedOre: 0,
       extractedOre: 0,
       crushedSand: 0,
       washedConc: 0,
@@ -132,17 +134,6 @@ export function createFactoryState(unlocked = false): FactoryState {
       message: unlocked ? '可一键借出 S2 教学洗矿产线并投入运行' : '完成第一畦苗床通水后解锁 S2 自动化产线',
     },
   };
-}
-
-export function isCellInBounds(gx: number, gz: number): boolean {
-  return (
-    Number.isInteger(gx) &&
-    Number.isInteger(gz) &&
-    gx >= 0 &&
-    gx < FACTORY_CONFIG.gridWidth &&
-    gz >= 0 &&
-    gz < FACTORY_CONFIG.gridHeight
-  );
 }
 
 export function machineAt(factory: FactoryState, gx: number, gz: number): PlacedMachine | undefined {
@@ -161,18 +152,23 @@ export function placeMachine(
   rot: RotationStep = 0,
   options: { loaned?: boolean; id?: string; bag?: InventoryState } = {}
 ): { ok: boolean; machine?: PlacedMachine; error?: string } {
+  if (!factory.unlocked) return { ok: false, error: '先完成首泵通水' };
+  if (!validPlacement(kind, rot)) return { ok: false, error: '未知设备或无效朝向' };
   if (!isCellInBounds(gx, gz)) {
-    return { ok: false, error: `坐标 (${gx}, ${gz}) 超出 12×12 地块边界` };
+    return { ok: false, error: `坐标 ${coordinates({ gx, gz })} 超出 12×12 地块边界` };
   }
   if (machineAt(factory, gx, gz)) {
-    return { ok: false, error: `格位 (${gx}, ${gz}) 已被其他设备占用` };
+    return { ok: false, error: `格位 ${coordinates({ gx, gz })} 已被其他设备占用` };
   }
   const def = FACTORY_CONFIG.machines[kind];
-  if (!def) {
-    return { ok: false, error: `未知设备类型: ${kind}` };
+  const id = options.id ?? `fac_${kind}_${factory.nextMachineSeq}`;
+  if (typeof id !== 'string' || !id || id.length > 128 || factory.machines.some(m => m.id === id)) {
+    return { ok: false, error: '设备编号为空或重复' };
   }
-
   const loaned = options.loaned ?? false;
+  if (loaned && !availableLoanIds(factory, kind).length) {
+    return { ok: false, error: '借用名额已用完' };
+  }
   if (!loaned && options.bag) {
     const cost = def.buildCost as Partial<Record<ItemId, number>>;
     if (!removeItemsAtomic(options.bag, cost)) {
@@ -180,15 +176,7 @@ export function placeMachine(
     }
   }
 
-  const id = options.id ?? `fac_${kind}_${factory.nextMachineSeq++}`;
-  if (factory.machines.some((m) => m.id === id)) {
-    // Rollback cost if explicit duplicate ID
-    if (!loaned && options.bag) {
-      addItemsAtomic(options.bag, def.buildCost as Partial<Record<ItemId, number>>);
-    }
-    return { ok: false, error: `重复设备 ID: ${id}` };
-  }
-
+  if (!options.id) factory.nextMachineSeq++;
   const machine: PlacedMachine = {
     id,
     kind,
@@ -203,6 +191,7 @@ export function placeMachine(
     status: 'IDLE',
     detail: '待机中',
   };
+  restoreStock(factory, machine);
   factory.machines.push(machine);
   return { ok: true, machine };
 }
@@ -228,56 +217,11 @@ export function dismantleMachine(
     }
   }
 
-  // Return any escrowed WIP ingredients cleanly to buffers (zero creation, zero loss)
-  for (const [k, qty] of Object.entries(machine.escrow)) {
-    if (!qty || qty <= 0) continue;
-    if (k in factory.buffers) {
-      factory.buffers[k as keyof FactoryState['buffers']] += qty;
-    }
-  }
+  parkStock(factory, machine);
   factory.machines.splice(idx, 1);
+  syncStock(factory);
+  refreshPower(factory);
   return { ok: true };
-}
-
-/**
- * Deploys the official loaned S2 starter washing line with fixed IDs on the 12x12 grid.
- * Re-calling reclaims previous loaned instances so borrowing never duplicates machines.
- */
-export function deployStarterLine(
-  factory: FactoryState,
-  includeBrickPress = false
-): number {
-  // Remove any previous loaned instances first (returning escrow cleanly)
-  const loanedIds = factory.machines.filter((m) => m.loaned).map((m) => m.id);
-  for (const id of loanedIds) {
-    dismantleMachine(factory, id);
-  }
-
-  const layout: [string, MachineKind, number, number, RotationStep][] = [
-    ['loan:drill', 'drill', 1, 5, 90],
-    ['loan:belt1', 'belt', 2, 5, 90],
-    ['loan:mill', 'mill', 3, 5, 90],
-    ['loan:belt2', 'belt', 4, 5, 90],
-    ['loan:wash', 'wash', 5, 5, 90],
-    ['loan:waterPump', 'waterPump', 5, 3, 180],
-    ['loan:tailBin', 'tailBin', 5, 7, 180],
-    ['loan:belt3', 'belt', 6, 5, 90],
-    ['loan:furnace', 'furnace', 7, 5, 90],
-    ['loan:belt4', 'belt', 8, 5, 90],
-    ['loan:outBin', 'outBin', 9, 5, 90],
-  ];
-
-  if (includeBrickPress) {
-    layout.push(['loan:brickPress', 'brickPress', 7, 7, 90]);
-  }
-
-  let placed = 0;
-  for (const [id, kind, gx, gz, rot] of layout) {
-    const res = placeMachine(factory, kind, gx, gz, rot, { loaned: true, id });
-    if (res.ok) placed++;
-  }
-  factory.unlocked = true;
-  return placed;
 }
 
 /**
@@ -303,55 +247,6 @@ export function exportBlueprint(factory: FactoryState, name = 'S2 洗矿产线�
 }
 
 /**
- * Atomically pastes a blueprint at (originX, originZ): pre-validates all bounds, overlaps,
- * and total material costs before placing a single machine (zero deduction on failure).
- */
-export function applyBlueprint(
-  factory: FactoryState,
-  blueprint: FactoryBlueprint,
-  originX: number,
-  originZ: number,
-  bag?: InventoryState
-): { ok: boolean; placed: number; error?: string } {
-  if (blueprint.format !== 'wildark.factory.blueprint' || blueprint.version !== 1) {
-    return { ok: false, placed: 0, error: '无效的蓝图格式' };
-  }
-  const seenCells = new Set<string>();
-  const totalCost: Partial<Record<ItemId, number>> = {};
-
-  for (const entry of blueprint.entries) {
-    const gx = originX + entry.dx;
-    const gz = originZ + entry.dz;
-    const key = `${gx},${gz}`;
-    if (!isCellInBounds(gx, gz)) {
-      return { ok: false, placed: 0, error: `蓝图越界: (${gx}, ${gz})` };
-    }
-    if (seenCells.has(key) || machineAt(factory, gx, gz)) {
-      return { ok: false, placed: 0, error: `蓝图格位重叠: (${gx}, ${gz})` };
-    }
-    seenCells.add(key);
-    const def = FACTORY_CONFIG.machines[entry.kind];
-    if (!def) return { ok: false, placed: 0, error: `蓝图包含未知设备: ${entry.kind}` };
-    for (const [itemId, qty] of Object.entries(def.buildCost)) {
-      totalCost[itemId as ItemId] = (totalCost[itemId as ItemId] ?? 0) + (qty ?? 0);
-    }
-  }
-
-  if (bag && !removeItemsAtomic(bag, totalCost)) {
-    return { ok: false, placed: 0, error: '蓝图建造所需材料不足，未扣料' };
-  }
-
-  let placed = 0;
-  for (const entry of blueprint.entries) {
-    const res = placeMachine(factory, entry.kind, originX + entry.dx, originZ + entry.dz, entry.rot, {
-      loaned: false,
-    });
-    if (res.ok) placed++;
-  }
-  return { ok: true, placed };
-}
-
-/**
  * Round-robin merger helper: selects the next non-empty branch fairly without starving any branch.
  */
 export function selectRoundRobinBranch(
@@ -369,380 +264,181 @@ export function selectRoundRobinBranch(
   return -1;
 }
 
-export function collectFactoryOutputs(
-  factory: FactoryState,
-  bag: InventoryState
-): { fe: number; roadBrick: number } {
-  let feMoved = 0;
-  let brickMoved = 0;
-  while (factory.buffers.fe > 0 && addItemsAtomic(bag, { fe: 1 })) {
-    factory.buffers.fe -= 1;
-    factory.stats.collectedIngots += 1;
-    feMoved += 1;
-  }
-  while (factory.buffers.roadBrick > 0 && addItemsAtomic(bag, { roadBrick: 1 })) {
-    factory.buffers.roadBrick -= 1;
-    factory.stats.collectedBricks += 1;
-    brickMoved += 1;
-  }
-  return { fe: feMoved, roadBrick: brickMoved };
+function validPlacement(kind: unknown, rot: unknown) {
+  return typeof kind === 'string' && Object.hasOwn(FACTORY_CONFIG.machines, kind) &&
+    typeof rot === 'number' && [0, 90, 180, 270].includes(rot);
 }
 
-function getActiveSeamRemaining(factory: FactoryState): number {
-  return factory.seamMode === 'sample'
-    ? factory.sampleSeamRemaining
-    : factory.branchIronRemaining;
+type LayoutEntry = [id: string, kind: MachineKind, gx: number, gz: number, rot: RotationStep];
+
+function washingLine(prefix: string, z: number, press: boolean, reach = 2): LayoutEntry[] {
+  const layout: LayoutEntry[] = [
+    [`${prefix}:drill`, 'drill', 1, z, 90],
+    [`${prefix}:belt1`, 'belt', 2, z, 90],
+    [`${prefix}:mill`, 'mill', 3, z, 90],
+    [`${prefix}:belt2`, 'belt', 4, z, 90],
+    [`${prefix}:wash`, 'wash', 5, z, 90],
+    [`${prefix}:waterPump`, 'waterPump', 5, z - reach, 180],
+    [`${prefix}:tailBin`, 'tailBin', 5, z + reach, 180],
+    [`${prefix}:belt3`, 'belt', 6, z, 90],
+    [`${prefix}:furnace`, 'furnace', 7, z, 90],
+    [`${prefix}:belt4`, 'belt', 8, z, 90],
+    [`${prefix}:outBin`, 'outBin', 9, z, 90],
+  ];
+  if (press) layout.push([`${prefix}:brickPress`, 'brickPress', 7, z + reach, 90]);
+  return layout;
 }
 
-function deductActiveSeam(factory: FactoryState, units: number): boolean {
-  if (factory.seamMode === 'sample') {
-    if (factory.sampleSeamRemaining < units) return false;
-    factory.sampleSeamRemaining -= units;
-    return true;
-  }
-  if (factory.branchIronRemaining < units) return false;
-  factory.branchIronRemaining -= units;
-  return true;
+function deployLoans(f: FactoryState, layout: LayoutEntry[]) {
+  if (!f.unlocked || layout.some(([id, , x, z]) =>
+    machineAt(f, x, z) || f.machines.some(m => m.id === id))) return 0;
+  for (const [id, kind, x, z, rot] of layout) placeMachine(f, kind, x, z, rot, { loaned: true, id });
+  return layout.length;
 }
 
-/**
- * Advances the S2 automated industrial factory by one exact 100ms integer step.
- * Phase 1: determine which machines want power and allocate by strict priority (1..5).
- * Phase 2: execute funded machines with atomic escrow, output reservation, and tailings cap.
- * Phase 3: compute single upstream actionable root-cause diagnosis.
- */
-export function stepFactory(factory: FactoryState): void {
-  if (!factory.unlocked || factory.machines.length === 0) {
-    factory.requestedW = 0;
-    factory.allocatedW = 0;
-    return;
-  }
-
-  factory.tick += 1;
-
-  // Determine active demand & priority list
-  interface Candidate {
-    machine: PlacedMachine;
-    watts: number;
-    priority: number;
-    ready: boolean;
-    preReason: MachineStatus;
-    preDetail: string;
-  }
-
-  const candidates: Candidate[] = [];
-  const hasTailBin = factory.machines.some((m) => m.kind === 'tailBin' && m.enabled);
-  const hasOutBin = factory.machines.some((m) => m.kind === 'outBin' && m.enabled);
-
-  for (const m of factory.machines) {
-    const def = FACTORY_CONFIG.machines[m.kind];
-    if (!m.enabled) {
-      m.status = 'DISABLED';
-      m.detail = '已手动停机';
-      continue;
-    }
-    if (def.watts === 0) {
-      m.status = 'RUNNING';
-      m.detail =
-        m.kind === 'tailBin'
-          ? `尾料 ${factory.buffers.tailings}/${factory.tailBinCap}`
-          : m.kind === 'outBin'
-          ? `铁锭 ${factory.buffers.fe} · 路基砖 ${factory.buffers.roadBrick}`
-          : '输送中 (1 件/秒)';
-      continue;
-    }
-
-    let ready = false;
-    let preReason: MachineStatus = 'IDLE';
-    let preDetail = '待机中';
-
-    if (m.kind === 'waterPump') {
-      if (factory.waterBufferMl < factory.waterBufferCapMl) {
-        ready = true;
-      } else {
-        preReason = 'IDLE';
-        preDetail = '水压已满，按需待机';
-      }
-    } else if (m.kind === 'drill') {
-      if (m.inProgress || getActiveSeamRemaining(factory) >= 1) {
-        ready = true;
-      } else {
-        preReason = 'SEAM_DEPLETED';
-        preDetail = '矿带储量已采尽';
-      }
-    } else if (m.kind === 'mill') {
-      if (m.inProgress || factory.buffers.feOre >= 1) {
-        ready = true;
-      } else {
-        preReason = 'STARVED';
-        preDetail = '等待浅钻输送铁矿';
-      }
-    } else if (m.kind === 'wash') {
-      const tailCap = hasTailBin ? factory.tailBinCap : 0;
-      if (factory.buffers.tailings >= tailCap) {
-        preReason = 'TAILINGS_FULL';
-        preDetail = `尾料箱已满 (${factory.buffers.tailings}/${tailCap})，请接入压砖机`;
-      } else if (m.inProgress) {
-        ready = true;
-      } else if (factory.waterBufferMl < 1000) {
-        preReason = 'NO_WATER';
-        preDetail = '缺洗矿用水 (需 1.0 L)';
-      } else if (factory.buffers.feSand < 2) {
-        preReason = 'STARVED';
-        preDetail = '等待破碎机输送 2 份铁砂';
-      } else {
-        ready = true;
-      }
-    } else if (m.kind === 'furnace') {
-      const outUsed = factory.buffers.fe + factory.buffers.roadBrick;
-      if (hasOutBin && outUsed >= factory.outBinCap) {
-        preReason = 'OUTPUT_FULL';
-        preDetail = '成品仓已满';
-      } else if (m.inProgress || factory.buffers.feConc >= 1) {
-        ready = true;
-      } else {
-        preReason = 'STARVED';
-        preDetail = '等待洗矿机输送精铁矿';
-      }
-    } else if (m.kind === 'brickPress') {
-      const outUsed = factory.buffers.fe + factory.buffers.roadBrick;
-      if (hasOutBin && outUsed >= factory.outBinCap) {
-        preReason = 'OUTPUT_FULL';
-        preDetail = '成品仓已满';
-      } else if (m.inProgress || factory.buffers.tailings >= 2) {
-        ready = true;
-      } else {
-        preReason = 'STARVED';
-        preDetail = '等待尾料箱累计 2 份尾料';
-      }
-    }
-
-    candidates.push({
-      machine: m,
-      watts: def.watts,
-      priority: def.priority,
-      ready,
-      preReason,
-      preDetail,
-    });
-  }
-
-  // Priority power allocation (lower priority number = protected first)
-  candidates.sort((a, b) => a.priority - b.priority || (a.machine.id < b.machine.id ? -1 : 1));
-  let requestedW = 0;
-  let allocatedW = 0;
-  let budgetW = factory.sourceW;
-
-  for (const c of candidates) {
-    const m = c.machine;
-    if (!c.ready) {
-      m.status = c.preReason;
-      m.detail = c.preDetail;
-      continue;
-    }
-    requestedW += c.watts;
-    if (budgetW < c.watts) {
-      m.status = 'POWER_SHED';
-      m.detail = `欠电减载停机（需 ${(c.watts / 1000).toFixed(0)} kW，余 ${(budgetW / 1000).toFixed(0)} kW）`;
-      continue;
-    }
-    budgetW -= c.watts;
-    allocatedW += c.watts;
-    executeFundedMachine(factory, m);
-  }
-
-  factory.requestedW = requestedW;
-  factory.allocatedW = allocatedW;
-  factory.diagnosis = diagnoseFactory(factory);
+export function deployStarterLine(f: FactoryState, includeBrickPress = false): number {
+  if (f.machines.length) return 0;
+  return deployLoans(f, washingLine('loan', 5, includeBrickPress));
 }
 
-function executeFundedMachine(factory: FactoryState, m: PlacedMachine): void {
-  const def = FACTORY_CONFIG.machines[m.kind];
-
-  if (m.kind === 'waterPump') {
-    const add = Math.min(100, factory.waterBufferCapMl - factory.waterBufferMl);
-    factory.waterBufferMl += add;
-    m.status = 'RUNNING';
-    m.detail = `供水中 (${(factory.waterBufferMl / 1000).toFixed(1)} L)`;
-    return;
+/** Only augment the stock S2/S3 layout. Never replace a player's build or reset WIP. */
+export function deployTwinLines(f: FactoryState): number {
+  if (!f.machines.length) return deployLoans(f, [
+    ...washingLine('loan', 2, true), ...washingLine('loan2', 8, true),
+  ]);
+  const starter = washingLine('loan', 5, true);
+  if (f.machines.length < 11 || f.machines.length > 12) return 0;
+  for (const [id, kind, x, z, rot] of starter.slice(0, f.machines.length)) {
+    const m = machineAt(f, x, z);
+    if (!m?.loaned || m.id !== id || m.kind !== kind || m.rot !== rot) return 0;
   }
-
-  // Start new batch if idle
-  if (!m.inProgress) {
-    if (m.kind === 'drill') {
-      if (!deductActiveSeam(factory, 1)) {
-        m.status = 'SEAM_DEPLETED';
-        m.detail = '矿带储量已采尽';
-        return;
-      }
-      factory.stats.extractedOre += 1;
-      m.escrow = { feOre: 1 };
-      m.inProgress = true;
-      m.ticksDone = 0;
-    } else if (m.kind === 'mill') {
-      if (factory.buffers.feOre < 1) return;
-      factory.buffers.feOre -= 1;
-      m.escrow = { feOre: 1 };
-      m.inProgress = true;
-      m.ticksDone = 0;
-    } else if (m.kind === 'wash') {
-      if (factory.buffers.feSand < 2 || factory.waterBufferMl < 1000) return;
-      factory.buffers.feSand -= 2;
-      factory.waterBufferMl -= 1000;
-      m.escrow = { feSand: 2 };
-      m.inProgress = true;
-      m.ticksDone = 0;
-    } else if (m.kind === 'furnace') {
-      if (factory.buffers.feConc < 1) return;
-      factory.buffers.feConc -= 1;
-      m.escrow = { feConc: 1 };
-      m.inProgress = true;
-      m.ticksDone = 0;
-    } else if (m.kind === 'brickPress') {
-      if (factory.buffers.tailings < 2) return;
-      factory.buffers.tailings -= 2;
-      m.escrow = { tailings: 2 };
-      m.inProgress = true;
-      m.ticksDone = 0;
-    }
-  }
-
-  // Advance active batch by 1 tick
-  if (m.inProgress) {
-    m.ticksDone += 1;
-    m.status = 'RUNNING';
-    const pct = Math.round((m.ticksDone / def.cycleTicks) * 100);
-    m.detail = `运转中 · ${pct}%`;
-
-    if (m.ticksDone >= def.cycleTicks) {
-      if (m.kind === 'drill') {
-        factory.buffers.feOre += 1;
-      } else if (m.kind === 'mill') {
-        factory.buffers.feSand += 2;
-        factory.stats.crushedSand += 2;
-      } else if (m.kind === 'wash') {
-        factory.buffers.feConc += 2;
-        factory.buffers.tailings += 1;
-        factory.stats.washedConc += 2;
-        factory.stats.washedTailings += 1;
-      } else if (m.kind === 'furnace') {
-        factory.buffers.fe += 1;
-        factory.stats.smeltedIngots += 1;
-      } else if (m.kind === 'brickPress') {
-        factory.buffers.roadBrick += 1;
-        factory.stats.pressedBricks += 1;
-      }
-      m.escrow = {};
-      m.inProgress = false;
-      m.ticksDone = 0;
-    }
-  }
+  return deployLoans(f, [...starter.slice(f.machines.length), ...washingLine('loan2', 10, true, 1)]);
 }
 
-/**
- * Reports the single most upstream actionable bottleneck (Plan §5.2 item 6).
- */
-export function diagnoseFactory(factory: FactoryState): FactoryDiagnosis {
-  const tailBlocked = factory.machines.find((m) => m.status === 'TAILINGS_FULL');
-  if (tailBlocked) {
+export function availableLoanIds(f: FactoryState, kind: MachineKind): string[] {
+  const ids = ['loan', 'loan2'].flatMap(prefix => kind === 'belt'
+    ? [1, 2, 3, 4].map(i => `${prefix}:belt${i}`) : [`${prefix}:${kind}`]);
+  const used = f.machines.filter(m => m.kind === kind && m.loaned).length;
+  return ids.filter(id => !f.machines.some(m => m.id === id)).slice(0, Math.max(0, ids.length - used));
+}
+
+/** Preflight the whole paste, including loan slots and generated IDs, before spending. */
+export function applyBlueprint(
+  f: FactoryState, blueprint: unknown, originX: number, originZ: number,
+  bag?: InventoryState, useLoans = false,
+): { ok: boolean; placed: number; error?: string } {
+  const fail = (error: string) => ({ ok: false, placed: 0, error });
+  const bp = blueprint as FactoryBlueprint;
+  if (!f.unlocked) return fail('先完成首泵通水');
+  if (!bp || Object.keys(bp).some(k => !['format', 'version', 'name', 'entries'].includes(k)) ||
+      bp.format !== 'wildark.factory.blueprint' || bp.version !== 1 ||
+      typeof bp.name !== 'string' || bp.name.length > 256 || !Array.isArray(bp.entries) ||
+      !bp.entries.length || bp.entries.length > FACTORY_CONFIG.gridWidth * FACTORY_CONFIG.gridHeight ||
+      !isCellInBounds(originX, originZ)) return fail('无效的蓝图格式');
+
+  const cells = new Set<string>();
+  const loans = new Map<MachineKind, string[]>();
+  const totalCost: Partial<Record<ItemId, number>> = {};
+  const plan: { kind: MachineKind; x: number; z: number; rot: RotationStep; id?: string }[] = [];
+  let seq = f.nextMachineSeq;
+  for (const e of bp.entries) {
+    if (!e || !validPlacement(e.kind, e.rot) || !isCellInBounds(e.dx, e.dz) ||
+        Object.keys(e).some(k => !['kind', 'dx', 'dz', 'rot'].includes(k))) {
+      return fail('请检查蓝图设备、相对格位与 90° 朝向');
+    }
+    const x = originX + e.dx;
+    const z = originZ + e.dz;
+    const key = coordinates({ gx: x, gz: z });
+    if (!isCellInBounds(x, z)) return fail(`蓝图越界 (${key})`);
+    if (cells.has(key) || machineAt(f, x, z)) return fail(`蓝图格位重叠 (${key})`);
+    cells.add(key);
+    if (useLoans && !loans.has(e.kind)) loans.set(e.kind, availableLoanIds(f, e.kind));
+    const id = loans.get(e.kind)?.shift();
+    plan.push({ kind: e.kind, x, z, rot: e.rot, id });
+    if (id) continue;
+    const generated = `fac_${e.kind}_${seq++}`;
+    if (!Number.isSafeInteger(seq) || f.machines.some(m => m.id === generated)) {
+      return fail('设备编号冲突，未扣料');
+    }
+    for (const [item, quantity] of Object.entries(FACTORY_CONFIG.machines[e.kind].buildCost)) {
+      totalCost[item] = (totalCost[item] ?? 0) + quantity;
+    }
+  }
+  if (bag && !removeItemsAtomic(bag, totalCost)) return fail('蓝图建造所需材料不足，未扣料');
+  for (const { kind, x, z, rot, id } of plan) placeMachine(f, kind, x, z, rot, { loaned: !!id, id });
+  return { ok: true, placed: plan.length };
+}
+
+export interface FactoryLine {
+  id: string;
+  name: string;
+  machineIds: string[];
+  paused: boolean;
+  buffers: FactoryBuffers;
+  waterBufferMl: number;
+  allocatedW: number;
+  requestedW: number;
+  diagnosis: FactoryDiagnosis;
+}
+
+export function factoryLines(f: FactoryState): FactoryLine[] {
+  // Read pre-migration snapshots without changing the object owned by the save store.
+  if (!f.storage && (f.waterBufferMl || factoryItems.some(k => f.buffers[k]))) {
+    f = { ...f, machines: f.machines.map(m => ({ ...m })) };
+    ensureFactoryStorage(f);
+  }
+  return traceFactory(f).groups.map(({ id, name, members, paused }) => {
+    const { buffers, waterBufferMl } = summarizeStock(members);
+    const { allocatedW, requestedW } = powerTotals(members);
     return {
-      code: 'TAILINGS_FULL',
-      message: `洗矿机停了，尾料箱已满 (${factory.buffers.tailings}/${factory.tailBinCap}) — 接上压砖机消除堵塞`,
-      targetMachineId: tailBlocked.id,
+      id, name, machineIds: members.map(m => m.id), paused, buffers, waterBufferMl, allocatedW, requestedW,
+      diagnosis: paused ? { code: 'IDLE', message: '本线已暂停' } : factoryDiagnosis(f, members, allocatedW),
     };
-  }
-
-  const powerShed = factory.machines.find((m) => m.status === 'POWER_SHED');
-  if (powerShed) {
-    const deficitKw = ((factory.requestedW - factory.sourceW) / 1000).toFixed(1);
-    const pct = Math.round((factory.allocatedW / Math.max(1, factory.requestedW)) * 100);
-    return {
-      code: 'POWER_DEFICIT',
-      message: `供电不足 ${(factory.sourceW / 1000).toFixed(0)} / ${(factory.requestedW / 1000).toFixed(0)} kW（缺电 ${deficitKw} kW · 实载 ${pct}%，已优先保护泵与电炉）`,
-      targetMachineId: powerShed.id,
-    };
-  }
-
-  const noWater = factory.machines.find((m) => m.status === 'NO_WATER');
-  if (noWater) {
-    return {
-      code: 'NO_WATER',
-      message: '洗矿机缺水，检查工业供水泵供电状态',
-      targetMachineId: noWater.id,
-    };
-  }
-
-  const depleted = factory.machines.find((m) => m.status === 'SEAM_DEPLETED');
-  if (depleted) {
-    return {
-      code: 'SEAM_DEPLETED',
-      message: '当前矿带储量已采尽，可切换矿带或重置样本测试带',
-      targetMachineId: depleted.id,
-    };
-  }
-
-  if (factory.machines.some((m) => m.status === 'RUNNING')) {
-    return {
-      code: 'NOMINAL',
-      message: `产线正常运转 · ${(factory.allocatedW / 1000).toFixed(0)} / ${(factory.sourceW / 1000).toFixed(0)} kW · 稳态标尺 30 铁锭/分`,
-    };
-  }
-
-  return {
-    code: 'IDLE',
-    message: '产线待机中，可一键部署 S2 洗矿线',
-  };
+  });
 }
 
-/**
- * Exact conservation check for the S2 factory pipeline (ore, sand, conc, tailings, ingots, bricks).
- */
-export function verifyFactoryConservation(factory: FactoryState): { ok: boolean; errors: string[] } {
-  const errors: string[] = [];
-  let escrowOre = 0;
-  let escrowSand = 0;
-  let escrowConc = 0;
-  let escrowTail = 0;
-  for (const m of factory.machines) {
-    escrowOre += m.escrow.feOre ?? 0;
-    escrowSand += m.escrow.feSand ?? 0;
-    escrowConc += m.escrow.feConc ?? 0;
-    escrowTail += m.escrow.tailings ?? 0;
+export function toggleFactoryLine(f: FactoryState, id: string): boolean {
+  const group = traceFactory(f).groups.find(g => g.id === id);
+  if (!group) return false;
+  const paused = !group.paused;
+  for (const m of group.members) {
+    m.linePaused = paused;
+    m.status = paused || !m.enabled ? 'DISABLED' : 'IDLE';
+    m.detail = paused ? '本线已暂停' : m.enabled ? '待机中' : '已手动停机';
   }
+  refreshPower(f);
+  return paused;
+}
 
-  // Extracted ore = buffer ore + escrow ore + crushed batches (crushedSand / 2)
-  const expectedOre = factory.buffers.feOre + escrowOre + factory.stats.crushedSand / 2;
-  if (expectedOre !== factory.stats.extractedOre) {
-    errors.push(`Ore conservation mismatch: extracted=${factory.stats.extractedOre}, accounted=${expectedOre}`);
+export function collectFactoryOutputs(f: FactoryState, bag: InventoryState, lineId?: string) {
+  if (lineId === undefined) return collectStock(f, bag);
+  const line = traceFactory(f).groups.find(g => g.id === lineId);
+  return line ? collectStock(f, bag, line.members) : { fe: 0, roadBrick: 0 };
+}
+
+export function replenishFactorySeam(f: FactoryState, units: number): number {
+  if (!f.unlocked || !Number.isSafeInteger(units) || units <= 0) return 0;
+  const previous = f.stats.replenishedOre ?? 0;
+  const count = Math.min(units, FACTORY_CONFIG.branchIronUnits - f.branchIronRemaining,
+    FACTORY_CONFIG.maxReplenishedOre - previous);
+  if (count <= 0) return 0;
+  ensureFactoryStorage(f);
+  f.branchIronRemaining += count;
+  f.stats.replenishedOre = previous + count;
+  return count;
+}
+
+export function factoryAdvice(f: FactoryState): string {
+  const network = traceFactory(f);
+  for (const [m, reason] of network.gaps) if (m.enabled) return reason;
+  const parked = f.storage?.parked.find(p => p.gx >= 0);
+  if (parked) return `${coordinates(parked)} 留有余料，原位重放${FACTORY_CONFIG.machines[parked.kind].name}可取回`;
+  const wash = f.machines.find(m => m.kind === 'wash' && (!network.water.has(m) || !network.tails.has(m)));
+  if (wash) return `${coordinates(wash)} 的洗矿机需要水泵和尾料箱，直线相隔 1–2 格，中间留空`;
+  const kinds = new Set(f.machines.filter(m => m.enabled).map(m => m.kind));
+  for (const kind of ['drill', 'mill', 'wash', 'furnace', 'outBin', 'tailBin', 'waterPump'] as const) {
+    if (!kinds.has(kind)) return `洗矿线还需要${FACTORY_CONFIG.machines[kind].name}`;
   }
-
-  // Crushed sand = buffer sand + escrow sand + washed batches * 2 (washedConc)
-  const expectedSand = factory.buffers.feSand + escrowSand + factory.stats.washedConc;
-  if (expectedSand !== factory.stats.crushedSand) {
-    errors.push(`Sand conservation mismatch: crushed=${factory.stats.crushedSand}, accounted=${expectedSand}`);
-  }
-
-  // Washed conc = buffer conc + escrow conc + smelted ingots
-  const expectedConc = factory.buffers.feConc + escrowConc + factory.stats.smeltedIngots;
-  if (expectedConc !== factory.stats.washedConc) {
-    errors.push(`Conc conservation mismatch: washed=${factory.stats.washedConc}, accounted=${expectedConc}`);
-  }
-
-  // Washed tailings = buffer tailings + escrow tailings + pressed bricks * 2
-  const expectedTail = factory.buffers.tailings + escrowTail + factory.stats.pressedBricks * 2;
-  if (expectedTail !== factory.stats.washedTailings) {
-    errors.push(`Tailings conservation mismatch: washed=${factory.stats.washedTailings}, accounted=${expectedTail}`);
-  }
-
-  // Smelted ingots = buffer ingots + collected ingots
-  if (factory.buffers.fe + factory.stats.collectedIngots !== factory.stats.smeltedIngots) {
-    errors.push(`Ingot conservation mismatch`);
-  }
-
-  // Pressed bricks = buffer bricks + collected bricks
-  if (factory.buffers.roadBrick + factory.stats.collectedBricks !== factory.stats.pressedBricks) {
-    errors.push(`Brick conservation mismatch`);
-  }
-
-  return { ok: errors.length === 0, errors };
+  const unpressed = f.machines.find(m => m.kind === 'tailBin' && !network.presses.has(m));
+  return unpressed ? `${coordinates(unpressed)} 尾料箱旁 1–2 格可接压砖机` : '产线已接通 · 各线独立供水、收料';
 }
