@@ -56,6 +56,7 @@ export class PlayerController {
   public rollProgress = 0;
   public asAstra = false;
   public fieldRation = false;
+  public trailBoots = false;
   public seated = false;
   public get hovering(): boolean {
     return this.asAstra && this.locomotion === 'airborne' && this.movement.hovering;

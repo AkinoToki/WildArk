@@ -1,3 +1,4 @@
+import { hasGear } from './recovery/sim/gear';
 import type { AstraArts } from './player/AstraArts';
 import type { AstraArtsHud } from './ui/AstraArtsHud';
 import { addRouteVerge } from './visuals/RouteVerge';
@@ -738,12 +739,12 @@ async function bootstrap(): Promise<void> {
       return;
     }
 
-    if (!recoveryHud.open && (snap.buildPressed || snap.atlasPressed) && !snap.tabHeld) {
+    if (!recoveryHud.open && (snap.buildPressed || snap.atlasPressed || snap.inventoryPressed || snap.freightPressed) && !snap.tabHeld) {
       if (fighting || astra.pending || player.hp <= 0) hud.pushLog('战斗结束并安全落地后可打开营造台');
       else if (snap.buildPressed && !fieldDesk.canBuild) {
         hud.pushLog('请在地表站稳后建造，O 可查看地图');
       } else {
-        fieldDesk.open(snap.atlasPressed ? 'atlas' : 'build');
+        fieldDesk.open(snap.freightPressed ? 'freight' : snap.inventoryPressed ? 'pack' : snap.atlasPressed ? 'atlas' : 'build');
         queueFrame();
         return;
       }
@@ -825,6 +826,7 @@ async function bootstrap(): Promise<void> {
 
     const poseDt = feedback.beginFrame(rawDt, worldScale < 1 || player.locomotion === 'defeated');
     effects?.flashes.update(scaledDt, rawDt);
+    player.trailBoots = !astra.engaged && hasGear(recovery!.state.homestead,'boots');
     player.fieldRation = !astra.engaged && (recovery!.state.ecology?.buffTicks ?? 0) > 0;
     player.update(rawDt, snap, wheelOpen, poseDt);
     astral?.prepare(scaledDt,snap);
@@ -846,7 +848,7 @@ async function bootstrap(): Promise<void> {
     astral?.beforeStep(scaledDt);
     physics.step(scaledDt, player.damage);
     recovery!.update(scaledDt, rawDt, true);
-    fieldCamps.sync();
+    fieldCamps.sync(false,rawDt);
     const beacons=east?.step(trail,scaledDt,player)??0;
     const grew=east?.observe(journal)??false;
     if(beacons){

@@ -1,3 +1,7 @@
+import { FreightFlight } from './FreightFlight';
+import { SuccessionField } from './SuccessionField';
+import { campPorts } from '../sim/architecture';
+import { nearestSuccession } from '../sim/succession';
 import type { PlayerController } from '../../player/PlayerController';
 import type { CompassLandmark } from '../../sandbox/SandboxArena';
 import { routeReading } from '../../ui/FieldRoute';
@@ -12,6 +16,7 @@ import {
   stage,
   stations,
   tend,
+  tendRange,
   useStation,
   within,
   type Piece,
@@ -45,7 +50,7 @@ function fieldHint(p: Piece) {
     case 'lantern':
       return [p.lit ? 'F　熄灭风灯' : 'F　点亮风灯', 'O 查看地图'];
     case 'shelter':
-      return ['F　营地路网', '花 2 份谷物，前往另一间自建木屋'];
+      return ['F　营地路网', 'L 派送货物　·　消耗 2 谷物前往另一座营地'];
     default:
       return [label, ''];
   }
@@ -61,6 +66,9 @@ export class FieldCamps {
   private readonly status = document.createElement('div');
   private readonly pin = document.createElement('div');
   private tick = -1;
+  private readonly drones: FreightFlight;
+  private readonly ecosystem: SuccessionField;
+  private readonly routeStatus = document.createElement('span');
 
   constructor(
     app: HTMLElement,
@@ -69,8 +77,11 @@ export class FieldCamps {
     private log: (message: string) => void,
   ) {
     this.scene = new HomesteadScene(player.physics);
+    this.drones = new FreightFlight(player.physics);
+    this.ecosystem = new SuccessionField(player.physics);
     this.desk = new FieldDesk(app, controller, player, this.scene);
     this.desk.onTravel = log;
+    this.desk.onEdit = () => this.sync(true);
     controller.onStateChange = () => {
       this.desk.reset();
       this.tick = -1;
@@ -79,7 +90,8 @@ export class FieldCamps {
     this.cue.className = 'wa-rec-cue wa-field-cue';
     this.cue.innerHTML = '<b></b><small></small>';
     this.status.className = 'wa-field-shortcut';
-    this.status.innerHTML = '<b>I</b>　野外建造　　<b>O</b>　踏勘地图';
+    this.status.innerHTML = '<b>I</b> 建造　<b>O</b> 地图　<b>L</b> 货运　<b>K</b> 背包';
+    this.status.appendChild(this.routeStatus);
     this.pin.className = 'wa-field-pin';
     this.hide();
     app.querySelector('#wa-hud')!.append(this.pin, this.status, this.cue);
@@ -87,9 +99,24 @@ export class FieldCamps {
   hide() {
     this.cue.hidden = this.status.hidden = this.pin.hidden = true;
   }
-  sync(force = false) {
+  sync(force = false, dt = 0) {
+    const h = this.desk.h;
+    this.drones.update(h, dt, this.player.position);
+    this.ecosystem.update(h, dt, this.player.position);
     if (force || this.tick !== this.controller.state.header.tick) {
-      this.scene.sync(this.desk.h);
+      this.scene.sync(h);
+      const orders = h.freight?.orders ?? [];
+      const pending = orders.reduce((n, o) => n + o.deliveries, 0);
+      const active = orders.filter((o) => o.elapsed < o.duration);
+      const parts: string[] = [];
+      if (pending) parts.push('待取货 ×' + pending);
+      if (active.length)
+        parts.push(
+          '返航还需 ' + Math.ceil(Math.min(...active.map((o) => o.duration - o.elapsed)) / 10) + 's',
+        );
+      const habitat = nearestSuccession(h, this.player.position, 9);
+      if (habitat) parts.push(habitat.label + ' ' + Math.round(habitat.progress * 100) + '%');
+      write(this.routeStatus, parts.join('　/　'));
       this.tick = this.controller.state.header.tick;
     }
   }
@@ -139,13 +166,25 @@ export class FieldCamps {
         if (pressed) this.changed(useStation(h, index, feet));
       } else {
         let candidate: Piece | undefined,
-          dist = 2.75;
+          dist = Infinity;
         for (const p of h.pieces) {
-          if (!p.at || p.kind === 'flowers' || p.kind === 'path' || !within(p.at, feet, dist)) continue;
+          if (
+            !p.at ||
+            p.kind === 'flowers' ||
+            p.kind === 'path' ||
+            !within(p.at, feet, Math.min(tendRange(h, p), dist))
+          )
+            continue;
           candidate = p;
           dist = flat(p.at, feet);
         }
-        if (candidate) {
+        const camp = campPorts(h).find(
+          (p) => p.id > 100 && within(feet, p.at, 2.75) && flat(p.at, feet) < dist,
+        );
+        if (camp) {
+          this.prompt('F　' + camp.name + ' · 营地路网', 'L 派送货物　·　可前往另一座营地');
+          if (pressed) this.desk.open('atlas');
+        } else if (candidate) {
           const [title, detail] = fieldHint(candidate);
           this.prompt(title, detail);
           if (pressed) {

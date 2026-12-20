@@ -543,3 +543,74 @@
 .wa-atlas-banner .wa-yard-way {
   margin-left: auto;
 }
+
+.wa-field-shortcut span:not(:empty) {
+  display: block;
+  margin-top: 4px;
+  text-align: right;
+  color: #95f4d5;
+  font-size: 11px;
+}
+.wa-biosite {
+  border-top-color: #a1d585;
+  background: linear-gradient(120deg, #253b39, #1b2c30);
+}
+.wa-biosite b {
+  color: #bee4a9;
+}
+.wa-fielddesk nav button {
+  min-width: 0;
+  padding: 9px clamp(10px, 1.35vw, 25px);
+  white-space: nowrap;
+}
+.wa-fielddesk .field-status {
+  z-index: 8;
+  top: 18%;
+  left: 50%;
+  box-shadow: 0 3px 13px #0002;
+}
+.wa-fielddesk[data-view='house'] aside [data-part] b {
+  font-weight: 800;
+}
+.wa-fielddesk[data-view='house'] .field-keys {
+  color: #f4eebc;
+}
+.wa-fielddesk .field-prompt {
+  margin-left: 5px;
+  margin-right: 5px;
+}
+.wa-fielddesk[data-view='pack'] .field-status,
+.wa-fielddesk[data-view='freight'] .field-status {
+  top: auto;
+  bottom: 14px;
+}
+@media (max-width: 910px) {
+  .wa-fielddesk header {
+    padding: 9px 10px;
+    gap: 6px;
+  }
+  .wa-fielddesk header div span {
+    display: none;
+  }
+  .wa-fielddesk nav button {
+    padding: 8px clamp(5px, 1vw, 12px);
+    font-size: 12px;
+  }
+  .wa-fielddesk header button[data-do='close'] {
+    padding: 7px 10px;
+    font-size: 11px;
+  }
+  .wa-fielddesk header b {
+    font-size: 20px;
+  }
+}
+@media (max-width: 600px) {
+  .wa-fielddesk nav {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    flex: 1;
+  }
+  .wa-fielddesk nav button {
+    padding: 5px;
+  }
+}

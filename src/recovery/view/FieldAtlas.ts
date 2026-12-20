@@ -1,3 +1,5 @@
+import { campPorts, builtTiles } from '../sim/architecture';
+import { nearestSuccession, successionSites } from '../sim/succession';
 import { stations, describe, flat, within, type HomesteadState } from '../sim/homestead';
 import type { Vec3Like } from '../sim/types';
 
@@ -5,9 +7,10 @@ export const yard = { name: '07 检修院', x: 53.48, y: 0, z: 1.32 };
 export type Destination = Vec3Like & { name: string; key: string };
 export function destinations(h: HomesteadState): Destination[] {
   const result: Destination[] = [{ ...yard, key: 'yard' }, ...stations.map((s) => ({ ...s, key: s.id }))];
+  for (const port of campPorts(h)) result.push({ ...port.at, key: 'shelter' + port.id, name: port.name });
   for (const p of h.pieces)
-    if (p.at && (p.kind === 'shelter' || p.kind === 'lantern')) {
-      result.push({ ...p.at, name: (p.kind === 'shelter' ? '木屋 ' : '风灯 ') + p.id, key: p.kind + p.id });
+    if (p.at && p.kind === 'lantern') {
+      result.push({ ...p.at, name: '风灯 ' + p.id, key: p.kind + p.id });
     }
   return result;
 }
@@ -61,12 +64,19 @@ const art = mapArt();
 
 export function atlas(h: HomesteadState, feet: Vec3Like, pin: string) {
   const points = destinations(h);
-  const from = h.pieces.find((p) => p.kind === 'shelter' && p.at && within(feet, p.at, 2.75));
+  const from = campPorts(h).find((p) => within(feet, p.at, 2.75));
+  const habitat = nearestSuccession(h, feet);
   const camps = points.slice(4);
   const way = (p: Destination) =>
     `<button data-pin="${p.key}" aria-pressed="${p.key === pin}">${p.key === pin ? '取消标记' : '标记'} · ${Math.round(flat(p, feet))} m</button>`;
   const map = `<svg class="wa-atlas" role="img" aria-label="高原、检修院和东线地图，黄色圆点为当前位置" viewBox="0 0 732 300">
     ${art}
+    <g fill="#a7dd74" fill-opacity=".22" stroke="#baea8e" stroke-dasharray="3 2">${successionSites(h)
+      .map((s) => `<circle cx="${mapX(s.at.x)}" cy="${mapY(s.at.z)}" r="${6 + s.stage * 4}"/>`)
+      .join('')}</g>
+    <g fill="#ffd877" stroke="#453b2b">${builtTiles(h)
+      .map((t) => square(t.at.x, t.at.z, 3.5, 3.5))
+      .join('')}</g>
     ${h.pieces.map((p) => (p.at ? `<circle cx="${mapX(p.at.x)}" cy="${mapY(p.at.z)}" r="2.7" fill="#9dcc89"/>` : '')).join('')}
     ${points
       .map((p, i) => {
@@ -92,8 +102,10 @@ export function atlas(h: HomesteadState, feet: Vec3Like, pin: string) {
       <div class="wa-atlas-banner"><b>荒野踏勘　${h.stops.filter((s) => s.restored).length} / 3</b>
         <span>正北朝上　<i></i> 我的位置</span><span class="wa-yard-way">07 检修院　${way(points[0])}</span></div>
       ${map}
+      <div class="wa-atlas-camps wa-biosite"><b>生态演替　/　${habitat ? habitat.label + '　' + Math.round(habitat.progress * 100) + '%' : '尚无样地'}</b>
+      <p>${habitat ? Math.round(flat(habitat.at, feet)) + ' m　' + habitat.status + '　·　' + habitat.hint : '在集水桶旁种下糖枫和花带，看看哪种鸟会先回来。'}</p></div>
       <div class="wa-atlas-camps"><b>营地路网</b>
-        <p>${from ? '位于木屋 ' + from.id + ' · 前往另一间木屋消耗 2 谷物' : '在两地各建一间木屋，走进其中一间，即可用 2 谷物往返。'}</p>
+        <p>${from ? '位于' + from.name + ' · 前往另一间木屋消耗 2 谷物' : '在两地各建一间木屋，走进其中一间，即可用 2 谷物往返。'}</p>
         ${camps
           .map((p) => {
             const id = Number(p.key.slice('shelter'.length));

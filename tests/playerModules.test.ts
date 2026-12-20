@@ -45,6 +45,20 @@ describe('Maple honey field ration', () => {
     expect(run()).toBeCloseTo(12.2);
   });
 
+  it('uses only the stronger bonus when wearing trail boots with active rations', () => {
+    const run = () => {
+      for (let i = 0; i < 30; i++) player.update(1/60, sprint, false);
+      return player.velocity.x;
+    };
+    player.trailBoots = true;
+    expect(run()).toBeCloseTo(12.2 * 1.10);
+    player.fieldRation = true;
+    expect(run()).toBeCloseTo(12.2 * 1.15);
+    player.fieldRation = false;
+    player.trailBoots = false;
+    expect(run()).toBeCloseTo(12.2);
+  });
+
   it.each(['walk', 'crouching', 'airborne', 'riding', 'gliding', 'locked', 'ice'] as const)(
     'does not affect %s movement', mode => {
       const target = mode === 'locked'

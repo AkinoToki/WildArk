@@ -10,7 +10,7 @@ const FLIGHT_CEILING = 34;
 const HOVER_SECONDS = 2.4;
 type MovingPlayer = Pick<PlayerController,
   'position' | 'velocity' | 'yaw' | 'locomotion' | 'rollProgress' | 'group' | 'flight' |
-  'asAstra' | 'fieldRation' | 'physics' | 'lockedTarget' | 'activePhase' | 'sound' | 'onCastEffect'>;
+  'asAstra' | 'trailBoots' | 'fieldRation' | 'physics' | 'lockedTarget' | 'activePhase' | 'sound' | 'onCastEffect'>;
 
 /** Resolve player motion and surface interactions against the shared traversal capsule. */
 export class PlayerLocomotion {
@@ -222,7 +222,8 @@ export class PlayerLocomotion {
     // releases the keys or change the trajectory of a puzzle object in flight.
     const tailwind = player.locomotion === 'gliding'
       ? Math.max(0,.8*moveDir.x-.6*moveDir.z)*player.physics.climate.state.wind : 0;
-    const sprintSpeed = player.fieldRation && grounded && !onIce && !player.lockedTarget ? 12.2 * 1.15 : 12.2;
+    const sprintSpeed = grounded && !onIce && !player.lockedTarget
+      ? 12.2 * (player.fieldRation ? 1.15 : player.trailBoots ? 1.10 : 1) : 12.2;
     const maxSpeed = this.hovering ? 6.4 : (crouching ? 3.1 : input.sprint ? sprintSpeed : 8.2) + 4*tailwind;
     const accel = this.hovering ? 9 : onIce ? 2.8 : grounded ? 18.0 : 7.5;
     const targetVx = moveDir.x * (onIce ? maxSpeed * 1.45 : maxSpeed);
