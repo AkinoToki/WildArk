@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "rootRadius": 3,
+  "supportRadius": 6,
+  "pollinationRadius": 6,
+  "retentionTicks": 120,
+  "gain": 2,
+  "botanyGain": 3,
+  "dryLoss": 1,
+  "abandonedLoss": 2,
+  "grass": 400,
+  "flowers": 900,
+  "meadow": 1500,
+  "caps": [600, 1200, 1800],
+  "labels": ["初生地", "先锋草", "野花带", "归林草甸"]
+}
