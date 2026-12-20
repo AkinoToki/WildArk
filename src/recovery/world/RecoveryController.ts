@@ -197,7 +197,7 @@ export class RecoveryController {
           }
           this.sink.onSound?.('ready');
         }
-        if (res.pumpedMl > 0 || res.energySpentJ > 0 || this.state.factory?.machines.length) {
+        if (res.distributionChanged || res.pumpedMl > 0 || res.energySpentJ > 0 || this.state.factory?.machines.length) {
           this.dirty = true;
         }
         if (res.firstIrrigationTriggered) {

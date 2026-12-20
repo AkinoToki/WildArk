@@ -9,7 +9,7 @@ const origin = WORLD_CONFIG.yard.factoryOrigin;
 const hopperCapacity = FACTORY_CONFIG.inputBatches * FACTORY_CONFIG.machines.mill.input.feOre;
 const transferLimit = 10_000_000; // Homestead ledger bound, in ingots or road bricks.
 
-const address = (m: PlacedMachine) => `${m.kind === 'outBin' ? 'out' : 'mill'}:${m.gx}:${m.gz}`;
+export const machinePortId = (m: PlacedMachine) => `${m.kind === 'outBin' ? 'out' : 'mill'}:${m.gx}:${m.gz}`;
 
 function blocked(s: RecoverySnapshot, m: PlacedMachine, paused: boolean) {
   if (!s.rewards.firstIrrigation || !s.factory?.unlocked) return '首泵通水后开放';
@@ -43,7 +43,7 @@ export function industrialPorts(s: RecoverySnapshot): NetworkPort[] {
     const cell = coordinates(m);
     const stock = view[index].stock;
     const port: NetworkPort = {
-      id: address(m),
+      id: machinePortId(m),
       name: line.name.endsWith(cell) ? line.name : `${line.name} · ${bin ? '成品仓' : '破碎机'} ${cell}`,
       kind: bin ? 'output' : 'mill',
       at: { x: origin.x + m.gx + 0.5, y: origin.y, z: origin.z + m.gz + 0.5 },
@@ -66,7 +66,7 @@ export function industrialPorts(s: RecoverySnapshot): NetworkPort[] {
 function endpointAt(s: RecoverySnapshot, kind: 'mill' | 'outBin', id: string) {
   const f = s.factory;
   if (!f) return;
-  const index = f.machines.findIndex((m) => m.kind === kind && address(m) === id);
+  const index = f.machines.findIndex((m) => m.kind === kind && machinePortId(m) === id);
   if (index < 0) return;
   const machine = f.machines[index];
   const paused = f.machines.some((m) => m.linePaused) && traceFactory(f).paused.has(machine);

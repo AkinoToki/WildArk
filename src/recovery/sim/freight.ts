@@ -1,3 +1,4 @@
+import { occupiedPort } from './distributionTypes';
 import plan from '../../../data/recovery/freight.json';
 import { campPorts } from './architecture';
 import { hasGear } from './gear';
@@ -114,7 +115,12 @@ export function freightPorts(h: HomesteadState): FreightPort[] {
   return [
     { id: 'depot', name: plan.depot.name, at: xyz(plan.depot), reach: plan.depot.reach },
     ...stations.map((s, i) => ({ id: stationId(i), name: s.name, at: xyz(s), reach: plan.postReach })),
-    ...campPorts(h).map((p) => ({ id: 'camp:' + p.id, name: p.name, at: xyz(p.at), reach: plan.campReach })),
+    ...campPorts(h).map((p) => ({
+      id: 'camp:' + p.id,
+      name: p.name,
+      at: xyz(p.at),
+      reach: plan.campReach,
+    })),
   ];
 }
 
@@ -125,7 +131,9 @@ export function nearbyFreightPort(h: HomesteadState, feet: Vec3Like): FreightPor
 }
 
 export function freightUsesCamp(h: HomesteadState, campId: number) {
-  return !!h.freight?.orders.some((o) => o.originId === 'camp:' + campId);
+  return (
+    occupiedPort(h, 'camp:' + campId) || !!h.freight?.orders.some((o) => o.originId === 'camp:' + campId)
+  );
 }
 
 function reward(c: FreightContract, loads: number, bonuses: number): Partial<Cargo> {
@@ -141,7 +149,10 @@ function duration(a: Vec3Like, b: Vec3Like, relay: boolean) {
   // Rounding each leg to five ticks gives the relay an exact 5:4 speed ratio
   // while keeping the handoff and the return on whole simulation ticks.
   const meters = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
-  const leg = Math.max(plan.minLegTicks, Math.min(plan.maxLegTicks, 5 * Math.ceil((30 + 1.2 * meters) / 5)));
+  const leg = Math.max(
+    plan.minLegTicks,
+    Math.min(plan.maxLegTicks, 5 * Math.ceil((30 + 1.2 * meters) / 5)),
+  );
   return relay ? (2 * leg * 4) / 5 : 2 * leg;
 }
 
@@ -308,10 +319,14 @@ export function collectFreight(h: HomesteadState, feet: Vec3Like, id: number): F
 // The street pad sits under the viaduct. Leave through its west side before
 // climbing. Routes that cross the two tower blocks use a higher cruise level.
 function gate(p: FreightPort): Vec3Like {
-  return { x: p.id === 'post:street' ? 104 : p.at.x, y: p.at.y + 5.6, z: p.at.z };
+  return {
+    x: p.id === 'post:street' ? 104 : p.at.x,
+    y: p.at.y + (p.id.startsWith('camp:') && Number(p.id.slice(5)) > 100 ? 8.4 : 5.6),
+    z: p.at.z,
+  };
 }
 
-function cruiseHeight(a: Vec3Like, b: Vec3Like) {
+export function cruiseHeight(a: Vec3Like, b: Vec3Like) {
   const dx = b.x - a.x,
     dz = b.z - a.z;
   function crosses(x0: number, x1: number, z0: number, z1: number) {

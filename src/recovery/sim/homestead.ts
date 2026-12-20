@@ -1,5 +1,7 @@
 import { hasGear, validateGear, type GearState } from './gear';
-import { campPorts, tileLimit, validateArchitecture, type Tile } from './architecture';
+import type { DistributionState } from './distributionTypes';
+import { occupiedPort, validateDistribution } from './distribution';
+import { campPorts, stairConflict, tileLimit, validateArchitecture, type Tile } from './architecture';
 import { freightUsesCamp, tickFreight, validateFreight, type FreightState } from './freight';
 import {
   successionPollinates,
@@ -56,6 +58,7 @@ export interface HomesteadState {
   tiles?: Tile[];
   gear?: GearState;
   freight?: FreightState;
+  distribution?: DistributionState;
   succession?: SuccessionState;
   stops: Stop[];
   cargo: Cargo;
@@ -124,7 +127,7 @@ function intersects(a: Location, kind: Structure | 'base', b: Vec3Like, bx: numb
   return Math.abs(a.x - b.x) < size.x + bx + 0.0799 && Math.abs(a.z - b.z) < size.z + bz + 0.0799;
 }
 // Protect travel spawns, puzzle entrances and the physical shaft, even for imported layouts.
-const exclusions: [number, number, number, number, string][] = [
+export const exclusions: [number, number, number, number, string][] = [
   [-20, 24, 4.5, 7.5, '奇点祭坛'],
   [-26, -2, 14, 16, '寒湖水面'],
   [53, -8.35, 3.2, 7.86, '矿井入口'],
@@ -163,6 +166,7 @@ export function siteError(h: HomesteadState, kind: Structure | 'base', at: Locat
   for (const [x, z, w, d, label] of exclusions) {
     if (intersects(at, kind, { x, z, y: 0 }, w, d)) return label + '需保留通道';
   }
+  if (stairConflict(h, at, size)) return '请给楼梯和落脚处留出通道';
   for (const base of h.tiles ?? []) {
     if (!base?.at) return '地基数据异常';
     const gap = kind === 'base' ? 0.08 : 0;
@@ -210,7 +214,13 @@ export function place(h: HomesteadState, kind: Structure, at: Location, feet: Ve
 }
 export function pack(h: HomesteadState, id: number, feet: Vec3Like) {
   const p = h.pieces.find((p) => p.id === id);
-  if (!p?.at || Math.abs(feet.y - p.at.y) > 2 || flat(feet, p.at) > reach(h) || freightUsesCamp(h, id))
+  if (
+    !p?.at ||
+    Math.abs(feet.y - p.at.y) > 2 ||
+    flat(feet, p.at) > reach(h) ||
+    freightUsesCamp(h, id) ||
+    (p.kind === 'warehouse' && occupiedPort(h, 'store:' + id))
+  )
     return false;
   p.at = null;
   return true;
@@ -328,17 +338,25 @@ export function tend(h: HomesteadState, p: Piece, feet: Vec3Like) {
   return '';
 }
 
+// Both hand pickups and outgoing supply lines draw the same finite batch.
+export function drawStationBatch(h: HomesteadState, i: number) {
+  const stop = h.stops[i],
+    def = stations[i];
+  if (!stop || !def || stop.cooldown || stop.visits >= 10_000_000) return;
+  const bonus = stop.restored && def.id === 'street' ? 1 : 0;
+  stop.visits++;
+  stop.bonus += bonus;
+  stop.cooldown = stop.restored ? 300 : 900;
+  return 1 + bonus;
+}
 export function useStation(h: HomesteadState, i: number, feet: Vec3Like) {
   const s = h.stops[i],
     def = stations[i];
   if (!s || !def || !within(feet, def, 3)) return '';
-  if (!s.cooldown) {
-    const bonus = s.restored && def.id === 'street' ? 1 : 0;
-    add(h.cargo, def.yield, 1 + bonus);
-    s.visits++;
-    s.bonus += bonus;
-    s.cooldown = s.restored ? 300 : 900;
-    return def.name + ' · ' + describe(def.yield) + (bonus ? '  双份补给' : '');
+  const batch = drawStationBatch(h, i);
+  if (batch) {
+    add(h.cargo, def.yield, batch);
+    return def.name + ' · ' + describe(def.yield) + (batch > 1 ? '  双份补给' : '');
   }
   if (s.restored) return '补给还需 ' + Math.ceil(s.cooldown / 10) + ' 秒';
   const missing = shortages(h.cargo, def.need);
@@ -471,6 +489,7 @@ export function validateHomestead(state: RecoverySnapshot): boolean {
     validateArchitecture(h, cargo) &&
     validateFreight(h, cargo) &&
     validateSuccession(h) &&
+    validateDistribution(state, cargo) &&
     spent === l.consumedMl &&
     water + spent === bottleCapacity + l.collectedMl &&
     supplies.every((k) => integer(h.cargo[k]) && h.cargo[k] === cargo[k])

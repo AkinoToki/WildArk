@@ -1,3 +1,4 @@
+import { tickDistribution } from './distribution';
 import {
   addItemPartial,
   countInInventory,
@@ -872,6 +873,7 @@ export function stepRecovery(
   }
   stepEcology(state);
   if (state.homestead) tickHomestead(state.homestead, options.raining ?? false);
+  const distributionChanged = tickDistribution(state);
 
   return {
     tick: state.header.tick,
@@ -879,6 +881,7 @@ export function stepRecovery(
     pumpedMl,
     energySpentJ,
     firstIrrigationTriggered,
+    ...(distributionChanged ? { distributionChanged } : {}),
     benchReason: bench.lastReason as BenchStopReason,
     pumpReason: pump.lastReason as PumpStopReason,
   };

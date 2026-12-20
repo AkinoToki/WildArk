@@ -243,6 +243,7 @@ export interface StepResult {
   pumpedMl: number;
   energySpentJ: number;
   firstIrrigationTriggered: boolean;
+  distributionChanged?: boolean;
   benchReason: BenchStopReason;
   pumpReason: PumpStopReason;
 }

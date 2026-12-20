@@ -9,7 +9,8 @@
     "flowers": { "name": "授粉花带", "footprint": [1.3, 1.1], "cost": { "seed": 1 }, "note": "五米内的农田开花授粉。充分授粉后谷物产量翻倍。" },
     "cistern": { "name": "凝露集水桶", "footprint": [1.1, 1.1], "cost": { "wood": 2, "metal": 1 }, "note": "收集露水和雨水，自动浇灌六米内的农田。按 F 装水。" },
     "path": { "name": "旧路砖坪", "footprint": [2, 2], "cost": { "brick": 1 }, "note": "可首尾相接铺路。领取产线压出的路基砖后，可在物资栏补充。" },
-    "lantern": { "name": "引路风灯", "footprint": [0.5, 0.5], "cost": { "wood": 1, "metal": 1 }, "note": "在地图留下路标。靠近按 F 开关灯光，方便夜间辨路。" }
+    "lantern": { "name": "引路风灯", "footprint": [0.5, 0.5], "cost": { "wood": 1, "metal": 1 }, "note": "在地图留下路标。靠近按 F 开关灯光，方便夜间辨路。" },
+    "warehouse": { "name": "野外中转仓", "footprint": [2.1, 1.6], "cost": { "wood": 2, "metal": 1 }, "note": "靠近按 F 存取物资。Shift + L 选起点、货物和目的地，可接入生产线。" }
   },
   "stations": [
     { "id": "shore", "name": "寒湖种子库", "x": -9, "y": 0, "z": 5, "hint": "湖东岸的旧育苗架，等一副新铰链。", "yield": { "wood": 3, "seed": 4 }, "need": { "metal": 3 }, "effect": "水渠接通，十二米内的农田持续有水。" },
