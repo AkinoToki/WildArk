@@ -18,7 +18,7 @@ function mesh(b:PaintedBatch) {
 
 // Broken retaining wall, old iron outlet, measuring posts and warm gravel.
 // The low pieces sit on the bank and leave both the footpath and shot clear.
-function edging() {
+function edging(front:T.IUniform<number>) {
   const b=new PaintedBatch();
   for(let i=1;i<course.length;i++) {
     const a=course[i-1], p=course[i], span=p.d-a.d;
@@ -41,12 +41,37 @@ function edging() {
       }
     }
   }
-  for(let i=0;i<35;i++){
+  // Silt catches broken shale and last year's reeds in clusters. Leave the
+  // centre open for the existing farms, and the feeder mouth for the wash.
+  let seed=1397;
+  const rand=()=>(seed=seed*16807%2147483647)/2147483647;
+  for(let i=0;i<23;i++){
     const a=i*2.4;
-    const x=silt.x+Math.sin(a)*(silt.rx+.053), z=silt.z+Math.cos(a)*(silt.rz+.04);
-    if (z<18.47 && x>-8.5) continue;
-    b.add('rock',shale[i%5],x,.038,z,.20+i%3*.09,.127,.33,.47*i);
-    if(i%3===0) b.add('rock',shale[(i+3)%5],x+.21,.018,z+.1,.15,.1,.22,i);
+    const x=silt.x+Math.sin(a)*(silt.rx+.12),z=silt.z+Math.cos(a)*(silt.rz+.12);
+    if ((z<18.47 && x>-8.5) || i%4===1) continue;
+    const count=2+i%3;
+    for(let j=0;j<count;j++) {
+      const size=.075+.41*rand()**2;
+      const u=x+rand()*.64-.32,v=z+rand()*.7-.35;
+      b.add('rock',shale[(i+j)%5],u,.037,v,size,.08+size*.32,size*1.28,rand()*6);
+    }
+    if(i%3===0)continue;
+    for(let j=0;j<6;j++) {
+      const u=x+.16*rand(),v=z+.17*rand();
+      b.limb([u,.027,v],[u+.29*rand()-.065,.065+.22*rand(),v+.28*rand()-.18],.054,
+        [0xc6b169,0x88753e,0x63562e,0x837843][j%4],'bud');
+    }
+  }
+  // Loose chips and scoured bars break up the edges of the straight run.
+  for(let i=5;i<course.length;i++){
+    const node=course[i];
+    for(let j=0;j<6;j++){
+      const shift=(j%2?1:-1)*node.r*(.75+.58*rand());
+      const x=node.x+node.dx*shift+node.dz*.58*rand();
+      const z=node.z+node.dz*shift-node.dx*.47*rand();
+      const r=.042+.131*rand();
+      b.add('rock',shale[(i+j)%5],x,.085,z,r,.27*r+.05,1.55*r,rand()*2);
+    }
   }
   for (const [x,z] of [[-7.7,5.24],[-6.73,10.33],[-5.14,10.47],[-7.98,16.96]]) {
     b.add('box',metal,x,.28,z,.115,.64,.14);
@@ -57,7 +82,39 @@ function edging() {
   b.add('round',0x835335,-7.31,.258,5.9,.754,.105,.754,.98,Math.PI/2);
   b.add('round',0x203538,-7.245,.258,5.94,.502,.118,.502,.98,Math.PI/2);
   for(const dz of [-.115,0,.115]) b.add('box',brass,-7.18+dz,.26,5.99-dz*1.44,.028,.4,.028);
-  return mesh(b);
+  const edging=mesh(b), geo=edging.geometry, pos=geo.getAttribute('position');
+  // Precompute a flow station for each vertex. Stones at the foot of
+  // the channel darken as the flood passes over them, including on load.
+  const mark=new T.BufferAttribute(new Float32Array(pos.count),1);
+  for(let i=0;i<pos.count;i++){
+    const x=pos.getX(i), z=pos.getZ(i);
+    const d=z>18.3 ? soilStart+1.67*(1+(z-silt.z)/silt.rz)+.56*Math.abs(x-silt.x)/silt.rx
+      : distanceOnBed({x,z});
+    mark.setX(i,d);
+  }
+  geo.setAttribute('flowMark',mark);
+  edging.material.customProgramCacheKey=()=> 'shore-edging';
+  edging.material.onBeforeCompile=shader=>{
+    shader.uniforms.waStoneFront=front;
+    shader.uniforms.waScree={value:getBrushField()};
+    shader.vertexShader='attribute float flowMark; varying float waMark; varying vec3 waChip;\n'
+      +shader.vertexShader.replace('#include <begin_vertex>',`
+        #include <begin_vertex>
+        waMark=flowMark;
+        waChip=position;
+      `);
+    shader.fragmentShader='varying float waMark; varying vec3 waChip; uniform float waStoneFront; uniform sampler2D waScree;\n'
+      +shader.fragmentShader.replace('#include <color_fragment>',`
+        #include <color_fragment>
+        vec4 stroke=texture2D(waScree,(waChip.xz+waChip.y*vec2(.83,-.77))*vec2(.26,.53));
+        float salt=smoothstep(.48,.77,stroke.g+.24*stroke.a);
+        float edge=smoothstep(.08,.2,waChip.y+.11*(stroke.r-.5));
+        float damp=(1.-edge)*smoothstep(-.29,.33,waStoneFront-waMark);
+        diffuseColor.rgb*=.63+.58*stroke.g+.27*salt;
+        diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.26,.48,.62),damp);
+      `);
+  };
+  return edging;
 }
 
 // Reeds respond to the water at their roots. The separate succession field
@@ -79,6 +136,40 @@ function reeds() {
     }
   }
   return mesh(leaves);
+}
+
+// Per-pixel clearance along the view ray to the operator's body. Dither
+// the intervening surface only, retaining its silhouette, depth and shadow.
+// In particular casting *at* the gate leaves the entire strike face opaque.
+function cutaway(material:T.Material, feet:T.IUniform<T.Vector3>) {
+  const paint=material.onBeforeCompile;
+  const key=material.customProgramCacheKey();
+  material.customProgramCacheKey=()=>key+'-clearance';
+  material.onBeforeCompile=(shader,renderer)=>{
+    paint.call(material,shader,renderer);
+    shader.uniforms.waFeet=feet;
+    shader.vertexShader='varying vec3 waSlateWorld;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+      #include <begin_vertex>
+      waSlateWorld=(modelMatrix*vec4(position,1.)).xyz;
+    `);
+    shader.fragmentShader='uniform vec3 waFeet; varying vec3 waSlateWorld;\n'
+      +shader.fragmentShader.replace('#include <clipping_planes_fragment>',`
+        #include <clipping_planes_fragment>
+        vec3 toFeet=waFeet-waSlateWorld;
+        if(dot(toFeet,toFeet)<13.){
+          vec3 ray=normalize(waSlateWorld-cameraPosition);
+          vec3 base=toFeet+vec3(0.,.52,0.);
+          vec3 height=vec3(0.,1.03,0.);
+          vec3 offset=base-ray*dot(ray,base);
+          vec3 axis=height-ray*dot(ray,height);
+          float t=clamp(-dot(offset,axis)/max(.0001,dot(axis,axis)),0.,1.);
+          float gap=length(offset+t*axis);
+          float cut=(1.-smoothstep(.41,.85,gap))*smoothstep(.05,.51,dot(base+height*t,ray));
+          float screen=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))));
+          if(screen<.975*cut) discard;
+        }
+      `);
+  };
 }
 
 function fault() {
@@ -157,7 +248,10 @@ function fault() {
   }
   const crack=new T.Mesh(seams.bake(),new T.MeshBasicMaterial({color:0xffb458,toneMapped:false}));
   core.add(crack);
-  return {core,chill,crack};
+  const feet={value:new T.Vector3(0,-100,0)};
+  cutaway(core.material,feet);
+  cutaway(crack.material,feet);
+  return {core,chill,crack,feet};
 }
 
 export class ChannelView {
@@ -170,7 +264,7 @@ export class ChannelView {
 
   constructor(){
     this.bed.name='寒湖 · 旧引渠';
-    this.bed.add(channelWater(this.front,this.time),edging(),this.rushes);
+    this.bed.add(channelWater(this.front,this.time),edging(this.front),this.rushes);
   }
   private limit(h?:HomesteadState) {
     if(channelFlowing(h)) return soilStart+4.5;

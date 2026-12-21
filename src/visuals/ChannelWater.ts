@@ -30,6 +30,17 @@ function bed() {
     path.push(x,z,1);
     if(j) indices.push(start,start+j,start+j+1);
   }
+  // Only the dry outer lip slopes into the meadow. Set the channel
+  // coordinates past one so this transition cannot carry the wet wash.
+  const ring=positions.length/3;
+  for(let j=0;j<=56;j++){
+    const theta=j*Math.PI/28;
+    const radius=1.055+.034*Math.cos(9*theta)+.018*Math.sin(17*theta);
+    const x=Math.sin(theta)*radius,z=Math.cos(theta)*radius;
+    positions.push(silt.x+x*silt.rx,.001,silt.z+z*silt.rz);
+    path.push(x,z,1);
+    if(j) indices.push(start+j,ring+j-1,ring+j, start+j,ring+j,start+j+1);
+  }
   const geo=new T.BufferGeometry().setIndex(indices)
     .setAttribute('position',new T.Float32BufferAttribute(positions,3))
     .setAttribute('channelCoord',new T.Float32BufferAttribute(path,3));
@@ -61,28 +72,82 @@ export function channelWater(front:T.IUniform<number>, time:T.IUniform<number>) 
       varying vec2 vBed;
       uniform float waRillFront,waRillTime;
       uniform sampler2D waRillBrush;
+      // Short open faults between shrinking clay plates. Keeping both
+      // distances in world units also lets their width survive a close-up.
+      vec2 clayCell(vec2 q) {
+        vec2 origin=floor(q), p=fract(q);
+        float nearD=8.,nextD=8.;
+        for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++) {
+          vec2 cell=vec2(float(x),float(y));
+          vec3 hash=fract((origin+cell).xyx*vec3(.1371,.1533,.0973));
+          hash+=dot(hash,hash.yzx+33.33);
+          vec2 at=fract((hash.xx+hash.yz)*hash.zy);
+          vec2 delta=cell+.14+.72*at-p;
+          float d=dot(delta,delta);
+          nextD=min(nextD,max(nearD,d));
+          nearD=min(nearD,d);
+        }
+        return sqrt(vec2(nearD,nextD));
+      }
     `+shader.fragmentShader.replace('#include <color_fragment>',`
       #include <color_fragment>
       vec4 grain=texture2D(waRillBrush,vBed*vec2(.27,.11));
       vec3 drag=texture2D(waRillBrush,(vBed.yx+vBed*.39)*vec2(.49,.43)).rgb;
-      float dryBrush=.48+.76*grain.r+.2*drag.b;
+      // Use the same iron and straw ochres on the fan and the dry bed.
+      vec2 bedUV=vBed*vec2(.949,1.)+vec2(.12*vBed.y,-.19*vBed.x);
+      vec4 nib=texture2D(waRillBrush,bedUV*vec2(.54,.94));
+      vec2 cell=clayCell(bedUV*1.87+.245*(grain.rg-.5)+.085*(nib.rg-.5));
+      float crack=cell.y-cell.x;
+      float filterWidth=clamp(fwidth(crack)*.66,.013,.135);
+      float opening=smoothstep(.37,.73,.52*grain.g+.19*drag.g+.34*nib.r);
+      float split=1.-smoothstep(.007,.041+filterWidth,crack);
+      float line=(1.-smoothstep(.063,.133+filterWidth,crack))-split;
+      float fissure=split*opening*(1.-smoothstep(.055,.138,filterWidth));
+      float clayLip=line*opening*(1.-smoothstep(.05,.14,filterWidth));
+      float fleck=smoothstep(.54,.75,nib.r+.17*grain.a+.12*drag.g);
+      float dryBrush=.33+.8*grain.r+.15*drag.b+.33*fleck+.112*nib.g;
       float wet,distanceToFront;
       vec3 glimmer=vec3(0.);
       if(vRill.z>.5){
         float edge=length(vRill.xy);
         float depth=(vRill.y+1.)*1.67+.56*abs(vRill.x)+.18*(grain.g-.5);
         distanceToFront=waRillFront-${soilStart.toFixed(3)}-depth;
-        wet=smoothstep(-.24,.22,distanceToFront);
-        vec3 clay=mix(vec3(.39,.234,.129),vec3(.094,.079,.056),wet);
-        float siltEdge=smoothstep(.83,.98,edge+.036*(grain.g-.5));
-        float lines=abs(sin((edge+.059*drag.g)*31.0));
-        float strata=(1.-smoothstep(.025,.12,lines))*smoothstep(.42,.76,grain.r);
-        clay+=vec3(.12,.063,.035)*strata;
-        clay=mix(clay,mix(vec3(.62,.454,.25),vec3(.103,.23,.16),wet),siltEdge);
-        float trickle=(1.-smoothstep(.024,.064,abs(vRill.x+.10*sin(9.*vRill.y)+.07)))*(1.-smoothstep(-.84,.11,vRill.y));
-        clay=mix(clay,vec3(.06,.326,.32),wet*trickle);
+        wet=smoothstep(-.24,.22,distanceToFront)*(1.-smoothstep(.975,1.,edge));
+        // A delta fans out from the downstream toe. Keep the furrows in
+        // the same places before and after the player lets the water in.
+        vec2 fan=vRill.xy;
+        float drift=sin(5.6*fan.y+grain.r)*.071+.116*(drag.g-.5);
+        float run=fan.x-.06+.202*fan.y+drift;
+        float forks=abs(abs(run)-(.043+.39*smoothstep(-.87,.39,fan.y)));
+        float gully=min(abs(run),forks*1.63);
+        float reach=1.-smoothstep(-.51,.91,fan.y+.215*abs(run)+.156*nib.g);
+        float furrow=(1.-smoothstep(.017,.071+.085*grain.r,gully))*reach;
+        float toe=(1.-smoothstep(.009,.026,abs(gully-.101)))*reach;
+        float outer=smoothstep(.814,.999,edge+.072*(grain.g-.5));
+        float crest=1.-smoothstep(.044,.17,abs(edge-.767+.086*drag.g));
+        vec3 bare=mix(vec3(.254,.138,.073),vec3(.594,.381,.19),.64*grain.g+.36*nib.g);
+        bare*=1.-.44*furrow;
+        bare*=mix(.82,1.16,smoothstep(.21,.85,grain.r+.34*(nib.g-.5)));
+        bare+=vec3(.171,.157,.105)*(.52*toe+clayLip+.41*crest);
+        bare*=1.-.77*fissure;
+        float salt=smoothstep(.55,.79,.62*grain.r+.38*drag.r+.16*nib.a);
+        bare=mix(bare,vec3(.65,.48,.273),.47*salt+.34*outer);
+        float margin=smoothstep(.81,1.03,edge+.23*(nib.g-.5)+.18*(grain.r-.5));
+        bare=mix(bare,vec3(.127,.131,.063)*(.71+.83*drag.g),margin*.73);
+        vec3 mud=mix(vec3(.073,.049,.027),vec3(.174,.126,.053),nib.g);
+        mud*=1.-.48*fissure;
+        mud=mix(mud,vec3(.08,.211,.116),outer*.87+crest*.13);
+        float trickle=furrow*(.91-.46*fleck);
+        vec3 clay=mix(bare,mud,wet);
+        clay=mix(clay,vec3(.016,.277,.293),wet*trickle);
+        float lip=smoothstep(.921,1.065,edge+.06*(grain.g-.5));
+        clay=mix(clay,vec3(.052,.109,.065),lip*(1.-.7*wet));
         diffuseColor.rgb=clay*dryBrush;
-        glimmer=wet*(vec3(.023,.065,.073)*smoothstep(.59,.79,drag.g)+trickle*vec3(.05,.22,.22));
+        vec4 ripples=texture2D(waRillBrush,(vBed-vec2(.02,.56)*waRillTime)*vec2(.117,.42));
+        float sunSpot=smoothstep(.51,.73,.53*ripples.g+.28*drag.g+.33*nib.a);
+        float sheen=smoothstep(.52,.72,.6*drag.g+.4*grain.g);
+        glimmer=wet*(vec3(.036,.055,.091)*sheen+trickle*vec3(.128,.59,.62)*(.44+sunSpot));
+        glimmer+=wet*trickle*vec3(.63,.95,1.)*ripples.a;
       }else{
         float transverse=vRill.x+.24*(grain.g-.5);
         float u=abs(transverse);
@@ -99,16 +164,30 @@ export function channelWater(front:T.IUniform<number>, time:T.IUniform<number>) 
         float salt=1.-smoothstep(.012,.05,abs(u-.82+.05*sin(d*5.3)));
         dry+=salt*vec3(.22,.205,.154);
         vec3 gravel=mix(dry,vec3(.08,.091,.082),wet*(1.-smoothstep(1.06,1.51,u)));
-        vec3 pool=mix(vec3(.041,.21,.246),vec3(.112,.428,.375),smoothstep(.28,.86,u));
-        float wave=smoothstep(.90,1.35,ripple)*(1.-smoothstep(.34,.81,u));
-        pool*=.84+.15*grain.g+.083*ripple;
+        // Dark pebbles remain visible through the shoals. Two broken
+        // light bands track the current rather than the pixel grid.
+        vec2 st=vec2(transverse,d);
+        vec4 eddy=texture2D(waRillBrush,vec2(st.x*.29+.033*ripple,(st.y-1.64*t)*.36));
+        float plume=sin(2.9*st.y-4.1*t+4.4*st.x+1.4*eddy.g);
+        float sheen=smoothstep(.37,.79,.49*eddy.r+.38*grain.r+.31*eddy.g+.15*plume);
+        vec3 pool=mix(vec3(.012,.138,.194),vec3(.076,.552,.461),smoothstep(.12,.93,u));
+        float wave=smoothstep(.84,1.37,ripple+.34*(eddy.r-.5))*(1.-smoothstep(.37,.8,u));
+        pool*=.62+.29*grain.g+.12*ripple+.28*sheen;
+        pool=mix(pool,vec3(.095,.162,.132),.36*fleck);
+        gravel*=1.-.59*fissure*(1.-wet);
+        gravel+=vec3(.113,.099,.064)*clayLip*(1.-wet);
         diffuseColor.rgb=mix(gravel*dryBrush,pool,wet*bank);
-        float seam=1.-smoothstep(.014,.095,abs(u-.77+.05*ripple));
-        float lace=seam*(.14+.86*smoothstep(.41,.69,grain.g+.13*ripple));
-        glimmer=wet*(bank*vec3(.017,.078,.081)+vec3(.44,.91,1.)*(lace*.54+.37*wave));
+        float seam=1.-smoothstep(.014,.099,abs(u-.77+.05*ripple));
+        float lace=seam*(.16+.84*smoothstep(.41,.68,grain.g+.18*ripple));
+        float streak=1.-smoothstep(.023,.19,abs(.75*plume+.18*ripple+eddy.g-.5));
+        float enamel=.071*sheen+.31*wave+.28*streak*(.18+sheen)+.28*eddy.a;
+        glimmer=wet*(bank*(vec3(.013,.102,.119)+vec3(.51,.78,.89)*enamel)
+          +vec3(.57,.93,1.)*lace*.66);
       }
       float lead=1.-smoothstep(.04,.19,abs(distanceToFront));
-      glimmer+=lead*vec3(.46,.91,1.12)*(vRill.z>.5 ? .32 : 1.-smoothstep(.83,1.12,abs(vRill.x)));
+      float width=vRill.z>.5 ? .32*(1.-smoothstep(.975,1.,length(vRill.xy)))
+        : 1.-smoothstep(.83,1.12,abs(vRill.x));
+      glimmer+=lead*vec3(.46,.91,1.12)*width;
     `).replace('#include <emissivemap_fragment>',`
       #include <emissivemap_fragment>
       totalEmissiveRadiance+=glimmer;

@@ -19,6 +19,7 @@ interface Context {
   supportsGi:boolean;
   ready():boolean;
   waitForProps():Promise<void>;
+  waitForVisitor?():Promise<void>|void;
   step(paint:boolean,survey?:()=>void):void;
   applyGraphics():void;
 }
@@ -28,9 +29,25 @@ interface Context {
 // Only a camera survey. The regular Playwright route drives actual inputs.
 const fieldViews:Record<string,readonly [number,number,number,number]>={
   vergeStart:[0,21, .27,.13],
+  iceLine:[-5.95,9.2,0,.57],
+  iceAway:[-5.95,12.68,0,.28],
+  behind:[-5.95,9.38,0,.13],
   rill:[-3.8,17.6,.31,.28],
   breach:[-3.65,12.65,.94,.31],
   seed:[-7.1,6.55,.75,.32],
+  dredge:[-6.82,20.93,-.065,.34],
+  plat:[-10.32,21.17,-.51,.32],
+  clay:[-7.09,22.31,.21,.4],
+  breachIn:[-5.81,13.84,.18,.28],
+  northBank:[-6.18,5.3,3.16,.26],
+  ebb:[-9.52,7.84,-1.26,.18],
+  lakeTip:[-12.84,10.06,1.1,.145],
+  fordStep:[-15.41,5.87,1.28,.14],
+  lakeCorner:[-18.44,10.48,.71,.085],
+  mount:[-3.58,18.61,.41,-.09],
+  routeLamps:[1.38,17.16,.56,.11],
+  courtDoor:[0.42,28.46,.37,.16],
+  bridgeToe:[-4.18,11.23,1.12,-.19],
   corner:[107.75,26.2,-.60,.17],
   counter:[108.5,25.65,-.73,.055],
 };
@@ -129,6 +146,13 @@ const extra:Record<string,Frame>={
   basin:{position:[164,52,43],target:[190,25,87],fov:45},
   kites:{position:[140.12,65.93,15.38],target:[184,40.2,89],fov:46,portraitFov:68,traveller:[145.46,19.67,-2.62],surfaceY:61.68},
   witchlight:{position:[139.1,66.41,16.1],target:[189,39,93],fov:46,portraitFov:70,traveller:[145.46,19.67,-2.62],surfaceY:61.68},
+  fish:{position:[-35.22,.72,-5.98],target:[-37.51,.13,-21.7],fov:54},
+  lilies:{position:[-37.36,.45,-5.38],target:[-40.8,1.28,-14.21],fov:60},
+  reservoirLight:{position:[-18.36,1.54,7.31],target:[-37.5,.98,-1.18],fov:61},
+  shellBank:{position:[-18.58,1.86,10.58],target:[-31.1,2.36,2.5],fov:62,traveller:[-21.31,7.8,1.25]},
+  plume:{position:[-31.62,3.81,-1.43],target:[-43,3.3,-21],fov:62},
+  crowns:{position:[-6.83,1.37,-44],target:[-44,9.4,-43.7],fov:56,traveller:[-15.52,-42,.98]},
+  rainTree:{position:[-36.17,1.37,-8.72],target:[-46.79,3.51,-13],fov:66},
   fig:{position:[46,2.1,27],target:[78,11,6],fov:48},
   join:{position:[86,2.3,24],target:[124,27,20],fov:60},
   verge:{position:[82,2.6,29],target:[95,0,25],fov:49,traveller:[88,27,-1.4]},
@@ -211,13 +235,21 @@ export function mountReview(ctx:Context) {
       camera.position.set(76.35,3.18,28.8);
       pass(32);
     },
-    take(id:string,frames:number) {
+    async take(id:string,frames:number) {
       survey=id==='corner' ? streetEye : undefined;
       if(fieldViews[id]){
         if (!field) {
           field=true;
           hud.vista.active=false;
           document.querySelector<HTMLButtonElement>('#wa-deploy-btn')!.click();
+          // Entering the field lazily loads the guide and the second rig.
+          // Frames must include the same visitor and shadow on a cold cache.
+          // No simulated ticks elapse while waiting in review mode.
+          const until=performance.now()+30000;
+          while (!document.querySelector('.wa-guide')) {
+            if (performance.now()>until) throw Error('Field guide failed to load');
+            await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));
+          }
         }
         const [x,z,yaw,pitch]=fieldViews[id];
         player.position.set(x,0,z);
@@ -226,6 +258,9 @@ export function mountReview(ctx:Context) {
         player.pitch=pitch;
         player.group.rotation.y=yaw;
         camera.position.set(x,2,z);
+        // A walk past the observatory loads a second rig independently.
+        // Request it through the same distance test, without starting a duel.
+        await ctx.waitForVisitor?.();
         pass(42);
       }else if(walking){
         const [x,z,angle,ticks]=id.split(',').map(Number);

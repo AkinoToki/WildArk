@@ -51,9 +51,6 @@ function patch(rows: number, columns: number, sample: (u: number, v: number) => 
 function waterSurface(name: string, geometry: THREE.BufferGeometry, material: THREE.ShaderMaterial) {
   const water = new THREE.Mesh(geometry, material);
   water.name = name;
-  water.onBeforeRender = () => {
-    material.uniforms.seconds.value = (performance.now() / 1000) % 600;
-  };
   return water;
 }
 

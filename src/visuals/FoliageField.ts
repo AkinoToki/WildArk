@@ -120,8 +120,8 @@ export class FoliageField {
           vec3 illumination = mix(fill, sunlight, pigment.x);
           float tip = smoothstep(.06,.96,h);
           vec3 rootColor = meadowTurf(pigment) * .69;
-          vec3 shadyTips = mix(vec3(.022,.054,.075),vec3(.06,.14,.142),pigment.y);
-          vec3 sunnyTips = mix(vec3(.17,.35,.14),vec3(.88,.92,.31),pigment.y);
+          vec3 shadyTips = mix(vec3(.019,.051,.076),vec3(.067,.159,.167),pigment.y);
+          vec3 sunnyTips = mix(vec3(.109,.326,.096),vec3(1.,.955,.247),pigment.y);
           vec3 leaves = mix(rootColor, mix(shadyTips, sunnyTips, pigment.x), tip);
           // Keep the brightest stroke on the shoulder of the wave. Flattened
           // leaves lose the highlight, preserving a legible track behind props.
@@ -135,6 +135,10 @@ export class FoliageField {
           // and let real shadows, wetness and chemistry modify this wash.
           float straw = smoothstep(.44,.80,pigment.y+.23*pigment.w);
           tint += vec3(.63,.47,.18)*straw*tip*tip*rim*pigment.x*uSun*(1.-shadow);
+          // Transmitted light travels in patches down the wind front.
+          float tuft = smoothstep(.24,.77,pigment.y+.34*sweep.x-.14*sweep.y);
+          tint += vec3(.34,.32,.052)*tuft*tip*tip*pigment.x*(.14+.86*rim)*uSun;
+          tint *= mix(vec3(.74,.82,.93),vec3(1.),.36*tip+.64*tuft);
           // The two sheared foot axes recover the same slope at any card
           // yaw. Sunlit crests catch gold, lee slopes keep their blue fill.
           vec3 bank = normalize(cross(instanceMatrix[2].xyz, instanceMatrix[0].xyz));

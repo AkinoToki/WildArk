@@ -18,6 +18,7 @@ export interface OreVisualHandle {
 export interface CaveBuildResult {
   decorGroup: THREE.Group;
   shaft: THREE.Group;
+  waterTime: THREE.IUniform<number>;
   boulder: SandboxBody;
   crystal: SandboxBody;
   dispose(): void;
@@ -118,7 +119,7 @@ export function buildShortMineCave(physics: PhysicsWorld): CaveBuildResult {
   const crystal = spawnVolatileCrystal(physics, new THREE.Vector3().copy(crystalSpawn));
   physics.scene.add(decorGroup);
   return {
-    decorGroup, shaft, boulder, crystal,
+    decorGroup, shaft, boulder, crystal, waterTime: water.uniforms.seconds,
     dispose() {
       // A full arena reset has already released all Rapier handles. A live
       // teardown must also retire this cave's obstacles and kinetic props.

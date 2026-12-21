@@ -63,12 +63,14 @@ export const meadowShade = `
     light *= 1.-.92*shoulder;
     // Let the broad wash connect tufts. Only the last third of this
     // colour mix comes from individual slant-cut strokes.
-    float seed = smoothstep(.35,.70,strokes.r+.07*(strokes.b-.5));
-    return vec4(light, mix(strokes.g, seed,.68), strokes.ba);
+    float seed = smoothstep(.37,.685,strokes.r+.097*(strokes.b-.5));
+    float dry = smoothstep(.38,.64,.76*strokes.r+.24*strokes.g);
+    light *= .87+.13*dry;
+    return vec4(light, mix(strokes.g, seed,.805), strokes.ba);
   }
   vec3 meadowTurf(vec4 pigment) {
-    vec3 shade = mix(vec3(.022,.062,.074),vec3(.049,.111,.117), pigment.y);
-    vec3 light = mix(vec3(.093,.220,.096),vec3(.46,.535,.151), pigment.y);
+    vec3 shade = mix(vec3(.016,.044,.065),vec3(.052,.115,.129), pigment.y);
+    vec3 light = mix(vec3(.048,.192,.085),vec3(.573,.621,.138), pigment.y);
     return mix(shade, light, pigment.x);
   }
 `;

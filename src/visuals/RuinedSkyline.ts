@@ -70,6 +70,19 @@ function fracture(bearing: number, rib: Rib) {
     rib(.801,.92,.814,.96,.33);
     rib(.791,.915,.766,.828,.26);
     rib(.847,.817,.894,.955,.36);
+    // A wind-battered crown above the intake. Pull the railing out from
+    // the painted shell, leaving the cleft in the roof open.
+    rib(.485,.923,.649,.987,.33,.78);
+    rib(.535,.92,.594,1.059,.38);
+    rib(.591,.936,.628,1.046,.24);
+    rib(.57,1.008,.677,1.038,.28);
+    rib(.567,.988,.62,1.03,.17);
+    rib(.62,1.03,.607,.976,.17);
+    rib(.631,.983,.707,.944,.38,.62);
+    rib(.717,.897,.79,.848,.19);
+    rib(.819,.74,.899,.731,.37,.73);
+    rib(.874,.73,.883,.677,.27);
+    rib(.862,.684,.91,.637,.21);
   } else if (bearing === 37) {
     // A snapped transfer deck projects over the gap between the north-east
     // offices. Keep the sky open around the torn end and below the truss.
@@ -243,6 +256,33 @@ export function addRuinedSkyline(scene: THREE.Scene, lighting: Record<string, TH
         leaves *= mix(vec3(1.),vec3(.90,.48,.33),uDusk);
         facade *= 1.-.4*max(0.,above.g-paint.g)*above.a;
         facade = mix(facade,leaves,growth);
+        // Recessed glass, with one broken ribbon of sun-grey mullions.
+        // The stripes lean with the painted cores. Sample coverage fades
+        // before a window becomes smaller than a pixel in a distant view.
+        float summer=clamp(1.-uDusk-uNight,0.,1.)*(1.-.77*uWeather.x);
+        float shear=vUv.x<1./3. ? .386 : (vUv.x>2./3. && local.x<.46 ? .244 : .004);
+        vec2 course=vec2(local.x-shear*local.y,local.y-.27*local.x);
+        vec2 bayUV=course*vec2(54.,32.);
+        vec2 footprint=fwidth(bayUV);
+        float resolve=1.-smoothstep(.37,.94,max(footprint.x,footprint.y));
+        vec2 delta=abs(fract(bayUV)-.5);
+        vec2 aa=clamp(footprint*.55,.015,.423);
+        vec2 pane=1.-smoothstep(vec2(.404,.29)-aa,vec2(.404,.29)+aa,delta);
+        float glass=pane.x*pane.y;
+        float glazing=smoothstep(.011,.057,paint.b-paint.r)*(1.-smoothstep(.23,.41,luma));
+        float openSide=vUv.x<1./3.?1.-smoothstep(.14,.217,course.x):1.;
+        float pitch=glazing*openSide*resolve*(1.-growth);
+        float blind=fract(33.168*fract(dot(floor(bayUV),vec2(.1351,.09431))));
+        vec3 returnLight=vec3(.018,.037,.076)*(.48+.74*blind);
+        float slab=smoothstep(.66,.78,1.-delta.y*2.);
+        float glint=smoothstep(.74,.935,blind)*step(.83,fract(local.x*9.+knife.r*.26));
+        vec3 cell=mix(facade*1.52+vec3(.074,.111,.142),returnLight,glass);
+        cell+=vec3(.41,.61,.77)*glint*glass*slab;
+        facade=mix(facade,cell,.93*pitch*(.3+.7*summer));
+        float lime=smoothstep(.248,.531,luma+.13*(knife.g-.5))*(1.-growth);
+        float chip=smoothstep(.29,.73,.53*knife.g+.47*wash.r+.31*knife.a);
+        facade+=lime*vec3(.61,.57,.44)*(.31+.69*chip)*summer;
+        facade+=leaves*growth*(.1+.71*top)*summer;
         float sunbreak = cloudVisibility(uPigment,vWorld);
         facade *= mix(vec3(.56,.64,.78),vec3(1.07,1.04,1.),sunbreak);
         vec3 moon = vec3(.002,.006,.014) + leaves.g * vec3(.012,.037,.051);

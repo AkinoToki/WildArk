@@ -421,6 +421,16 @@ export class InteractiveWater {
             slope += impact.xy * rain;
             drops = impact.z * rain;
           }
+          // Short, irregular slashes ride on two longer swells. Both scales
+          // are in lake space so the glints hold still during a camera pan.
+          vec2 stria = mat2(.914,.406,-.406,.914)*p;
+          vec4 comb = texture2D(uCloudField, stria*vec2(.112,.412) +
+                          vec2(phase*.019,-phase*.108)+.024*warp);
+          vec4 wash = texture2D(uCloudField, vec2(fetch.x*.030,fetch.y*.119)
+                        -.019*phase+.021*crossWave);
+          float riffle = (.84*comb.g+.31*wash.r-.54)*resolved*liquid;
+          slope += vec2(.36,.86)*riffle*(.072+.087*wind)
+                 + vec2(.86,-.36)*(wash.g-.5)*liquid*(.038+.065*wind);
           vec3 N = normalize(vec3(-slope.x, 1.0, -slope.y));
           float fresnel = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 3.6);
 
@@ -445,7 +455,14 @@ export class InteractiveWater {
           water = mix(water,vBed * tint * vec3(.81,1.,.86),shelf*(.31+.53*light));
           water += vec3(.002,.023,.025) * day * smoothstep(.36,.53,gust);
 
-          water *= mix(vec3(.47,.62,.81),vec3(1.12,1.09,1.02),sunPatch);
+          // Submerged mineral shelves go from deep petrol to a luminous
+          // green-blue where the bed slopes up. Keep cool cloud shadow.
+          float sunlit=day*(1.-.76*uRain)*(.15+.85*sunPatch)*liquid;
+          float sandBar=smoothstep(.26,.69,wash.r+.13*warp.x);
+          vec3 reef=mix(vec3(.014,.24,.27),vec3(.036,.61,.487),sandBar);
+          water=mix(water,reef,sunlit*(1.-.82*depth)*(.28+.26*wash.g));
+          water+=sunlit*vec3(.008,.085,.091)*(.38+.87*wash.g)*(1.-shelf*.79);
+          water *= mix(vec3(.38,.63,.81),vec3(1.12,1.09,1.02),sunPatch);
 
           // Two folded wave fronts form a moving net on the gravel. The
           // length of the underwater path separates jade shelves from deep blue.
@@ -523,6 +540,17 @@ export class InteractiveWater {
           glints += flecks*(.016*day+pow(alignment,13.)*(.16+.74*reach+.75*dusk+.27*wind));
           col += uSunColor * glints * (.55+.68*light) * sparkle
                * (1.-.96*reflection) * uSkyOptics.z;
+          // Break the pale sky into long glancing strokes at a low angle.
+          // The second, tighter crest sits on the sunward edge of a wave,
+          // and drops out quickly at distance and under structures.
+          float pale=smoothstep(.26,.82,comb.g+.22*wash.g-.14*crossWave.x);
+          float slash=smoothstep(.63,.97,.77*comb.r+.21*pale+.42*comb.a);
+          float teeth=smoothstep(-.21,.17,capillary.y)*smoothstep(.57,.95,.6*comb.g+.26*wash.g+.49*comb.a);
+          float leafLight=liquid*resolved*(.31+.69*(1.-V.y))*(1.-reflection);
+          float seaLane=.27+.68*smoothstep(.23,.64,wash.g+.31*brush.x);
+          float flare=(slash*.59+teeth*.91)*seaLane*(.69+.61*gust);
+          col += vec3(.74,1.,1.04)*flare*leafLight*(.08+.91*sunlit+.34*gold);
+          col *= 1.+(.047*capillary.x+.096*(pale-.54))*leafLight;
           // Wet contact band, intermittent foam threads and bright ripple crests.
           col *= 0.52 + 0.48 * smoothstep(0.0, 0.47, edge);
           float surge = sin(phase*1.6+warp.x+.47*warp.y+edge*5.);

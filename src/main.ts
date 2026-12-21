@@ -129,11 +129,16 @@ async function bootstrap(): Promise<void> {
     // The small shore objects are occluded from the low eastern streets.
     // Keep the aerial view, physics and any transported boulder intact.
     if (recovery) {
-      recovery.bridge.focusMine(view.position);
+      recovery.bridge.focusMine(view.position,foliage.windTime);
       const { channel } = recovery;
       const near = view.position.x < 54 || view.position.y > 12;
       channel.view.bed.visible = near;
-      if (channel.gate) channel.gate.mesh.visible = near;
+      if (channel.gate) {
+        channel.gate.mesh.visible = near;
+        const feet=channel.view.rock.feet.value;
+        if (player.group.visible && !hud.isTitleVisible()) feet.copy(player.position);
+        else feet.set(0,-100,0);
+      }
       if (channel.weight) channel.weight.mesh.visible = near ||
         Math.abs(view.position.x - channel.weight.mesh.position.x) < 58;
       enemies.patrol.mesh.visible = near;
@@ -1050,6 +1055,7 @@ async function bootstrap(): Promise<void> {
       renderer, settings, atmosphere, weather, hud, player, camera, applyGraphics, supportsGi,
       ready: () => !!rig && !!east,
       waitForProps: async () => { await Promise.all([east!.ready, enemies.prepareSlugs(loadSlug), enemies.prepareGuard(loadGuard)]); },
+      waitForVisitor: () => astra.updateWanderer(0, player, atmosphere.liveSunColor, operators.asAstra),
       step(paint, survey) {
         renderStep = paint;
         frameSurvey = survey;

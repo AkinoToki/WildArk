@@ -209,8 +209,22 @@ function addBeds(group:THREE.Group,stems:number[],blooms:number[],north:PlantRan
     mesh.boundingSphere!.radius+=1.25;
     // The shape is also in use across the valley. Cull only this
     // instance batch, never the shared geometry's draw range.
+    // From the lake the bounding sphere of the long east verge can span
+    // the entire path, even when every blade is behind the camera. Test
+    // the actual planting rectangle as well. Re-evaluate for mirror views.
+    const clip = new THREE.Matrix4(), frustum = new THREE.Frustum();
+    if (name==='旧城') {
+      mesh.computeBoundingBox();
+      // Include the full blade bend and the shrink back to each root.
+      mesh.boundingBox!.expandByScalar(2);
+    }
     mesh.onBeforeRender=(_renderer,_scene,camera)=>{
-      mesh.count=north.inView(camera.position)||south.inView(camera.position)?count:0;
+      let show=north.inView(camera.position)||south.inView(camera.position);
+      if (show && name==='旧城' && mesh.boundingBox) {
+        clip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse).multiply(mesh.matrixWorld);
+        show=frustum.setFromProjectionMatrix(clip).intersectsBox(mesh.boundingBox);
+      }
+      mesh.count=show?count:0;
     };
     return mesh;
   }

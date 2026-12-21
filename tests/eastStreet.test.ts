@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {Group,InstancedMesh,Matrix4,Scene,Mesh,ShaderMaterial} from 'three';
+import {Group,InstancedMesh,Matrix4,Scene,Mesh,PerspectiveCamera,ShaderMaterial} from 'three';
 import {growHouseTree} from '../src/east/HouseTree';
 import {canyonTowers,coastalCity} from '../src/east/CoastalCity';
 import {plantVerge} from '../src/east/TerraceMeadow';
@@ -18,6 +18,27 @@ describe('东线街谷',()=>{
       expect(mat.fragmentShader).toContain('#include <fog_fragment>');
     }
     expect(coastalCity(root,lamps).material.fog).toBe(false);
+  });
+  it('skips the eastern meadow facing away at the lake and restores it on turning back',()=>{
+    const root=new Group(), camera=new PerspectiveCamera(60,16/9,.1,320);
+    plantVerge(root);
+    camera.position.set(-5.25,5.59,29.26);
+    for (const name of ['旧城 · 风草','旧城 · 风花']) {
+      const batch=root.getObjectByName(name) as InstancedMesh;
+      const count=batch.count, geometry=batch.geometry, range={...geometry.drawRange};
+      const render=(x:number,z:number)=>{
+        camera.lookAt(x,1,z);
+        camera.updateMatrixWorld();
+        batch.onBeforeRender(...[null,null,camera] as unknown as Parameters<typeof batch.onBeforeRender>);
+        return batch.count;
+      };
+      expect(render(-7.09,22.31)).toBe(0);
+      expect(render(52,27)).toBe(count);
+      expect(render(-12,31)).toBe(0);
+      expect(render(51,-7)).toBe(count);
+      expect(geometry.drawRange).toEqual(range);
+      expect(geometry).toBe(tuft(name.endsWith('花')));
+    }
   });
   it('uses the sandbox plant prototypes and keeps the lobby, door and rail bed clear of tall plants',()=>{
     const root=new Group(),m=new Matrix4();

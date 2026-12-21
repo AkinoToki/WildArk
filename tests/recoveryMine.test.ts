@@ -215,7 +215,8 @@ describe('R02 / A03: underground canal tunnel, giant crystal grotto, multi-route
       expect(boulder.mesh.visible).toBe(true);
       bridge.focusMine(new Vector3(121,56,22));
       expect(shaft.visible).toBe(true);
-      bridge.focusMine(new Vector3(53,-6,-42));
+      bridge.focusMine(new Vector3(53,-6,-42),601.75);
+      expect(bridge.getCaveObjects()!.waterTime.value).toBe(601.75);
       expect(shaft.visible).toBe(true);
       expect(physics.world.colliders.len()).toBe(count);
     } finally {
