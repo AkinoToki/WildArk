@@ -273,6 +273,20 @@ export function mountReview(ctx:Context) {
   }
   const review={
     ready:ctx.ready,
+    // Fixed cameras for checking visibility through the two east portals.
+    // Override only the camera in a normal frame, without teleporting the player.
+    mineSurvey(eye:[number,number,number],target:[number,number,number]){
+      const signMaps=new Set<unknown>();
+      let signDrawables=0;
+      ctx.recovery.bridge.deep?.root.traverse(node=>{
+        const image=(node as import('three').Mesh & {material:import('three').MeshBasicMaterial}).material?.map?.image;
+        if(image?.width===768 && image.height===2688){signMaps.add(image);signDrawables++;}
+      });
+      renderer.info.reset();
+      step(true,()=>{camera.position.set(...eye);camera.lookAt(...target);});
+      const {calls,triangles}=renderer.info.render;
+      return {calls,triangles,signMaps:signMaps.size,signDrawables};
+    },
     async setup(time:TimeOfDayMode,weather:WeatherKind,gi:boolean) {
       if(gi && !ctx.supportsGi) throw Error('GI+ unsupported on this device');
       Object.assign(settings,{high:true,clouds:true,resolution:'native',fps:0,gi:false});

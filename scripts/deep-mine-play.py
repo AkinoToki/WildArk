@@ -3,10 +3,10 @@ No writes to simulation state. Each route uses a separate, disposable browser co
 """
 from pathlib import Path
 from playwright.sync_api import sync_playwright
-import argparse,math,subprocess,os,socket,time
+import argparse,json,math,subprocess,os,socket,time
 from urllib.request import urlopen
 parser=argparse.ArgumentParser()
-parser.add_argument("route",choices=["loop","ice","factory","ce","ac","ae"])
+parser.add_argument("route",choices=["loop","ice","factory","ce","ac","ae","survey"])
 parser.add_argument("--out",type=Path,required=True)
 args=parser.parse_args()
 run=args.out.resolve()
@@ -24,7 +24,7 @@ def play(p):
     p.set_default_timeout(150000)
     p.goto(url,wait_until='domcontentloaded')
     p.wait_for_function('window.waReview?.ready()')
-    if args.route in ('ice','ce','ac','ae'):
+    if args.route in ('ice','ce','ac','ae','survey'):
         p.locator('#wa-mine-btn:enabled').click()
         p.wait_for_function('!document.querySelector(".wa-mine-entry")')
     else:
@@ -61,6 +61,25 @@ def play(p):
         for x,z in path: go(x,z)
     step(15)
     print('initial',step())
+    if args.route=='survey':
+        results={}
+        for tag,eye,target in [
+            ('lookout',[87,-6.6,-11.96],[114,-18.5,-13]),
+            ('lab',[95,-10,-35],[79,-10,-35]),
+            ('northGate',[118,-10,-38],[145,-10,-38]),
+            ('winch',[146,-9.9,-33],[146,-10.1,-41]),
+            ('eastSlope',[155,-17,-12],[125,-19,-12]),
+            ('valves',[146,-24.4,8.4],[146,-25.3,15.6]),
+            ('southGate',[136,-25,11],[113,-24,11]),
+            ('lift',[156,-17.5,-11.6],[162,-18.9,-12]),
+        ]:
+            data=p.evaluate('v=>waReview.mineSurvey(...v)',[eye,target])
+            print(tag,data)
+            p.screenshot(path=run/(tag+'.png'))
+            results[tag]={'eye':eye,'target':target,**data}
+        (run/'survey.json').write_text(json.dumps(results,indent=2))
+        assert not errs,errs
+        return
     entry=[(53.55,-2),(53.55,-27.5),(54.7,-34.88),(61.5,-35),(72,-35),(72,-14),(82,-14)]
     loop=[(80.5,-19),(80.5,-31),(94.17,-31),(94.25,-10),(94.25,8.1),(81.5,8.1),(81.5,-14)]
     if args.route in ('ce','ac','ae'):
@@ -82,6 +101,11 @@ def play(p):
             route([(94.25,8.17),(94.25,12.37),(103,12.37),(121,12.37),(137,10.89)])
         def winch():
             go(141,-34.94);aim('4',0)
+            assert 0 < step(0)['rpm'][0] < 42 and '西 停稳' not in p.locator('.wm-meter').inner_text()
+            step(8)
+            assert step(0)['rpm'][0] == 0
+            assert '西 停稳' in p.locator('.wm-meter').inner_text()
+            if args.route=='ce':snap('single')
             go(151,-34.94);aim('2',0)
             step(108);assert step()['brake'],step()
             print('braking passed')
@@ -90,17 +114,20 @@ def play(p):
             go(141,10.61);aim('2',math.pi)
             step(92)
             assert 0<step()['level']<100,step()
+            assert '排水' in p.locator('.wm-meter').inner_text()
             if args.route=='ce':
                 snap('draining')
                 key('5');level=step()['level'];step(200);assert step()['level']==level
                 key('5')
             step(245);assert step()['drain'],step()
+            assert 'H 井心' in p.locator('.wm-nav').inner_text()
             print('drain passed')
         def reset():
             go(103,-9);turn(-math.pi/2,.08);step(15)
             assert step()['current']=='restore' and step()['spans'] and not step()['power']
             key('f');step(20)
             assert step()['power']
+            assert 'D 回程' in p.locator('.wm-nav').inner_text()
             if args.route=='ce':snap('heart')
         def ride():
             go(155,-12);go(160.61,-12);step(9)
@@ -114,7 +141,21 @@ def play(p):
             if args.route=='ce':snap('arrival')
         if args.route=='ce':
             snap('begin')
-            key('5');snap('plan');key('5')
+            key('5');snap('plan')
+            def selection():return p.locator('.wm-selection').inner_text()
+            assert '自动' in selection() and 'A 样本' in selection()
+            paused=step(0)
+            key('ArrowLeft')
+            assert '白晶洞' in selection()
+            for _ in range(3):key('ArrowRight')
+            assert 'C 卷扬' in selection() and p.locator('.wm-trace').count()==1
+            key('Space');assert '4 生息' in p.locator('.wm-list').inner_text()
+            snap('details')
+            key('Space');assert '4 生息' not in p.locator('.wm-list').inner_text()
+            assert step()['position']==paused['position']
+            key('5');step(4)
+            assert 'C 卷扬' in p.locator('.wm-nav').inner_text() and step()['mode']=='grounded'
+            print('map routing, hints and paused input passed')
         route([(82,-14),(80.5,-19),(80.5,-31)])
         if args.route!='ce':
             go(80,-35);turn(-math.pi/2)
@@ -136,7 +177,9 @@ def play(p):
                 drain()
                 assert not step()['solved']
                 route([(121,12.38),(103,12.38)])
+                key('5');snap('south');key('5')
                 reset()
+                key('5');snap('return');key('5')
                 route([(103,-38),(94.16,-38),(94.16,-31),(80.5,-31),(80,-35)])
                 go(86.61,-35);step(104)
                 assert step()['solved']
