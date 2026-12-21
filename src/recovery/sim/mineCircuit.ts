@@ -57,7 +57,12 @@ export class MineCircuit {
     this.pumpAngle=this.inletAngle=0;
     this.bridge=canResetMine(s)?1:0;
   }
-  get percent(){return Math.round(this.water*100/basinCapacity);}
+  get percent(){
+    // Do not display either end stop before the corresponding float trips.
+    if(this.water===0)return 0;
+    if(this.water===basinCapacity)return 100;
+    return Math.max(1,Math.min(99,Math.round(this.water*100/basinCapacity)));
+  }
   get open(){return this.bridge>=1;}
   get thawed(){return !this.outlet.destroyed && this.outlet.temperature>=0;}
   get plugged(){return stopped(this.inlet);}

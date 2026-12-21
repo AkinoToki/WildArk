@@ -54,3 +54,38 @@
  .wa-mine-info{top:98px;max-width:94vw}
  .wm-list{padding:.72em 1em}.wm-list li{padding:.4em 0 .1em}
 }
+.wa-mine-info .wm-nav[hidden]{display:none}
+.wa-mine-info .wm-nav {
+  border-top:1px solid #9bbbbc40;padding-top:6px;color:var(--warm);gap:7px;
+}
+.wm-nav span,.wm-nav svg{display:block;width:16px;height:16px}
+.wm-nav small{margin-left:auto;font:600 1em var(--font-mono);white-space:nowrap}
+.wm-meter{color:var(--ok);font-variant-numeric:tabular-nums}
+.wm-meter.warn{color:#f8c17d}
+.wm-meter progress{appearance:none;display:block;margin-top:5px;width:100%;height:4px;background:#44616a;color:inherit;border:0}
+.wm-meter progress::-webkit-progress-bar{background:#44616a}
+.wm-meter progress::-webkit-progress-value{background:currentColor}
+.wm-meter progress::-moz-progress-bar{background:currentColor}
+.wa-mine-info aside{margin-top:6px;font-size:.94em;color:#fff2cf;font-weight:650}
+.wm-selection{display:flex;align-items:center;gap:.48em;background:#0d1e25;padding:.78em 1.06em;color:#bfced1;font-size:.94em}
+.wm-selection b{color:var(--warm);margin-left:.4em}
+.wm-selection span{margin-left:auto;color:#f5f9f7;white-space:nowrap}
+.wa-mine-sheet .wm-selection kbd{font-size:1em;padding:.13em .45em}
+.wm-list .target b{color:var(--warm)}
+.wm-key{margin:.68em 1.35em}
+.wa-mine-sheet footer div{flex:1}
+.wa-mine-sheet footer kbd{font-size:.98em}
+@media(max-height:500px) and (min-aspect-ratio:1/1){
+ .wa-mine-sheet article{font-size:clamp(9px,2.35vh,11px);width:min(94vw,134vh)}
+ .wa-mine-sheet header,.wa-mine-sheet footer{padding:.56em 1em}
+ .wm-list{padding:.69em 1em}.wm-key{margin:.38em 1em}
+ .wm-list li{padding:.5em 0}
+}
+@media(max-aspect-ratio:1/1){
+ .wa-mine-sheet article{font-size:clamp(10px,1.46vh,16px);width:min(96vw,69vh)}
+ .wm-selection{flex-wrap:wrap;padding:.66em .88em}
+ .wm-list li{padding:.32em 0}.wm-list h3{margin:0 0 .34em}
+ .wm-key{margin:.52em 1em}
+ .wa-mine-sheet header,.wa-mine-sheet footer{padding:.7em 1em;gap:.45em}
+ .wa-mine-sheet h2{white-space:nowrap;font-size:1.23em}
+}

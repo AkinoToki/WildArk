@@ -10,6 +10,7 @@ import { RecoveryController } from '../src/recovery/world/RecoveryController';
 import { canResetMine,mineCount,minePowered,resetMinePower } from '../src/recovery/sim/mineCircuit';
 import { verifyConservation } from '../src/recovery/sim/engine';
 import { validateSnapshot } from '../src/recovery/storage/store';
+import { mineRoute,type MineTarget } from '../src/recovery/world/MineRoute';
 
 const noop=()=>{},dt=1/60;
 let w:PhysicsWorld,p:PlayerController,r:RecoveryController;
@@ -62,6 +63,20 @@ it('climbs and descends the C–E incline and both deployed spans of H',()=>{
 },15000);
 
 const controls=()=>r.bridge.deep!.annex.circuit;
+it('walks the lines drawn on the survey with the real capsule and deployed decks',()=>{
+  const follow=(target:MineTarget)=>{
+    const route=mineRoute(r.state,controls().open,p.position,target)!;
+    expect(route.target).toBe(target);
+    for(const v of route.path)walk(v.x,v.z,v.y);
+    expect(mineRoute(r.state,controls().open,p.position,target)?.arrived).toBe(true);
+  };
+  p.position.set(94.42,-12,-11.43);
+  follow('A');follow('C');follow('E');follow('W');follow('E');
+  Object.assign(r.state,{sample04:true,drain04:true});
+  r.bridge.mount(r.state);
+  follow('H');
+  use(103,-22,-9,'restore');follow('D');follow('C');follow('W');
+},25000);
 function shoot(phase:'thermal'|'bio'|'cryo',x:number,drum:boolean,heavy=false){
   const y=drum?-10.18:-25.34;
   p.position.set(x,drum?-12:-27,drum?-35:10);
@@ -171,6 +186,8 @@ it('keeps stop bars solid until deployment and restores them on a legacy import'
   check(true);
   r.state.sample04=r.state.brake04=true;
   step(66);expect(c.bridge).toBeGreaterThan(0);
+  expect(r.findInteractable(new V(103,-12,-38),true)?.detail).toContain('展开中');
+  use(103,-22,-9,'restore');expect(minePowered(r.state)).toBe(false);
   check(true);step(51);check(false);
   const old=r.store.importJson(legacy).snapshot!;
   r.bridge.mount(old);

@@ -26,6 +26,8 @@ export interface InputSnapshot {
   buildPressed?: boolean;
   atlasPressed?: boolean;
   mineMapPressed?: boolean;
+  mineMapStep?: number;
+  mineCluePressed?: boolean;
   inventoryPressed?: boolean;
   freightPressed?: boolean;
   networkPressed?: boolean;
@@ -134,6 +136,7 @@ export class InputManager {
 
   private bindEvents(): void {
     window.addEventListener('keydown', (e) => {
+      if (['ArrowLeft','ArrowRight'].includes(e.code) && (e.ctrlKey || e.altKey || e.metaKey)) return;
       if (['Digit5','Numpad5','KeyL','KeyK','KeyI','KeyO','KeyU','KeyN','KeyB','KeyX','KeyZ','KeyP'].includes(e.code) && (e.repeat || e.ctrlKey || e.altKey || e.metaKey)) return;
       // Handle the dialog in the keyboard gesture so the browser can restore pointer lock.
       if (e.code === 'KeyJ' && !e.ctrlKey && !e.altKey && !e.metaKey) {
@@ -285,6 +288,8 @@ export class InputManager {
       inventoryPressed: this.keysPressed.has('KeyK'),
       atlasPressed: this.keysPressed.has('KeyO'),
       mineMapPressed: this.keysPressed.has('Digit5') || this.keysPressed.has('Numpad5'),
+      mineMapStep: Number(this.keysPressed.has('ArrowRight'))-Number(this.keysPressed.has('ArrowLeft')),
+      mineCluePressed: this.keysPressed.has('Space'),
       resetPressed: this.keysPressed.has('Backspace'),
       retryPressed: this.keysPressed.has('KeyN'),
       guidePressed: this.keysPressed.has('KeyU'),

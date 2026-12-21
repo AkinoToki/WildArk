@@ -1,5 +1,6 @@
+import { MineNavigator } from './MineRoute';
 import { mineCount,minePowered,resetMinePower } from '../sim/mineCircuit';
-import { mineStop,nextMineGoal,excerpts,ending } from './MineGuide';
+import { mineStop,nextMineGoal,excerpts,ending,bridgeStatus } from './MineGuide';
 import { bottleCapacity } from '../sim/homestead';
 import { ShoreChannel } from './ShoreChannel';
 import chemistry from '../../../data/chemistry_rules.json';
@@ -120,6 +121,7 @@ export class RecoveryController {
   private dirty = false;
   private clockTime = 0;
   public raining = false;
+  readonly navigator=new MineNavigator();
   private liftClock=-1;
   get ridingLift(){return this.liftClock>=0;}
   get liftProgress(){return this.ridingLift ? Math.min(1,this.liftClock/3.8):0;}
@@ -156,6 +158,7 @@ export class RecoveryController {
 
   public mount(isReset = false): void {
     this.liftClock=-1;
+    this.navigator.reset();
     this.state.factory ??= createFactoryState(this.state.rewards.firstIrrigation);
     this.bridge.mount(this.state, isReset);
     this.channel.mount(this.state.homestead);
@@ -185,7 +188,7 @@ export class RecoveryController {
       if(sample || receipt){
         const n=mineCount(this.state);
         const msg=sample?'A 样本柜已解锁':receipt==='brake'?'C 双卷筒制动锁定':receipt==='both'?'C、E 两站确认':'E 集水井已排空';
-        const next=n===3?'事故记录已补全，按 5 查阅':before<2 && n>=2?'检修桥展开，前往 H 手动复位':'再完成一站即可开桥';
+        const next=n===3?'事故记录已补全，按 5 查阅':before<2 && n>=2?'检修桥正在展开，等待止步栏降下':'再完成一站即可开桥';
         this.sink.onSound?.('ready');
         this.sink.onLog?.(msg+'　·　'+next,'bio');
         this.saveNow();
@@ -564,7 +567,9 @@ export class RecoveryController {
         if(!scale)return false;
         const s=this.state, c=this.bridge.deep!.annex.circuit;
         if(candidate.id==='restore'){
-          if(resetMinePower(s)){
+          if(mineCount(s)>=2 && !c.open){
+            this.sink.onLog?.(bridgeStatus(c),'kinetic');
+          } else if(resetMinePower(s)){
             this.saveNow();this.bridge.deep!.annex.show(s);
             this.sink.onSound?.('ready');
             this.sink.onLog?.('H 复位成功　·　D 货梯已通电，采掘机保持封存','bio');
@@ -586,8 +591,8 @@ export class RecoveryController {
           const notes:Record<string,string>={
             brake:s.brake04?excerpts[1]:'右键瞄准两只卷筒，分别用 4 生息或 2 凝霜点射，让两只同时停稳。',
             pump:s.drain04?excerpts[2]:c.thawed && !c.outlet.isJammed?'用 2 凝霜封住蓝色进水阀，等水位下降。':'1 熔燃融开 E2 冰封，再用 2 凝霜或 4 生息封住 E1 进水。',
-            north:c.open?'从 H 牌向南下到井心':'栈道西端通往 A 实验室，东端通往 C 卷扬站。',
-            south:c.open?'从 H 牌向北直达井心':'西行去 G 旧轨，向东沿蓝管去 E 泵房。',
+            north:c.open?'从 H 牌向南下到井心':c.bridge>0?bridgeStatus(c):'栈道西端通往 A 实验室，东端通往 C 卷扬站。',
+            south:c.open?'从 H 牌向北直达井心':c.bridge>0?bridgeStatus(c):'西行去 G 旧轨，向东沿蓝管去 E 泵房。',
             shore:'封签 04 · 河滩原种　背面写着「水涨了，先送它上去。」',
             junction:minePowered(s)?'走进东边的货梯，按 F 返回 07。':'北坡到卷扬站，南坡去沉没泵房。H 复位后货梯才有电。',
             ticket:'末班车 04　空车下行，样本逆运至上层实验室。随车配重 6。',
@@ -975,7 +980,8 @@ export class RecoveryController {
     const yCfg = WORLD_CONFIG.yard;
     const underground = (feet?.y ?? 0) < -1.5;
     if(feet && feet.x>60 && feet.y< -3 && this.bridge.deep){
-      return nextMineGoal(s,feet,this.bridge.deep.annex.circuit);
+      const c=this.bridge.deep.annex.circuit;
+      return nextMineGoal(s,feet,c,this.navigator.route(s,c.open,feet));
     }
 
     const toSurface = (

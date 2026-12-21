@@ -757,7 +757,13 @@ async function bootstrap(): Promise<void> {
       input.clearHeldInputs();sound.playUiSwitch();
       snap=input.sample(0);
     }
-    if(minePanel.opened){queueFrame();return;}
+    if(minePanel.opened){
+      if(snap.mineMapStep || snap.mineCluePressed){
+        minePanel.change(player.position,player.yaw,snap.mineMapStep??0,!!snap.mineCluePressed);
+        sound.playUiSwitch();
+      }
+      queueFrame();return;
+    }
 
     // Allow Time-of-Day & Mute hotkeys even during title showcase
     if (snap.cycleTimePressed) {
@@ -1096,10 +1102,14 @@ async function bootstrap(): Promise<void> {
       player.position.z >= -46 && player.position.z <= 22;
     const downShaft=player.position.x>60 && player.position.y< -3;
     if (player.position.x>50 && player.position.y< -4) void recovery!.bridge.deep?.load();
-    minePanel.update(player.position,downShaft && alive && !wheelOpen && !cutaway && !hud.isTitleVisible(),snap.aimHeld);
+    const mineCue=downShaft && recCandidate?.kind==='deep_mine';
+    minePanel.update(player.position,player.yaw,downShaft && alive && !wheelOpen && !cutaway && !hud.isTitleVisible(),
+      snap.aimHeld,mineCue?recCandidate.prompt:undefined);
+    if(!downShaft && recovery!.navigator.tracking!=='auto')recovery!.navigator.reset();
     const showRecMonitor = nearYard || codex.tracking === 'recovery' || codex.tracking === 'garden' ||
       !!recovery!.state.bench.activeJob || recovery!.state.pump.lastReason === 'RUNNING';
-    recoveryHud.update(recCandidate, showRecMonitor && !downShaft && !cutaway && !wheelOpen && alive, !hud.isTitleVisible());
+    recoveryHud.update(mineCue?null:recCandidate,
+      showRecMonitor && !downShaft && !cutaway && !wheelOpen && alive, !hud.isTitleVisible());
 
     const route = routeState();
     const pin = codex.tracking;
