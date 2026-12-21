@@ -1,3 +1,4 @@
+import { MinePanel } from './recovery/view/MinePanel';
 import { hasGear } from './recovery/sim/gear';
 import type { AstraArts } from './player/AstraArts';
 import type { AstraArtsHud } from './ui/AstraArtsHud';
@@ -327,6 +328,7 @@ async function bootstrap(): Promise<void> {
     onOpenBench: (tab, focus) => recoveryHud.openBench(tab, focus),
   });
   recoveryHud = new RecoveryHud(app, recovery);
+  const minePanel=new MinePanel(app,recovery);
   const editorCamera = new THREE.PerspectiveCamera(31, camera.aspect, .1, 320);
   const recoveryRecord = app.querySelector('#wa-recovery-record');
   if (recoveryRecord && recovery.state.rewards.firstIrrigation) {
@@ -509,7 +511,7 @@ async function bootstrap(): Promise<void> {
       void ready.then(ok=>{
         enteringMine=false;
         screen.remove();
-        hud.pushLog(ok?'转身回到岔路，右行到实验室，左行到下层矿车。F 调查':'采掘机载入失败，重新进场可重试');
+        hud.pushLog(ok?'转身回岔路　·　右行至实验室，左行至旧矿轨':'采掘机载入失败，重新进场可重试');
       });
     }
   }
@@ -578,7 +580,7 @@ async function bootstrap(): Promise<void> {
       ? '北侧洗矿 · 南侧林田　F 查看检修台　J 切换路线'
       : '沿前方坡道下矿 · 用凝霜与动能破矿，F 拾取。J 可自由切换路线');
     if (start === 'field') hud.pushLog('WASD 移动　J 选择路线　H 查看操作');
-    if (start !== 'astra') hud.pushLog('I 选址建造　O 查看各地补给和营地');
+    if (start !== 'astra' && !fromMine) hud.pushLog('I 选址建造　O 查看各地补给和营地');
     if (start === 'astra') hud.pushLog('星矢贴身时按 Space 闪避，或用凝霜打断蓄力');
     if (recovery?.loadWarning) hud.pushLog(recovery.loadWarning);
     if (!(rig instanceof RabbitRig)) hud.pushLog('兔耳干员载入失败，已启用备用模型');
@@ -614,6 +616,7 @@ async function bootstrap(): Promise<void> {
     hud.setRelockPrompt(!open && !input.isPointerLocked());
   };
   input.onEscapePressed = () => {
+    minePanel.close();
     stopViewing();
     recoveryHud.close();
   };
@@ -624,6 +627,7 @@ async function bootstrap(): Promise<void> {
     }
   };
   codex.onToggle = graphics.onToggle = open => {
+    if(open)minePanel.close();
     if (graphics.open) graphics.measure(renderer.domElement);
     lastTime = performance.now();
     pacer.reset();
@@ -721,6 +725,39 @@ async function bootstrap(): Promise<void> {
       return;
     }
     let snap = input.sample(rawDt);
+
+    if (recovery!.ridingLift) {
+      const trip=recovery!.advanceLift(rawDt);
+      if(trip && !trip.arrived){
+        const deck=-20+trip.rise;
+        player.position.set(160.47,deck,-12);player.velocity.set(0,0,0);
+        player.group.position.copy(player.position);
+        player.group.rotation.y=-Math.PI/2;
+        player.chargeRatio=0;
+        camera.position.set(156.89,deck+2.53,-11.6);camera.lookAt(162,deck+1.31,-12);
+        minePanel.travel(recovery!.liftProgress);
+        contact.update(player.position);
+        draw(elapsed);queueFrame();return;
+      }
+      minePanel.travel(0);
+      input.clearHeldInputs();
+      snap=input.sample(0);
+      if(trip?.arrived){
+        const phase=player.activePhase;
+        startAtRecovery();
+        player.setPhase(phase);
+        hud.pushLog('已抵达 07 检修院　·　深井联锁状态已保留','bio');
+      }
+    }
+    if(snap.mineMapPressed && player.position.y< -3 && player.position.x>60 && !recoveryHud.open &&
+        !hud.isTitleVisible() && player.hp>0 && !snap.tabHeld){
+      if(minePanel.opened)minePanel.close();
+      else minePanel.open(player.position,player.yaw);
+      player.chargeRatio=0;
+      input.clearHeldInputs();sound.playUiSwitch();
+      snap=input.sample(0);
+    }
+    if(minePanel.opened){queueFrame();return;}
 
     // Allow Time-of-Day & Mute hotkeys even during title showcase
     if (snap.cycleTimePressed) {
@@ -1059,6 +1096,7 @@ async function bootstrap(): Promise<void> {
       player.position.z >= -46 && player.position.z <= 22;
     const downShaft=player.position.x>60 && player.position.y< -3;
     if (player.position.x>50 && player.position.y< -4) void recovery!.bridge.deep?.load();
+    minePanel.update(player.position,downShaft && alive && !wheelOpen && !cutaway && !hud.isTitleVisible(),snap.aimHeld);
     const showRecMonitor = nearYard || codex.tracking === 'recovery' || codex.tracking === 'garden' ||
       !!recovery!.state.bench.activeJob || recovery!.state.pump.lastReason === 'RUNNING';
     recoveryHud.update(recCandidate, showRecMonitor && !downShaft && !cutaway && !wheelOpen && alive, !hud.isTitleVisible());

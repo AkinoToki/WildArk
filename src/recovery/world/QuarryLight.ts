@@ -28,6 +28,14 @@ const rockLight = `
   float grain = fract(sin(dot(floor(qp*61.),vec3(14.37,73.1,9.13)))*4024.1);
   float wash = sin(qp.x*.98-qp.z*.53+sin(qp.y*.6))*sin(qp.y*2.7+qp.z*.4+qp.x*.31);
   float farRock=max(smoothstep(119.,125.,qp.x),smoothstep(24.,28.,abs(qp.z+12.)));
+  // The new eastern plant sits beyond the old rock face. Keep its plate
+  // floors and painted panels legible under the pendant work lights.
+  float plant = smoothstep(129.,134.,qp.x);
+  farRock *= 1.-plant*.88;
+  vec3 task = vec3(floor((qp.x-1.)/5.+.5)*5.+1.,qp.z< -30.? -8.2 : qp.z>7.? -23.3 : -16.6,
+      qp.z< -30.? -37.5 : qp.z>7.? 12. : -12.);
+  vec3 throwQ = task-qp;
+  tungsten += plant*12./(6.+dot(throwQ,throwQ))*(.48+.52*max(0.,dot(qn,normalize(throwQ))));
   float strata = field(qp*vec3(.69,1.17,.52));
   float grit = field(qp*4.1+strata);
   float stratum = qp.y*1.27-qp.z*.04+sin(qp.x*.38+qp.y*.7)*.36 + strata*.74 + grit*.25;
@@ -37,9 +45,9 @@ const rockLight = `
   float lightLeak = (.65+strata*.56)*(.88+.13*sin(qp.z*.25+qp.y*.26));
   base *= (.93+.11*grain+.048*wash)*mix(1.,weathered*lightLeak,farRock);
   float seams = min(abs(fract(.44*qp.x)-.5),abs(fract(.44*qp.z)-.5));
-  float deck = step(.93,qn.y)*(1.-smoothstep(98.,102.,qp.x));
+  float deck = step(.93,qn.y)*max(1.-smoothstep(98.,102.,qp.x),plant);
   base *= mix(1.,.54+.36*smoothstep(.0,.009+fwidth(seams),seams),deck);
-  vec3 ambientQ = vec3(.116,.185,.25) + vec3(.09,.16,.2)*pool*(1.-qn.y);
+  vec3 ambientQ = vec3(.056,.058,.057)*plant + vec3(.116,.185,.25) + vec3(.09,.16,.2)*pool*(1.-qn.y);
   ambientQ*=mix(1.,.49+.71*strata,farRock);
   vec3 keyQ = vec3(1.15,1.28,1.35)*up*(.34+sky*(.34+1.77*hole));
   vec3 specQ = vec3(.22,.42,.48)*rim*(.35+edge)*sky;

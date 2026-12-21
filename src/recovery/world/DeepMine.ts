@@ -1,3 +1,4 @@
+import { buildMineAnnex } from './MineAnnex';
 import * as T from 'three';
 import type { PhysicsWorld,SandboxBody } from '../../physics/PhysicsWorld';
 import { PaintedBatch } from './PaintedBatch';
@@ -13,6 +14,13 @@ const signs=[
   ['G','旧运矿线','RAIL   /   −22 M'],['07','返回白晶洞','EXIT   /   07'],
   ['04','称重台','LOAD   ≥ 5   /   1 S'],['04','样本留存柜','SAMPLE   04'],
   ['G','检修梯廊','TRACK   /   −22 M'],['A','空车返回','G → A   /   04'],
+  ['B','天车栈道','CRANE   /   C →'],['C','卷扬站','BRAKE   /   −12 M'],
+  ['H','中央检修台','INTERLOCK   /   2 OF 3'],['E','沉没泵房','DRAIN   /   −27 M'],
+  ['F','暗河滩','RIVER   /   E →'],['H','井心复位','RESET   /   −22 M'],
+  ['F','暗河滩','RIVER   /   G →'],['D','回程货梯','LIFT   /   07'],
+  ['B','天车栈道','CRANE   /   A →'],['C1','西卷筒','BRAKE   /   01'],
+  ['C2','东卷筒','BRAKE   /   02'],['E1','进水阀','INLET   /   STOP'],
+  ['E2','排水口','OUTLET   /   THAW'],
 ];
 function wayfinding(root:T.Group) {
   if (typeof document==='undefined') return ()=>{};
@@ -181,10 +189,14 @@ export function buildDeepMine(w:PhysicsWorld,time:T.IUniform<number>) {
     const z=-42.8+i*2.44;
     box(97.9,-8.76,z,.41,6.5,.24,dark);
     if (i===6)break;
+    if(i===1 || i===2)continue;
     box(97.85,-10.99,z+1.22,.31,2.02,2.22,bone);
     box(97.86,-6.47,z+1.22,.29,1.47,2.22,steel);
   }
-  solid(97.9,-10.1,-35.5,.34,3.8,15,'临井观察窗');
+  solid(97.9,-10.1,-41.7,.34,3.8,2.6,'临井观察窗');
+  solid(97.9,-10.1,-31.82,.34,3.8,7.6,'临井观察窗');
+  box(97.9,-8.49,-37.92,.34,.22,4.81,ochre);
+  for(const z of [-40.31,-35.52])box(97.75,-10.56,z,.3,2.8,.17,ochre);
   for(const x of [79.5,82.5,88,94.25]){
     const wide=x===88?4.35:2.46;
     solid(x,-10.04,-42.17,wide,3.92,1.61,'样本留存柜',dark);
@@ -240,6 +252,10 @@ export function buildDeepMine(w:PhysicsWorld,time:T.IUniform<number>) {
   slope(81.5,8.96,-9,6,-12,-22,'tram');
   floor(77,99,6,17,-22);
   solid(76.81,-19.5,13.6,.38,9,7.2,'旧轨边墙',steel);
+  for(const [z1,z2] of [[-44,-17],[-11,18]])
+    solid(76.39,-19.9,(z1+z2)/2,.4,36.2,z2-z1,'西井封岩',0x394e58);
+  solid(76.39,-25.45,-14,.4,25.8,6,'廊下围岩',0x394e58);
+  solid(76.39,-4.54,-14,.4,5.3,6,'廊顶围岩',0x394e58);
   solid(88,-18.3,17.24,22,.48*16,.48,'废矿隧道尽头',stone);
   label(2,81.5,-18.77,16.94,Math.PI,4.55);
   for(const x of [78.6,84.4,91.3,96.4]){
@@ -273,7 +289,7 @@ export function buildDeepMine(w:PhysicsWorld,time:T.IUniform<number>) {
   box(88.6,-21.52,10.48,1.05,.07,.6,bone);
   label(7,88.6,-21.23,10.58,Math.PI,1.86);
   lamp(88.6,-21.02,10.54,.85,true);
-  rail(98.8,6.1,16.84,-22);
+  rail(98.8,6.1,8.98,-22);rail(98.8,16.41,16.84,-22);
   for(const [x,z,level] of [[81,-25,-12],[81,-19,-12],[81,-13,-12],[81,9,-22],[94,9,-22],[94,15,-22]]){
     box(x,level+.013,z,.085,.03,5.96,ochre);
   }
@@ -296,7 +312,17 @@ export function buildDeepMine(w:PhysicsWorld,time:T.IUniform<number>) {
   // A continuous closed shell prevents sky leakage. Offset strata mask
   // the joints and catch the light on the far side of the quarry.
   solid(104,-1.73,-12.6,56,1.23,65.2,'采掘场覆岩',0x223341);
-  solid(131,-19,-12,2,37,64,'采掘面',stone);
+  // Two through-cuts. Keep enough camera clearance above each portal.
+  for(const [z1,z2] of [[-44,-41.77],[-35.83,7.8],[17.7,20]])
+    solid(131,-19,(z1+z2)/2,2,37,z2-z1,'采掘面',stone);
+  for(const [z1,z2,y] of [[-41.77,-35.83,-12],[7.8,17.7,-27]]) {
+    const h=y+5.34;
+    solid(131,(h-1.5)/2,(z1+z2)/2,2,-1.5-h,z2-z1,'过梁',steel);
+    solid(131,(y-38.4)/2,(z1+z2)/2,2,y+37.6,z2-z1,'洞基',stone);
+    for(const z of [z1,z2])box(129.91,y+2.47,z,.67,5.28,.27,rust);
+    box(129.83,h-.14,(z1+z2)/2,.62,.51,z2-z1,steel);
+    lamp(130.94,h-.25,(z1+z2)/2,2.4);
+  }
   for(const z of [-44,19])solid(104,-19,z,56,37,1.8,'采掘场围岩',0x5a6f7d);
   floor(76,132,-45,20,-38,0x153244);
   solid(114.5,-28,-5.35,6.1,13.6,6.5,'采掘机支墩');
@@ -310,10 +336,11 @@ export function buildDeepMine(w:PhysicsWorld,time:T.IUniform<number>) {
     for(let j=0;j<14;j++){
       const z=-44+j*4.84+rand()*1.1,y=-33+band*4.7+rand()*1.5;
       const x=129-rand()*2.15;
+      if((z< -30 && y> -18 && y< -1) || (z>2 && y> -33 && y< -14)) continue;
       geom.add('box',faces[Math.floor(rand()*6)],x,y,z,4.3+rand()*5,5.4+rand()*2,6+rand()*3,
         rand()*.48-.24,rand()*.18-.09,rand()*.26-.13);
       geom.add('rock',0x364859,x-1.8,y-2.2,z,5,3,7,rand());
-      if(j<8) for(const side of [-1,1]){
+      if(j<8 && !(y> -16 && y< -3) && !(y> -32 && y< -20))for(const side of [-1,1]){
         geom.add('rock',faces[Math.floor(rand()*6)],100+j*4,y,-12.5+side*31,8+rand()*7,7,5+rand()*3,rand()*.4);
       }
     }
@@ -352,6 +379,7 @@ export function buildDeepMine(w:PhysicsWorld,time:T.IUniform<number>) {
     node.matrixAutoUpdate=false;
   }
   root.traverse(freeze);
+  const annex=buildMineAnnex(w,hall,solids,time,wayfinding);
   let disposed=false,loading:Promise<boolean>|undefined;
   function load() {
     if (typeof window==='undefined') return;
@@ -368,10 +396,11 @@ export function buildDeepMine(w:PhysicsWorld,time:T.IUniform<number>) {
     });
   }
   let open=0;
-  return {root,scale,load,
+  return {root,scale,load,annex,
     focus(view:T.Vector3) {
       root.visible=view.y<-.45 && view.x>44 && view.z<21;
       hall.visible=root.visible && view.x>66;
+
       if(root.visible && view.x>47)void load();
     },
     update(dt:number){

@@ -201,6 +201,10 @@ export interface DiagnosticEntry {
 export interface RecoverySnapshot {
   /** Optional on older saves. Only a settled physical load may set this. */
   sample04?: boolean;
+  /** Only latched results persist. Missing in saves made before the outer loop. */
+  brake04?: boolean;
+  drain04?: boolean;
+  power04?: boolean;
   header: WorldHeader;
   veins: VeinState[];
   pendingDrops: PendingDrop[];

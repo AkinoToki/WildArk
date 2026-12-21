@@ -1,0 +1,56 @@
+.wa-mine-info,.wa-mine-sheet,.wa-mine-transit {
+  --warm:#ffc462; --ok:#78f4d2;
+  color:#f5f6f1; pointer-events:none; font-family:var(--font-ui);
+}
+.wa-mine-info {
+  position:absolute; left:var(--edge); top:var(--mission-top); padding:10px 14px;
+  background:linear-gradient(110deg,#0d2029ee,#0e2029c9);
+  border-left:3px solid var(--warm); clip-path:var(--cut);
+  font-size:13px; min-width:252px; max-width:min(340px,42vw);
+}
+.wa-mine-info header,.wa-mine-info div,.wa-mine-sheet header,.wa-mine-sheet footer {
+  display:flex; align-items:center; justify-content:space-between; gap:10px;
+}
+.wa-mine-info div {margin-top:7px;font-size:12px}
+.wa-mine-info kbd,.wa-mine-sheet kbd {background:#e6ece7;color:#17242b;font:700 12px/1.25 var(--font-ui); padding:3px 7px;white-space:nowrap}
+.wa-mine-info i {font-style:normal;color:#c0d0d2}
+.wa-mine-info i:before{content:'○ '; color:#9bb4bd}
+.wa-mine-info i.live:before{content:'✓ '}
+.wa-mine-info i.live,.wa-mine-sheet .live b,.wa-mine-sheet .live small {color:var(--ok)}
+.wa-mine-info strong {color:var(--warm);white-space:nowrap}
+.wa-mine-info p {font-size:12px;line-height:1.55;margin:6px 0 0;color:#dee6e6}
+.wa-hud:has(.wa-mine-info:not([hidden])) :is(.wa-field-shortcut,.wa-objective,.wa-highland-note,.wa-field-pin){display:none}
+.wa-mine-sheet,.wa-mine-transit {position:fixed;inset:0;z-index:45;background:#041015be}
+.wa-mine-sheet:not([hidden]),.wa-mine-transit:not([hidden]) {display:grid;place-items:center}
+.wa-mine-sheet article {width:min(96vw,138vh,1080px);background:#14262e;box-shadow:0 16px 80px #061219ac;clip-path:polygon(0 0,100% 0,100% calc(100% - 21px),calc(100% - 21px) 100%,0 100%);font-size:clamp(12px,1.9vh,17px)}
+.wa-mine-sheet header,.wa-mine-sheet footer {padding:1.12em 1.7em;background:#101f26}
+.wa-mine-sheet h2 {font-size:1.52em;margin:0;letter-spacing:.05em}
+.wa-mine-sheet em {display:inline-block;color:#11242a;background:var(--warm);font:900 .99em var(--font-mono);padding:.1em .42em;margin-right:.58em}
+.wa-mine-sheet header span,.wm-key b {color:var(--warm)}
+.wm-grid {display:grid;grid-template-columns:1.74fr 1fr}
+.wm-plan {background:#192f36}
+.wm-plan svg {display:block;width:100%}
+.wm-key{margin:.91em 1.41em;color:#bcced3;font-size:.88em}
+.wm-list {padding:1.35em 1.55em;background:#1b313a}
+.wm-list h3 {margin:0 0 .8em;color:#a5c1cc;font-size:1em;letter-spacing:.1em}
+.wm-list ul {list-style:none;padding:0;margin:0}
+.wm-list li {border-top:1px solid #35535e;padding:.86em 0 .35em}
+.wm-list li small {float:right;color:#ffd491}
+.wm-list p {font-size:.91em;line-height:1.55;color:#d4e3e5;margin:.36em 0}
+.wa-mine-sheet footer {font-size:.92em;color:#dfebe9}
+.wa-mine-transit div {position:absolute;bottom:15%;background:#0c202aed;border-left:3px solid var(--warm);padding:16px 20px;min-width:min(450px,91vw)}
+.wa-mine-transit span {float:right;font-size:13px;color:#c0dde0}
+.wa-mine-transit progress {display:block;width:100%;height:4px;margin-top:13px;accent-color:var(--warm)}
+#app:has(.wa-mine-transit:not([hidden]),.wa-mine-sheet:not([hidden])) .wa-hud {visibility:hidden}
+@media(max-height:630px) {
+ .wa-mine-info{top:60px;font-size:12px;padding:6px 10px;min-width:232px}
+ .wa-mine-info div,.wa-mine-info p{margin-top:4px;font-size:11px}
+ .wm-list{padding:1em}.wm-list li{padding:.58em 0 .16em}
+ .wa-mine-sheet header,.wa-mine-sheet footer {padding:.8em 1.25em}
+}
+@media(max-aspect-ratio:1/1){
+ .wm-grid{grid-template-columns:1fr}
+ .wa-mine-sheet article {width:min(95vw,73vh)}
+ .wa-mine-info{top:98px;max-width:94vw}
+ .wm-list{padding:.72em 1em}.wm-list li{padding:.4em 0 .1em}
+}

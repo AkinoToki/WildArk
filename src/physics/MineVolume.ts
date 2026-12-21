@@ -8,7 +8,7 @@ export function inDeepMine({x,y,z}: Point) {
   if (y > -1 || y < -39) return false;
   return (x>=59.8 && x<=74.5 && z>=-37 && z<=-32 && y>=-14)
     || (x>=69 && x<=78 && z>=-37 && z<=-10 && y>=-14)
-    || (x>=77 && x<=132 && z>=-45 && z<=20);
+    || (x>=77 && x<=165 && z>=-45 && z<=20);
 }
 
 export function inMine(p:Point) {

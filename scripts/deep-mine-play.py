@@ -6,7 +6,7 @@ from playwright.sync_api import sync_playwright
 import argparse,math,subprocess,os,socket,time
 from urllib.request import urlopen
 parser=argparse.ArgumentParser()
-parser.add_argument("route",choices=["loop","ice","factory"])
+parser.add_argument("route",choices=["loop","ice","factory","ce","ac","ae"])
 parser.add_argument("--out",type=Path,required=True)
 args=parser.parse_args()
 run=args.out.resolve()
@@ -24,7 +24,7 @@ def play(p):
     p.set_default_timeout(150000)
     p.goto(url,wait_until='domcontentloaded')
     p.wait_for_function('window.waReview?.ready()')
-    if args.route=='ice':
+    if args.route in ('ice','ce','ac','ae'):
         p.locator('#wa-mine-btn:enabled').click()
         p.wait_for_function('!document.querySelector(".wa-mine-entry")')
     else:
@@ -63,6 +63,96 @@ def play(p):
     print('initial',step())
     entry=[(53.55,-2),(53.55,-27.5),(54.7,-34.88),(61.5,-35),(72,-35),(72,-14),(82,-14)]
     loop=[(80.5,-19),(80.5,-31),(94.17,-31),(94.25,-10),(94.25,8.1),(81.5,8.1),(81.5,-14)]
+    if args.route in ('ce','ac','ae'):
+        def aim(k,a,angle=.029):
+            key(k);step(11)
+            turn(a,angle)
+            # A native pointer jump from the last title-button click
+            # would change aim on locked, headless Chromium. Dispatch the
+            # buttons at the current aim through the regular canvas listeners.
+            def button(action,n):
+                p.evaluate('([action,button])=>document.pointerLockElement.dispatchEvent(new MouseEvent(action,{bubbles:true,button}))',[action,n])
+            button('mousedown',2);step(29)
+            button('mousedown',0);step(5);button('mouseup',0);step(6)
+            button('mouseup',2);step(19)
+            print('cast',k,step(0))
+        def east_crossing():
+            route([(94,-31),(94.1,-38),(103,-38),(137,-38)])
+        def south_crossing():
+            route([(94.25,8.17),(94.25,12.37),(103,12.37),(121,12.37),(137,10.89)])
+        def winch():
+            go(141,-34.94);aim('4',0)
+            go(151,-34.94);aim('2',0)
+            step(108);assert step()['brake'],step()
+            print('braking passed')
+        def drain():
+            go(151,10.61);aim('1',math.pi)
+            go(141,10.61);aim('2',math.pi)
+            step(92)
+            assert 0<step()['level']<100,step()
+            if args.route=='ce':
+                snap('draining')
+                key('5');level=step()['level'];step(200);assert step()['level']==level
+                key('5')
+            step(245);assert step()['drain'],step()
+            print('drain passed')
+        def reset():
+            go(103,-9);turn(-math.pi/2,.08);step(15)
+            assert step()['current']=='restore' and step()['spans'] and not step()['power']
+            key('f');step(20)
+            assert step()['power']
+            if args.route=='ce':snap('heart')
+        def ride():
+            go(155,-12);go(160.61,-12);step(9)
+            assert step()['current']=='lift'
+            key('f');step(75)
+            assert step()['ride'] and -20<step()['position'][1]<-8
+            if args.route=='ce':snap('ascending')
+            step(196)
+            print('arrival',step())
+            assert step()['current']=='service_bench' and not step()['ride']
+            if args.route=='ce':snap('arrival')
+        if args.route=='ce':
+            snap('begin')
+            key('5');snap('plan');key('5')
+        route([(82,-14),(80.5,-19),(80.5,-31)])
+        if args.route!='ce':
+            go(80,-35);turn(-math.pi/2)
+            go(86.62,-35);step(110)
+            assert step()['solved'];go(86.6,-31)
+        if args.route=='ae':
+            route([(94.24,-31),(94.24,-10)])
+            south_crossing();drain()
+            route([(121,12.38),(103,12.38)])
+            reset()
+            route([(103,-38),(155,-38)])
+        else:
+            east_crossing();winch()
+            if args.route=='ce':
+                route([(155,-35),(155,-12),(160.66,-12)])
+                key('f');step(12)
+                assert not step()['ride'] and not step()['power']
+                route([(155,-12),(155,10.9)])
+                drain()
+                assert not step()['solved']
+                route([(121,12.38),(103,12.38)])
+                reset()
+                route([(103,-38),(94.16,-38),(94.16,-31),(80.5,-31),(80,-35)])
+                go(86.61,-35);step(104)
+                assert step()['solved']
+                key('5');snap('archive');key('5')
+                go(86.6,-31);east_crossing();go(155,-38)
+            else:
+                go(103,-38);reset();go(103,-38);go(155,-38)
+        ride()
+        st=step()
+        p.reload(wait_until='domcontentloaded');p.wait_for_function('window.waReview?.ready()')
+        p.locator('#wa-mine-btn:enabled').click();p.wait_for_function('!document.querySelector(".wa-mine-entry")')
+        restored=step(40)
+        assert all(st[n]==restored[n] for n in ['solved','brake','drain','spans','power'])
+        print('mine route and reload passed',args.route)
+        assert not errs,errs
+        return
     if args.route=='factory':
         route(entry[:2])
         go(53.6,-31.8);go(51.34,-31.8);turn(math.pi/2,.23);step(24)
@@ -156,7 +246,10 @@ try:
     with sync_playwright() as pw:
         b=pw.chromium.launch(executable_path=os.getenv('CHROMIUM') or None,args=['--enable-unsafe-swiftshader','--use-gl=angle','--use-angle=swiftshader'])
         page=b.new_page(viewport={'width':960,'height':540},device_scale_factor=1,locale='zh-CN')
-        play(page)
+        try:play(page)
+        except Exception:
+            page.screenshot(path=run/'failed.png')
+            raise
         b.close()
 finally:
     print('runtime errors',errs)

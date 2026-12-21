@@ -103,6 +103,8 @@ export class FractureBridge {
     this.cave ??= buildShortMineCave(this.physics);
     this.deep ??= buildDeepMine(this.physics,this.cave.waterTime);
     this.deep.scale.restore(state);
+    this.deep.annex.circuit.restore(state);
+    this.deep.annex.show(state);
 
     // Remap any legacy surface cave_* anchors from earlier S1 saves onto the underground grotto floor
     const legacyAnchorMap: Record<string, string> = {

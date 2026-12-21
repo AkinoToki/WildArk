@@ -1,3 +1,4 @@
+import { canResetMine } from '../sim/mineCircuit';
 import trialData from '../../../data/recovery/irrigated-trial.json';
 import { computeSeedbedStage, createEcologyState } from '../sim/ecology';
 import { isValidEcology } from '../sim/ecologyAudit';
@@ -81,6 +82,10 @@ export function validateSnapshot(raw: unknown): {
   if (raw.sample04 !== undefined && typeof raw.sample04 !== 'boolean') {
     return { valid:false, error:'04 号样本柜状态无效' };
   }
+  for (const k of ['brake04','drain04','power04']) {
+    if (raw[k] !== undefined && typeof raw[k] !== 'boolean') return {valid:false,error:'深井机关状态无效'};
+  }
+  if (raw.power04 && !canResetMine(raw)) return {valid:false,error:'深井联锁缺少两个独立的确认信号'};
   const header = raw.header;
   if (typeof header.schemaVersion !== 'number' || !Number.isSafeInteger(header.schemaVersion)) {
     return { valid: false, error: '无效的 schemaVersion' };
