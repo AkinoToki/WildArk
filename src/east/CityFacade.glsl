@@ -235,6 +235,18 @@ void main(){
   vec3 farFog=sky*mix(vec3(.375,.607,.856),vec3(1.,1.035,1.06),.19+.61*storm);
   vec3 fog=mix(nearFog,farFog,smoothstep(.179,1.13,veil+.16*farBank+.34*scatter));
   vec3 color=mix(ink,fog,air);
+  // Daylight through the wet air over the flood wall. Intersect the
+  // sightline with the spray, so adjacent streets retain their dark walls.
+  if(site.z>49. && cameraPosition.z<57.) {
+    float t=clamp((43.-cameraPosition.z)/max(.1,site.z-cameraPosition.z),0.,1.);
+    vec2 through=mix(cameraPosition.xy,site.xy,t);
+    float cloud=length((through-vec2(169.,7.))*vec2(.032,.027));
+    float spray=(1.-smoothstep(.41,1.26,cloud))*smoothstep(49.,65.,site.z)
+        *(1.-smoothstep(41.,57.,cameraPosition.z));
+    float falloff=exp(-.081*max(.0,through.y-9.))*(1.-night*.79);
+    vec3 mistColor=sky*mix(vec3(.31,.69,.92),vec3(.59,1.04,1.16),clearDay);
+    color=mix(color,mistColor,spray*falloff*(.107+.315*clearDay)*smoothstep(10.,61.,dist));
+  }
   color=intoSky(color,site);
   #endif
   gl_FragColor=vec4(color,1.);

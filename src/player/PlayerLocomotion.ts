@@ -1,3 +1,4 @@
+import { southLimit } from '../east/SpillwayPlan';
 import { EAST_WALL, EAST_SEAM } from '../east/Bounds';
 import * as THREE from 'three';
 import rules from '../../data/chemistry_rules.json';
@@ -311,6 +312,7 @@ export class PlayerLocomotion {
   private clampArenaBounds(): void {
     const { position } = this.player;
     position.x = Math.max(-47, Math.min(EAST_WALL-1, position.x));
-    position.z = Math.max(-47, Math.min(47, position.z));
+    if (position.z>47) position.z = Math.min(southLimit(position.x,position.y),position.z);
+    else position.z = Math.max(-47,position.z);
   }
 }

@@ -217,8 +217,9 @@ export class CastPreview {
           this.label = heavy ? '冻结' : '寒冷';
           this.anchor(body);
         } else {
-          this.label = this.physics.climate.frostScale > 1.04 ? '湿地冰道' : '冰滑道';
-          this.ring(center,normal,3*this.physics.climate.frostScale);
+          const scale = this.physics.climate.frostAt(point);
+          this.label = scale > 1.04 ? '湿地冰道' : '冰滑道';
+          this.ring(center,normal,3*scale);
         }
       } else if (phase === 'kinetic') {
         if (heavy && body && movable) {

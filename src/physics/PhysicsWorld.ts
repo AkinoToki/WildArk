@@ -372,7 +372,7 @@ export class PhysicsWorld {
 
   public reactMeadow(phase: PhaseId, point: THREE.Vector3, radius: number): number {
     const fires = this.meadow.burning.size;
-    if (phase === 'cryo') radius *= this.climate.frostScale;
+    if (phase === 'cryo') radius *= this.climate.frostAt(point);
     const changed = this.meadow.react(phase,point,radius);
     if (phase === 'bio') this.callbacks.onFieldGrowth?.(point,radius);
     this.climate.surface(phase,point,radius,changed);

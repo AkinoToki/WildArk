@@ -119,6 +119,17 @@ const outcrops: Outcrop[] = [
 export function buildHighlandRim(): THREE.Group {
   const group = new THREE.Group();
   group.add(moorland());
+
+  // Set only the outcrops and scrub back behind the spillway. Preserve the
+  // moorland perimeter, its first ring and the sequence of random draws.
+  function plantPoint(side:number, along:number, outward:number, height:number) {
+    const p=rimPoint(side,along,outward,height);
+    if (side===2 && p[2]<57) {
+      const bank = smooth(p[0],142,148)*(1-smooth(p[0],190,194));
+      p[2]+=4.2*bank*(1-smooth(p[2],49,57));
+    }
+    return p;
+  }
   const positions: number[] = [], colors: number[] = [], surfaces: number[] = [];
   const ivy = new LedgeIvy(true);
   const foliage: number[] = [], foliageColors: number[] = [];
@@ -155,12 +166,12 @@ export function buildHighlandRim(): THREE.Group {
       const x = along + Math.cos(a) * size * 0.39;
       const z = outward + Math.sin(a) * size * 0.30;
       const radius = size * (0.32 + 0.27 * roll());
-      const crown = rimPoint(side, x + radius * 0.18, z, y + radius * (0.83 + 0.55 * roll()));
-      const root = rimPoint(side, x, z, y - 0.11);
+      const crown = plantPoint(side, x + radius * 0.18, z, y + radius * (0.83 + 0.55 * roll()));
+      const root = plantPoint(side, x, z, y - 0.11);
       const rim = Array.from({ length: 7 }, (_, j) => {
         const u = a + j * Math.PI * 2 / 7;
         const scatter = radius * (.84 + .21 * roll());
-        return rimPoint(side, x + scatter * Math.cos(u), Math.max(48, z + scatter * Math.sin(u)),
+        return plantPoint(side, x + scatter * Math.cos(u), Math.max(48, z + scatter * Math.sin(u)),
           y + radius * (.23 + .22 * roll()));
       });
       for (let j = 0; j < rim.length; j++) {
@@ -172,12 +183,12 @@ export function buildHighlandRim(): THREE.Group {
   }
 
   function coverWallCap(side: number, along: number, outward: number, width: number) {
-    const center = rimPoint(side, along, outward, 2.814);
+    const center = plantPoint(side, along, outward, 2.814);
     const patch = Array.from({ length: 7 }, (_, i) => {
       const angle = i * Math.PI * 2 / 7;
       const x = along + Math.cos(angle) * width * (0.63 + 0.37 * roll());
       const z = THREE.MathUtils.clamp(outward + Math.sin(angle) * (0.33 + 0.51 * roll()), 48.03, 49.99);
-      return rimPoint(side, x, z, 2.812);
+      return plantPoint(side, x, z, 2.812);
     });
     for (let i = 0; i < patch.length; i++) {
       triangle(foliage, foliageColors, center, patch[(i + 1) % patch.length], patch[i], shrubShade, 0.86 + roll() * 0.2);
@@ -185,7 +196,7 @@ export function buildHighlandRim(): THREE.Group {
   }
 
   function foot(side: number, along: number, outward: number): number {
-    const [x, , z] = rimPoint(side, along, outward, 0);
+    const [x, , z] = plantPoint(side, along, outward, 0);
     return outward < 50 ? 2.8 : hill(x, z);
   }
 
@@ -205,7 +216,7 @@ export function buildHighlandRim(): THREE.Group {
       { y: 0, scale: 1.08, shift: 0 },
       { y: notch, scale: 1.02, shift: notch },
       { y: 1, scale: .68 + roll() * .19, shift: 1 },
-    ].map(({ y, scale, shift }) => profile.map(({ x, z, fracture }) => rimPoint(
+    ].map(({ y, scale, shift }) => profile.map(({ x, z, fracture }) => plantPoint(
       side, along + x * scale * w + tilt * w * shift,
       Math.max(48.065, outward + z * scale * d + shift * d * .19),
       base + h * (y + fracture * shift),
@@ -234,7 +245,7 @@ export function buildHighlandRim(): THREE.Group {
     const peakAlong = along + tilt * w;
     const peakDepth = outward + d * .19;
     const y = base + h * .99;
-    const cap = rimPoint(side, peakAlong, peakDepth, y);
+    const cap = plantPoint(side, peakAlong, peakDepth, y);
     const crown = rings[2];
     for (let i = 0; i < outline.length; i++) {
       const growth = moss && i !== 5;
@@ -280,7 +291,7 @@ export function buildHighlandRim(): THREE.Group {
       }
       const cover = 0.36 + roll() * 0.79;
       shrub(side, u, r, ground, cover);
-      tuft(rimPoint(side, u + cover * 0.64, r, ground), 0.24 + roll() * 0.35);
+      tuft(plantPoint(side, u + cover * 0.64, r, ground), 0.24 + roll() * 0.35);
     }
     for (const offset of [-0.76, 0.28, 0.87]) {
       const u = along + (offset + roll() * 0.23) * width;
@@ -288,7 +299,7 @@ export function buildHighlandRim(): THREE.Group {
       coverWallCap(side, u, r, 1.35 + roll() * 1.8);
       shrub(side, u, r, 2.8, 0.67 + roll() * 0.63);
       shrub(side, u + 0.7 + roll() * 0.71, r + 0.22, 2.8, 0.46 + roll() * 0.42);
-      tuft(rimPoint(side, u - 0.84, r, 2.8), 0.38 + roll() * 0.54);
+      tuft(plantPoint(side, u - 0.84, r, 2.8), 0.38 + roll() * 0.54);
     }
   }
 

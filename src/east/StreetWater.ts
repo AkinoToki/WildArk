@@ -59,6 +59,29 @@ export const streetUniforms = {
 };
 
 export const shallowWater = `
+  // Sparse rings break up a sheet of reflected sky. Keep radii in world units,
+  // and fade when a projected arc would be narrower than one pixel.
+  float showerRings(vec2 point, float clock, out vec2 slope) {
+    vec2 cell = point * 1.43;
+    vec2 key = floor(cell);
+    vec3 h = fract(vec3(key.xyx)*vec3(.115,.132,.171));
+    h += dot(h,h.zxy+29.41);
+    h = fract((h.xxy+h.yzx)*h.zyx);
+    vec2 delta = fract(cell)-.5-.32*(h.xy-.5);
+    float r = length(delta);
+    float t = fract(clock * (.91+.33*h.x) + h.z);
+    float radius = .33*t;
+    float footprint = min(.37,length(fwidth(cell)));
+    float width = .012+.37*footprint;
+    float crest = 1.-smoothstep(0.,width,abs(r-radius));
+    float wake = 1.-smoothstep(0.,width,abs(r-radius+.054));
+    float contrast = smoothstep(.0,.08,t)*(1.-smoothstep(.38,.96,t))
+                   *(1.-smoothstep(.026,.179,footprint));
+    slope = (crest-wake*.54)*contrast*delta/max(.001,r);
+    float brokenArc = smoothstep(.08,.77,.53+.31*sin(delta.x*15.+h.x*6.28)+.27*sin(delta.y*26.+h.y*6.28));
+    return crest * contrast * brokenArc * (.25+.75*h.y);
+  }
+
   uniform vec4 wetActor;
   uniform vec4 wetSteps[4];
   // Reflection of a soft silhouette on an irregular, shallow film. Project

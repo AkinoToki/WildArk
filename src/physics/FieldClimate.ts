@@ -1,3 +1,4 @@
+import { inSpillway } from '../east/SpillwayPlan';
 import { Vector3 } from 'three';
 import { DRY, type WeatherState } from '../core/Weather';
 import type { PhaseId } from '../arts/types';
@@ -16,6 +17,7 @@ export class FieldClimate {
   constructor(private readonly world: PhysicsWorld, readonly state: Readonly<WeatherState> = DRY) {}
 
   get frostScale() { return 1 + .5*this.state.wet; }
+  frostAt(point: Vector3) { return inSpillway(point) ? 1.5 : this.frostScale; }
   get padScale() { return 1 + .25*this.state.wind; }
 
   reset() { this.plumes.length = 0; this.clock = 0; }
@@ -50,7 +52,7 @@ export class FieldClimate {
   }
 
   canSteam(point: Vector3) {
-    return this.world.isInWater(point) || ((this.state.wet>.35 || this.state.rain>.45) &&
+    return this.world.isInWater(point) || inSpillway(point) || ((this.state.wet>.35 || this.state.rain>.45) &&
       Math.abs(point.y-meadowHeight(point.x,point.z))<=1.45);
   }
 
@@ -63,8 +65,9 @@ export class FieldClimate {
       if (this.canSteam(point)) this.steam(point,Math.min(3.6,radius+1));
       return;
     }
+    const runoff = inSpillway(point);
     const visible = phase === 'bio' ? changed > 0 :
-      phase === 'cryo' ? wet > .25 && !water : wind > .3 || rain>.25 || water;
+      phase === 'cryo' ? (wet > .25 || runoff) && !water : wind > .3 || rain>.25 || water || runoff;
     if (!visible) return;
     const base = point.clone().setY(water ? this.world.waterBounds.surfaceY : floor);
     this.world.callbacks.onWeatherEffect?.(phase,base,radius);

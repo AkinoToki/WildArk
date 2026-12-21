@@ -155,6 +155,45 @@ describe('weather and traversal', () => {
     expect(world.climate.hasSteam(player.position)).toBe(false);
   });
 
+  it('casts onto the flooded spillway in clear weather without treating the apron as a lake', () => {
+    world.addStaticBox(new V(169,-.5,36),new V(22,.5,12),new Group(),'spillway');
+    world.world.updateSceneQueries();
+    player.position.set(162,0,39.4);
+    player.setPhase('cryo');
+    player.camera.position.set(162,2,41);
+    player.camera.lookAt(162,0,33.5);
+    update({aimHeld:true,lmbReleased:true});
+    expect(world.patches[0]?.kind).toBe('ice_slide');
+    expect(world.patches[0]?.radius).toBeCloseTo(4.5);
+    expect(world.bodies.some(b=>b.isIceFloe)).toBe(false);
+    expect(world.isInWater(new V(162,0,33.5))).toBe(false);
+    expect(world.climate.frostAt(new V(169,0,36.5))).toBe(1);
+    expect(state.wet).toBe(0);
+  });
+
+  it('admits a thermal lift above runoff but not the dry island, upper floors or cut corners',()=>{
+    world.addStaticBox(new V(169,-.5,36),new V(22,.5,12),new Group(),'spillway');
+    world.world.updateSceneQueries();
+    for (const [x,y,z] of [[169,0,36.52],[165,.14,36.52],[149,0,29.4],[169,0,27.7],[169,0,48]]) {
+      const p=new V(x,y,z);
+      expect(world.climate.canSteam(p)).toBe(false);
+      world.reactMeadow('thermal',p,1.65);
+      expect(world.climate.hasSteam(p)).toBe(false);
+    }
+    player.position.set(164,0,40.1);
+    player.setPhase('thermal');
+    player.camera.position.set(164,2,42.5);
+    player.camera.lookAt(164,0,34);
+    update({aimHeld:true,lmbReleased:true});
+    expect(world.climate.hasSteam(new V(164,2,34))).toBe(true);
+    player.position.set(164,2,34);
+    player.locomotion='gliding';
+    update();
+    expect(player.velocity.y).toBeGreaterThan(0);
+    world.clearDynamicWorld();
+    expect(world.climate.hasSteam(player.position)).toBe(false);
+  });
+
   it('increases the launch speed along the pad normal during a gale', () => {
     state.wind = 1;
     world.spawnSurfacePatch('repulsion_pad',player.position.clone(),new V(0,1,0),2.4);

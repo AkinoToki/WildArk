@@ -160,7 +160,7 @@ export class ArtsCaster {
           dir
         );
       } else {
-        const radius = 3*player.physics.climate.frostScale;
+        const radius = 3*player.physics.climate.frostAt(hit.point);
         player.physics.spawnSurfacePatch('ice_slide', hit.point, hit.normal, radius, false);
         player.onCastEffect?.(radius > 3.1 ? `湿地结霜　冰道半径扩大到 ${radius.toFixed(1)} 米` :
           '凝霜滑道铺设完成，可以滑行或推箱', 'cryo', 'cryo_ice_slide');

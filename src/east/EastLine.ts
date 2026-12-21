@@ -1,3 +1,4 @@
+import { buildSpillway } from './Spillway';
 import { buildBayRidge } from './BayRidge';
 import { streetWater } from './StreetWater';
 import { courtAir } from './CourtAir';
@@ -53,6 +54,7 @@ export class EastLine {
   private readonly root=new T.Group();
   private readonly windows={value:0};
   private readonly shore;
+  private readonly spill;
   private readonly ridge;
   private readonly ridgeBounds=new T.Box3();
   private readonly coastVisible;
@@ -87,6 +89,7 @@ export class EastLine {
     }
     canyonTowers(group,this.windows,sky);
     this.shore=coastalCity(group,this.windows,sky);
+    this.spill=buildSpillway(group,physics,sky);
     this.ridge=buildBayRidge(sky);
     if(urbanPass==='paint'){
       this.ridgeBounds.setFromObject(this.ridge);
@@ -127,6 +130,7 @@ export class EastLine {
     view.updateMatrixWorld();
     this.frustum.setFromProjectionMatrix(this.projection.multiplyMatrices(view.projectionMatrix,view.matrixWorldInverse));
     this.shore.visible=this.coastVisible(this.frustum);
+    this.spill(eye,this.frustum);
     // The last veil reaches the dome well before the original valley.
     this.ridge.visible=this.ridgeBounds.distanceToPoint(eye)<230 && this.frustum.intersectsBox(this.ridgeBounds);
     // Stagger the first warm apartment lights across dusk, rain and night.
