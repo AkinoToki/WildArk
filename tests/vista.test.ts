@@ -14,9 +14,18 @@ function title() {
   const label = {textContent:''};
   const caption = {textContent:''};
   const stops = Array.from({length:9}, () => ({...button(), setAttribute:vi.fn()}));
+  const ruins = Array.from({length:6}, () => ({...button(),hidden:false,setAttribute:vi.fn()}));
+  const tabs = Array.from({length:2}, () => ({...button(),setAttribute:vi.fn()}));
+  const place = {hidden:true,textContent:''};
+  const groups:Record<string,unknown[]> = {
+    '.wa-view-caption button':[previous,next],
+    '.wa-view-actions button':[clean,frame,back],
+    '.wa-volumes button':tabs,
+    '.wa-spots button':[...stops,...ruins],
+  };
   const nav = {
-    querySelectorAll: () => [previous,next,clean,frame,back,...stops],
-    querySelector: (selector:string) => selector === 'b' ? label : caption,
+    querySelectorAll: (selector:string) => groups[selector],
+    querySelector: (selector:string) => selector === 'b' ? label : selector === 'p' ? place : caption,
   };
   const title = Object.assign(new EventTarget(), {
     classList: {
@@ -32,7 +41,7 @@ function title() {
     querySelector(selector: string) { return selector === '#wa-title' ? title : this.menuOpen; },
   };
   const vista = new Vista(root as unknown as HTMLElement);
-  return { vista, stops, caption, root, title, classes, launch, next, previous, label, back, clean, frame };
+  return { vista, stops, ruins, tabs, place, caption, root, title, classes, launch, next, previous, label, back, clean, frame };
 }
 
 beforeEach(() => { vi.stubGlobal('document', new EventTarget()); });
@@ -118,6 +127,44 @@ describe('title viewing controls', () => {
     expect(frame.textContent).toBe('V 纯景');
     classes.add('hidden');
     expect(key('KeyV')).toBe(false);
+  });
+
+  it('opens all six ruins without overwriting the first book or its selected framing',()=>{
+    const {vista,tabs,stops,ruins,caption,place,label}=title();
+    key('KeyP');
+    stops[7].onclick();
+    const bay=vista.shot;
+    expect(ruins.every(r=>r.hidden)).toBe(true);
+    tabs[1].onclick();
+    expect(ruins.every(r=>!r.hidden)).toBe(true);
+    expect(caption.textContent).toBe('VISTA 01 / 06 · 旅人');
+    const first=vista.shot;
+    const observed=new Set<string>();
+    for (let i=0;i<6;i++) {
+      expect(place.hidden).toBe(false);
+      expect(place.textContent.length).toBeGreaterThan(6);
+      expect('traveller' in vista.shot).toBe(true);
+      observed.add(vista.shot.position.join(','));
+      key('KeyV');
+      expect('traveller' in vista.shot).toBe(false);
+      observed.add(vista.shot.position.join(','));
+      expect(label.textContent).toBe(vista.shot.name);
+      key('KeyV');
+      key('ArrowRight');
+    }
+    expect(observed.size).toBe(12);
+    expect(vista.shot).toBe(first);
+    key('ArrowLeft');
+    expect(label.textContent).toBe('雨过电车道');
+    expect(place.textContent).toContain('阵雨');
+    ruins[2].onclick();
+    tabs[0].onclick();
+    expect(vista.shot).toBe(bay);
+    expect(place.hidden).toBe(true);
+    tabs[1].onclick();
+    expect(label.textContent).toBe('灯下暗河');
+    expect(tabs[1].setAttribute).toHaveBeenLastCalledWith('aria-pressed','true');
+    expect(caption.textContent).toBe('VISTA 03 / 06 · 旅人');
   });
 
   it('restores a clean frame on tap or exit without leaving scenic mode on tap', () => {

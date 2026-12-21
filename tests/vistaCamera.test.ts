@@ -1,7 +1,7 @@
 import { Group, PerspectiveCamera } from 'three';
 import { describe, expect, it } from 'vitest';
 import { meadowHeight } from '../src/physics/MeadowReactions';
-import { frameVista, titleShots, vistas } from '../src/visuals/VistaCamera';
+import { frameVista, ruinVistas, titleShots, vistas } from '../src/visuals/VistaCamera';
 
 describe('highland compositions', () => {
   it.each([.45, .75, 1, 1.35, 16/9, 2.35])('keeps the traveller in frame at aspect %f', aspect => {
@@ -23,6 +23,27 @@ describe('highland compositions', () => {
           expect(projected.z).toBeLessThan(1);
         }
       }
+    }
+  });
+
+  it.each([.45,.69,1,1.4,16/9,2.4])('frames the live operator over the six ruin floors at aspect %f',aspect=>{
+    const camera=new PerspectiveCamera(60,aspect,.1,320), traveller=new Group();
+    for (const {near,far} of ruinVistas) {
+      frameVista(camera,traveller,near,0);
+      camera.updateMatrixWorld();
+      expect(traveller.visible).toBe(true);
+      expect(traveller.position.y).toBeCloseTo(near.surfaceY,4);
+      for (const dy of [0,1.98]){
+        const p=traveller.position.clone();
+        p.y+=dy;
+        p.project(camera);
+        expect(Math.abs(p.x),near.name).toBeLessThan(.69);
+        expect(Math.abs(p.y),near.name).toBeLessThan(.77);
+        expect(p.z,near.name).toBeLessThan(1);
+      }
+      frameVista(camera,traveller,far,12);
+      expect(traveller.visible).toBe(false);
+      expect(camera.position.toArray()).toEqual(far.position);
     }
   });
 

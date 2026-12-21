@@ -32,7 +32,7 @@ export const courtShot = {
 } as const satisfies Frame;
 
 export const overlookShot = {
-  position:[140.12,65.93,15.38], target:[184,40.2,89], fov:46, portraitFov:68,
+  position:[140.12,65.93,15.38], target:[184,37.75,89], fov:46, portraitFov:68,
   traveller:[145.46,19.67,-2.62],surfaceY:deck.y+.02,
 } as const satisfies Frame;
 
@@ -71,6 +71,39 @@ const pairs = [
 
 export const vistas = pairs.map(({name,near,far}) => ({
   near:{name,...near}, far:{name,...far},
+}));
+
+// A second route through the same live scene. Keep the highland and
+// eastern loop intact. Images, weather presets and save slots are not
+// needed to switch pages, including underground.
+const remnants = [
+  { name:'白汀水堤', place:'白汀湾南侧 · 沿堤找检修梯',
+    near:{position:[165.93,1.19,27.42],target:[170.24,8.59,55.3],fov:62,portraitFov:92,
+      traveller:[169.86,36.17,-2.84],surfaceY:.025},
+    far:{position:[164.57,2.15,29.41],target:[170,7.84,49],fov:69,portraitFov:97} },
+  { name:'雾海花园', place:'空中水庭 · 顺黄线走到断梁',
+    near:overlookShot,
+    far:{position:[144.73,64.71,20.86],target:[195,35,92],fov:41,portraitFov:61} },
+  { name:'灯下暗河', place:'检修院北坡 · 走下铁桥',
+    near:{position:[51.38,-1.81,-14.95],target:[52.4,-4.98,-25.39],fov:67,portraitFov:79,
+      traveller:[54.35,-20.24,.12],surfaceY:-5.28},
+    far:{position:[50.86,-2.28,-14.63],target:[52.42,-4.31,-24.52],fov:62,portraitFov:80} },
+  { name:'白晶洞深处', place:'检修院地下 · 沿暗河走进矿洞',
+    near:{position:[56.53,-5.63,-30.59],target:[49.4,-4.63,-41.29],fov:62,portraitFov:81,
+      traveller:[53.45,-35,.41],surfaceY:-7.16},
+    far:{position:[52.55,-4.96,-36.99],target:[59.44,-4.67,-39.34],fov:63,portraitFov:77} },
+  { name:'断晶天际', place:'旧城东口 · 按 Y 调至薄雾',
+    near:{position:[129.14,.71,23.4],target:[186,20.31,24],fov:63,portraitFov:83,
+      traveller:[137.57,22.12,-1.55],surfaceY:.04},
+    far:{position:[134.97,.65,23.52],target:[193,26,19.39],fov:65,portraitFov:81} },
+  { name:'雨过电车道', place:'旧城断桥 · 按 Y 调至阵雨',
+    near:{position:[103.4,.84,24.1],target:[145,9.55,21.1],fov:59,portraitFov:75,
+      traveller:[110.83,22.25,-1.48],surfaceY:.04},
+    far:{position:[138.45,.98,24.3],target:[105,6.84,23],fov:62,portraitFov:80} },
+] as const satisfies readonly {name:string; place:string; near:Frame; far:Frame}[];
+
+export const ruinVistas = remnants.map(({name,place,near,far}) => ({
+  place, near:{name,...near}, far:{name,...far},
 }));
 
 // The camera only stages the mesh. Never move the capsule, change yaw input

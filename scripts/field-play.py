@@ -514,6 +514,184 @@ def rift(g):
     print(g.pos())
 
 
+def scenery(g):
+    """Enter both books through the title, then resume normal play."""
+    g.key("p")
+    g.snap("classic",550)
+    assert g.loc(".wa-view b").inner_text()=="风过高原"
+    g.key("ArrowLeft")
+    g.snap("original",870)
+    assert g.loc(".wa-view b").inner_text()=="空中水庭"
+    g.click(".wa-volumes button:last-child")
+    assert g.loc(".wa-spots button:visible").count()==6
+    names=["白汀水堤","雾海花园","灯下暗河","白晶洞深处","断晶天际","雨过电车道"]
+    for i,title in enumerate(names,1):
+        if i in (5,6):
+            g.click("#wa-weather")
+            g.click("[data-weather=%s]" % ("mist" if i==5 else "rain"))
+            g.pause(4800)
+        assert g.loc(".wa-view b").inner_text()==title
+        assert g.loc(".wa-view-place").is_visible()
+        g.snap("live"+str(i),680)
+        g.key("v")
+        assert g.loc(".wa-view b").inner_text()==title
+        assert "纯景" in g.loc(".wa-view small").inner_text()
+        g.snap("far"+str(i),350)
+        g.key("v")
+        g.key("ArrowRight")
+    g.key("ArrowLeft")
+    g.click(".wa-view-actions button:first-child")
+    assert not g.loc("#wa-title nav").is_visible()
+    g.snap("clean",230)
+    g.p.mouse.click(244,211)
+    assert g.loc("#wa-title nav").is_visible()
+    g.click(".wa-volumes button:first-child")
+    assert g.loc(".wa-view b").inner_text()=="空中水庭"
+    assert g.loc(".wa-spots button:visible").count()==9
+    g.click(".wa-volumes button:last-child")
+    assert g.loc(".wa-view b").inner_text()==names[-1]
+    for w,h in [(960,540),(640,400),(390,844),(320,600)]:
+        g.p.set_viewport_size({"width":w,"height":h})
+        g.snap(f"window-{w}",350)
+        boxes=g.p.evaluate("""() => ['.wa-view','.wa-env-bar','.wa-spots','.wa-view-actions'].map(s=>{
+            const e=document.querySelector(s), b=e.getBoundingClientRect();
+            return [s,b.left,b.top,b.right,b.bottom,e.clientWidth,e.scrollWidth];
+        })""")
+        g.log['checks'].append(['layout',[w,h],boxes])
+        for i,(name,x,y,r,b,c,s) in enumerate(boxes):
+            assert x>=-.5 and y>=-.5 and r<=w+.5 and b<=h+.5 and s<=c+2, (w,h,name)
+            for other,x2,y2,r2,b2,_,_ in boxes[i+1:]:
+                assert min(r,r2)<=max(x,x2)+.2 or min(b,b2)<=max(y,y2)+.2, (w,h,name,other)
+    g.p.set_viewport_size({"width":1280,"height":720})
+    g.pause(260)
+    g.key("Escape")
+    assert g.loc("#wa-deploy-btn").is_visible()
+    g.start()
+    g.free()
+    g.snap("field")
+    assert g.summary()[0] and abs(g.pos()[1]-22)<.4
+    g.hold('w',620)
+    assert g.pos()[1]<19
+
+
+def east(g):
+    g.start()
+    g.free()
+    g.walk(z=28.7)
+    g.walk(x=41)
+    g.walk(z=26.2)
+    g.walk(x=107.8)
+    g.snap("stop")
+    g.walk(z=22.94)
+
+
+def overlook(g):
+    east(g)
+    g.walk(x=136.08,tol=.3)
+    g.p.keyboard.down('w')
+    g.snap('climb',11000)
+    g.loc('text=攀爬').first.wait_for(state="hidden",timeout=28000)
+    g.p.keyboard.up('w')
+    g.snap('loft',325)
+    g.walk(z=13.6,tol=.22)
+    g.walk(x=125.94,tol=.24)
+    g.key("f")
+    g.snap("seated",2100)
+    assert '空中水庭' in g.loc("body").inner_text()
+    g.key("f")
+    g.pause(250)
+    g.walk(x=139.08,z=13.28,tol=.17)
+    g.hold('s+d',1070,285)
+    g.move(1070,136)
+    g.snap("edge")
+    assert '眺望' in g.loc("body").inner_text()
+    g.key("f")
+    g.snap("garden",3550)
+    assert '雾海花园' in g.loc("body").inner_text()
+    g.key("t")
+    g.snap("sunset",4850)
+    g.key("t")
+    g.snap("evening",4850)
+    g.key("f")
+    g.p.mouse.move(640,360)
+    g.snap("back",250)
+    assert '眺望' in g.loc("body").inner_text()
+    g.hold("a+w",1080,265)
+    g.walk(z=13.55)
+    g.walk(x=125.87)
+    g.key("f")
+    g.snap("west-again",2040)
+    assert '空中水庭' in g.loc("body").inner_text()
+    g.key("f")
+
+
+def spillway(g):
+    east(g)
+    g.walk(x=145.26)
+    g.walk(z=26.58)
+    g.walk(x=160.73)
+    x,z=g.walk(x=169.15,z=35.97)
+    assert abs(x-169)<.7 and abs(z-36)<.7
+    g.move(1309,-131)
+    g.snap("island")
+    g.p.mouse.move(640,360)
+    g.pause(250)
+    for x,z,dy,key,shot in [(163.1,38.22,186,"2","ice"),(175.42,38.72,231,"1","steam")]:
+        g.walk(x=x,z=z)
+        g.move(0,dy)
+        g.key(key)
+        g.p.mouse.down(button="right")
+        g.snap(shot+"-aim",450)
+        g.p.mouse.click(640,360+dy,delay=80)
+        g.pause(115)
+        g.p.mouse.up(button="right")
+        g.snap(shot,270)
+        if key=="2":
+            g.p.mouse.move(640,360)
+            g.pause(200)
+    g.p.keyboard.down("w")
+    g.key("Space")
+    g.pause(205)
+    g.p.keyboard.down("Space")
+    g.pause(295)
+    g.p.keyboard.up("w")
+    g.snap("lift",430)
+    g.snap("high",810)
+    g.p.keyboard.up("Space")
+    g.pause(2100)
+    g.p.mouse.move(640,360)
+    g.snap("ground",300)
+    assert g.summary()[0]
+
+
+def shaft(g):
+    g.start('recovery')
+    g.free()
+    g.walk(x=53.15,tol=.21)
+    g.walk(z=-12.1)
+    g.snap("cut")
+    g.walk(z=-17.7)
+    g.snap("bridge")
+    g.move(-126,95)
+    g.snap("river")
+    g.p.mouse.move(640,360)
+    g.pause(180)
+    g.walk(z=-23.25)
+    g.snap("mouth")
+    g.walk(z=-31.5)
+    g.snap("quartz")
+    g.move(-175,-82)
+    g.snap("wall")
+    g.p.mouse.move(640,360)
+    g.pause(180)
+    assert g.walk(z=-35.92)[1]<-34
+    g.snap("ore")
+    g.walk(z=-13.7)
+    g.snap("up")
+    assert g.walk(z=1.3)[1]>-.6
+    g.snap("back")
+
+
 def check(g,route):
     if route in ('carry','cargo','resume'):
         shipped=route!='carry'
@@ -529,6 +707,14 @@ def check(g,route):
         rematch(g)
     elif route=='field':
         wild(g)
+    elif route=='scenery':
+        scenery(g)
+    elif route=='overlook':
+        overlook(g)
+    elif route=='spillway':
+        spillway(g)
+    elif route=='shaft':
+        shaft(g)
     else:
         g.start()
         g.free()
@@ -552,7 +738,8 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser(description="Play an unpacked WildArk build with real desktop controls, one fresh browser profile per route.")
     parser.add_argument('build', help="Path to WildArk.html or to a web build with --web")
     parser.add_argument('album',help="New directory below .review")
-    parser.add_argument('route',choices=['carry','cargo','resume','lake','boss','field','weight','ice','rift','walk'])
+    parser.add_argument('route',choices=['carry','cargo','resume','lake','boss','field','weight','ice','rift','walk',
+                                         'scenery','overlook','spillway','shaft'])
     parser.add_argument('--web',action='store_true')
     args=parser.parse_args()
     with game(Path(args.build).resolve(),args.album,web=args.web) as g:

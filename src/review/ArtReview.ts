@@ -6,7 +6,7 @@ import type { PrtsHud } from '../ui/PrtsHud';
 import type { AtmosphereController, TimeOfDayMode } from '../visuals/AtmosphereController';
 import { prepareSurfaces } from '../visuals/SurfaceFinish';
 import { prepareVfxMasks } from '../visuals/VfxMasks';
-import { vistas, type Frame } from '../visuals/VistaCamera';
+import { ruinVistas, vistas, type Frame } from '../visuals/VistaCamera';
 
 interface Context {
   renderer:WebGLRenderer;
@@ -210,6 +210,7 @@ export function mountReview(ctx:Context) {
   renderer.info.autoReset=false;
   const shots:Record<string,Frame>={...extra};
   vistas.forEach(({near,far},i)=>{ shots[String(i+1)]=near;shots[(i+1)+'f']=far; });
+  ruinVistas.forEach(({near,far},i)=>{ shots['r'+(i+1)]=near;shots['r'+(i+1)+'f']=far; });
   let walking=false, field=false;
   let survey:(()=>void)|undefined;
   // Replay the measured S6 eye for the street still. The new clearance for

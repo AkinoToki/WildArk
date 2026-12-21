@@ -1,22 +1,30 @@
-import { vistas } from '../visuals/VistaCamera';
+import { ruinVistas, vistas } from '../visuals/VistaCamera';
 import './vista.css';
 
 const number = (n: number) => String(n).padStart(2, '0');
+const books = [vistas,ruinVistas];
 
 export const vistaNavigation = `
   <nav aria-label="观景">
     <div class="wa-view">
-      <button aria-label="上一景" aria-keyshortcuts="ArrowLeft">←</button>
-      <div aria-live="polite" aria-atomic="true"><small></small><b></b></div>
-      <button aria-label="下一景" aria-keyshortcuts="ArrowRight">→</button>
+      <div class="wa-volumes" role="group" aria-label="选择图册">
+        <button>原野九景</button>
+        <button>遗迹六景</button>
+      </div>
+      <div class="wa-view-caption">
+        <button aria-label="上一景" aria-keyshortcuts="ArrowLeft">←</button>
+        <div aria-live="polite" aria-atomic="true"><small></small><b></b></div>
+        <button aria-label="下一景" aria-keyshortcuts="ArrowRight">→</button>
+      </div>
+      <p class="wa-view-place" hidden></p>
     </div>
     <div class="wa-view-actions">
       <button title="轻点画面恢复">净屏</button>
       <button aria-keyshortcuts="V">V 纯景</button>
       <button aria-keyshortcuts="Escape P">Esc 返回</button>
     </div>
-    <div class="wa-spots">${vistas.map(({near},i) =>
-      `<button><span>${number(i+1)}</span>${near.name}</button>`).join('')}</div>
+    <div class="wa-spots">${books.map(book => book.map(({near},i) =>
+      `<button aria-label="${number(i+1)} ${near.name}"><span>${number(i+1)}</span>${near.name}</button>`).join('')).join('')}</div>
   </nav>`;
 
 /** The title stays mounted and owns the camera throughout a viewing session. */
@@ -25,27 +33,48 @@ export class Vista {
   index = 0;
 
   private near = true;
-  get shot() { return this.near ? vistas[this.index].near : vistas[this.index].far; }
+  private volume = 0;
+  private get book() { return books[this.volume]; }
+  get shot() { return this.near ? this.book[this.index].near : this.book[this.index].far; }
 
   constructor(root: HTMLElement) {
     const title = root.querySelector<HTMLElement>('#wa-title')!;
     const launch = title.querySelector<HTMLButtonElement>('#wa-vista')!;
     const bar = title.querySelector('nav')!;
-    const [previous, next, clean, frame, back, ...stops] = bar.querySelectorAll('button');
+    const [previous, next] = bar.querySelectorAll<HTMLButtonElement>('.wa-view-caption button');
+    const [clean, frame, back] = bar.querySelectorAll<HTMLButtonElement>('.wa-view-actions button');
+    const tabs = bar.querySelectorAll<HTMLButtonElement>('.wa-volumes button');
+    const all = Array.from(bar.querySelectorAll<HTMLButtonElement>('.wa-spots button'));
+    const pages = [all.slice(0,vistas.length), all.slice(vistas.length)];
+    const memory = books.map(() => 0);
     const label = bar.querySelector('b')!;
     const caption = bar.querySelector('small')!;
+    const place = bar.querySelector('p')!;
     const render = () => {
       label.textContent = this.shot.name;
-      caption.textContent = `VISTA ${number(this.index+1)} / ${number(vistas.length)} · ${this.near ? '旅人' : '纯景'}`;
-      stops.forEach((button,i) => button.setAttribute('aria-current', String(i === this.index)));
+      caption.textContent = `VISTA ${number(this.index+1)} / ${number(this.book.length)} · ${this.near ? '旅人' : '纯景'}`;
+      place.hidden = this.volume === 0;
+      place.textContent = this.volume ? ruinVistas[this.index].place : '';
+      tabs.forEach((tab,page) => tab.setAttribute('aria-pressed',String(page===this.volume)));
+      pages.forEach((stops,page) => stops.forEach((button,i) => {
+        button.hidden = page !== this.volume;
+        button.setAttribute('aria-current', String(!button.hidden && i===this.index));
+      }));
     };
     const go = (index: number) => {
-      this.index = (index + vistas.length) % vistas.length;
+      this.index = (index + this.book.length) % this.book.length;
       render();
-      stops[this.index].scrollIntoView?.({inline:'nearest',block:'nearest'});
-      if (stops.includes(document.activeElement as HTMLButtonElement)) stops[this.index].focus();
+      const stop=pages[this.volume][this.index];
+      stop.scrollIntoView?.({inline:'nearest',block:'nearest'});
+      if (all.includes(document.activeElement as HTMLButtonElement)) stop.focus({preventScroll:true});
     };
-    stops.forEach((button,i) => button.onclick = () => go(i));
+    const select = (page: number) => {
+      memory[this.volume] = this.index;
+      this.volume = page;
+      go(memory[page]);
+    };
+    tabs.forEach((tab,page) => tab.onclick = () => select(page));
+    pages.forEach(stops => stops.forEach((button,i) => button.onclick = () => go(i)));
     const changeFrame = () => {
       this.near = !this.near;
       frame.textContent = this.near ? 'V 纯景' : 'V 旅人';

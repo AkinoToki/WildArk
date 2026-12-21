@@ -119,3 +119,24 @@ npm run review -- --views 9,9f --time night --weather rain --gi --out .review/co
 ```
 
 还可用 `chute` 仰看水帘、`garden` 俯看植被和 `bank` 贴近水渠。实机登台后切换干员，检查手杖、裙摆与水晶离地间隙、按键起身和镜头复位。
+
+### 遗迹六景与实走
+
+标题页按 P 选择第二册。审图用 `r1` 至 `r6`，后缀 `f` 切至纯景。按顺序是白汀水堤、雾海花园、灯下暗河、白晶洞深处、断晶天际和雨过电车道。雨雾沿用当前天气，室内灯光与室外天色分开。第 2 景站在新断梁上，对比没有断梁的版本时用原楼顶的 `balconyEast`。第 5、6 景分别复查薄雾和阵雨。若要查看开场实机机位，把 `vergeStart,rill,breach,seed,corner,counter` 放在序列末尾，这些点会让跟随镜头就位。审图模式会等外勤向导和附近的漫游干员完成加载。正常游玩仍异步加载。
+
+```sh
+npm run review -- --views r1,r1f,balconyEast,r2f,r3,r3f,r4,r4f,r5,r5f,r6,r6f --out .review/ruins
+npm run review -- --views r5,r5f,r6,r6f --weather rain --out .review/tram
+npm run review -- --views r1,r2,r3,r4,r5,r6 --width 390 --height 844 --out .review/tall
+```
+
+以下脚本在新浏览器档案中断网打开指定的离线 HTML。每条命令的第二个参数是 `.review` 下的新目录名。查看 PNG 和 `report.json`，尤其要看冰道和蒸汽实际出现的时机，以及下井转身时的栏杆遮挡。按键时长适配默认键位、灵敏度和 1280×720 窗口，机器负载会影响落点。脚本只通过游戏输入移动，地图读数取自 J 面板。
+
+```sh
+python scripts/field-play.py dist/WildArk.html check-book scenery
+python scripts/field-play.py dist/WildArk.html check-beam overlook
+python scripts/field-play.py dist/WildArk.html check-dam spillway
+python scripts/field-play.py dist/WildArk.html check-mine shaft
+```
+
+`scenery` 切换新旧图册、天气、净屏与窄窗，回到标题再实走。其余三条分别检查上楼双向观景与返回、滩地凝霜与熔燃滑翔、检修院下矿和步行出井。对照暖窗可另跑 `carry`、`cargo` 和 `resume`，沿用同一脚本的独立档案。
