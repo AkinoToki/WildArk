@@ -92,3 +92,7 @@ export async function loadAstra(parent: THREE.Object3D) {
 4. **导出**两版 GLB 均通过 Khronos glTF Validator，错误和警告均为 0。用 Blender 重新导入 FBX 与两版 GLB，每段抽 13 帧对照蒙皮顶点，最大位置偏差小于 0.004 毫米。离线查看页在 Chromium 的桌面和手机尺寸下检查了六段动画。资产尚未在 WildArk 的实际关卡中测试。
 
 QA 目录中 loops 和 metrics 分别记录闭环与全身几何检查，game-all、web-all 和 midpoints 记录动作检测，roundtrip 记录导入偏差。LOD 和 glTF 校验见同目录的 JSON。Preview 目录含绑定姿态、布线及 UV 对照、离线查看页和动作短片。
+
+## 2026-12-21 角色局部完善
+
+参考 [角色结构与贴图完善](../../../../docs/CHARACTER_POLISH.md)。Web 与 Game 已按真实发束 UV 区域轻微整理原色，保留白发主轮廓、明暗、星饰、眼睛及晶翼。网格、骨骼、动作与法线数据保持原样。Source 和 FBX 引用同名新版 4K 色图，离线查看页内嵌了新版 Web GLB；旧视频/原图/拓扑 QA 保留历史参照。[四视图对比](QA/Polish-Comparison.jpg) · [后发对照](QA/Polish-Hair-Detail.jpg)。

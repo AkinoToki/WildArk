@@ -41,8 +41,18 @@ it.each(['Rabbit','Astra'])('ships %s below 2 MB with unchanged geometry, rig an
   const view = doc.bufferViews[image.bufferView];
   const offset = end + 8 + view.byteOffset;
   expect(packed.subarray(offset,offset + view.byteLength).equals(atlas)).toBe(true);
-  expect(atlas.toString('ascii',8,16)).toBe('WEBPVP8X');
-  expect([atlas.readUIntLE(24,3)+1,atlas.readUIntLE(27,3)+1]).toEqual([2048,2048]);
+  expect(atlas.toString('ascii',0,4)).toBe('RIFF');
+  expect(atlas.toString('ascii',8,12)).toBe('WEBP');
+  // RGB-only authored atlases need not carry VP8X metadata. Both a simple
+  // lossy VP8 frame and the extended VP8X container are valid WebP.
+  const chunk=atlas.toString('ascii',12,16);
+  if (chunk === 'VP8X') {
+    expect([atlas.readUIntLE(24,3)+1,atlas.readUIntLE(27,3)+1]).toEqual([2048,2048]);
+  } else {
+    expect(chunk).toBe('VP8 ');
+    expect(atlas.subarray(23,26)).toEqual(Buffer.from([0x9d,0x01,0x2a]));
+    expect([atlas.readUInt16LE(26)&0x3fff,atlas.readUInt16LE(28)&0x3fff]).toEqual([2048,2048]);
+  }
   assert.deepStrictEqual(unpack(packed),unpack(source));
 });
 
@@ -66,3 +76,27 @@ it('ships the window garden with bounded colour and vertex error, exact topology
     expect(error).toBeLessThan(positions.has(i)?.000031:.000123);
   });
 });
+
+it.each(['Rabbit','Astra'])('keeps the %s Web and Game atlas in sync with editable source textures', actor => {
+  const base='src/assets/characters/wildark-'+actor.toLowerCase();
+  for (const [version,suffix,file,dim] of [
+    ['Web','-Web','WA_BaseColor_2K.png',2048],
+    ['Game','','WA_BaseColor.png',4096],
+  ]) {
+    const glb=readFileSync(base+'/'+version+'/WildArk-'+actor+suffix+'.glb');
+    const {doc,bytes}=readGlbForContract(glb);
+    const image=doc.images[0];
+    expect(image.mimeType).toBe('image/png');
+    const png=bytes(doc.bufferViews[image.bufferView]);
+    expect(png.equals(readFileSync(base+'/Textures/'+file))).toBe(true);
+    expect([png.readUInt32BE(16),png.readUInt32BE(20)]).toEqual([dim,dim]);
+    expect(doc.materials[0].extensions.KHR_materials_unlit).toEqual({});
+    expect(doc.materials[0].doubleSided).toBe(true);
+  }
+});
+
+function readGlbForContract(glb) {
+  const end=20+glb.readUInt32LE(12);
+  const doc=JSON.parse(glb.subarray(20,end)),bin=glb.subarray(end+8);
+  return {doc,bytes:({byteOffset=0,byteLength})=>bin.subarray(byteOffset,byteOffset+byteLength)};
+}
