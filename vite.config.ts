@@ -6,6 +6,8 @@ import { characterAssets } from './scripts/character-assets.mjs';
 
 export default defineConfig(({ mode }) => ({
   base: './',
+  // Keep asset URLs under src/assets even when that directory is a junction.
+  resolve: { preserveSymlinks: true },
   plugins: [shaderSources(), characterAssets(), propAssets(), mode !== 'offline' && rapierAsset()],
   build: {
     target: 'es2022',

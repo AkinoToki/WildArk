@@ -323,7 +323,7 @@ async function bootstrap(): Promise<void> {
     eastHud.reset();
     east?.reset();
     recovery?.mount(isReset);
-    enemies.reset();
+    enemies.reset(recovery?.channel);
     astra.reset();
     records.resetFight();
     supplies.reset();
@@ -854,6 +854,7 @@ async function bootstrap(): Promise<void> {
     enemies.beforeStep(scaledDt, player, !!astra.unit, astra.pending);
     astral?.beforeStep(scaledDt);
     physics.step(scaledDt, player.damage);
+    enemies.afterStep(scaledDt, player);
     recovery!.update(scaledDt, rawDt, true);
     fieldCamps.sync(false,rawDt);
     const beacons=east?.step(trail,scaledDt,player)??0;
@@ -866,7 +867,6 @@ async function bootstrap(): Promise<void> {
       });
       if(trail.complete) sound.playPassage();
     }
-    enemies.afterStep(scaledDt, player);
     astra.afterStep(scaledDt, player, atmosphere.liveSunColor, highEffects);
     // Resolve enemy counterplay first if both fields catch the same object.
     astral?.afterStep(scaledDt,highEffects);

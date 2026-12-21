@@ -101,8 +101,8 @@ export class PlayerDamage implements PulseTarget {
       ? (shape.containsPoint(this.center, rotation, from) ? 0 : -1)
       : shape.castRay(this.ray, this.center, rotation, 1, true);
     if (time < 0) return false;
+    if ((melee || pulseDodge) && this.screened(from,to,time,shape.halfHeight)) return false;
     if (evaded) {
-      if (pulseDodge && this.screened(from,to,time,shape.halfHeight)) return false;
       p.triggerTacticalReflex();
       // Melee marks the swing resolved. An evaded shot keeps travelling.
       return melee;

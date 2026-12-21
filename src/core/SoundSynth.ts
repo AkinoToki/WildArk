@@ -82,6 +82,22 @@ export class SoundSynth {
     this.layer(ctx, 'sine', f * 2, f * 2.5, .16, .17, .08);
   }
 
+  public playLungeLock() {
+    const ctx=this.ensureContext();
+    if (!ctx) return;
+    this.layer(ctx,'bandpass',4700,1950,.055,.18);
+    this.layer(ctx,'triangle',640,1170,.092,.18,.019);
+  }
+
+  public playCarapace(ice:boolean,face:boolean) {
+    const ctx=this.ensureContext();
+    if (!ctx) return;
+    this.layer(ctx,'bandpass',ice ? 6300 : 2400,face ? 410 : 1600,face ? .11 : .07,face ? .48 : .19);
+    if (!face) return;
+    this.layer(ctx,'triangle',208,53,.14,.32);
+    this.layer(ctx,'sine',ice ? 1340 : 570,ice ? 963 : 265,.16,.14,.022);
+  }
+
   public playMelee(phase: PhaseId): void {
     const ctx = this.ensureContext();
     if (!ctx) return;

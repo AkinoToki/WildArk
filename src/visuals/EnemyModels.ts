@@ -244,7 +244,8 @@ export class EnemyModel {
     this.update(0, 'patrol', 0, 0, false, true);
   }
 
-  update(dt: number, action: EnemyAction, progress: number, speed: number, controlled: boolean, shieldUp: boolean) {
+  update(dt: number, action: EnemyAction, progress: number, speed: number, controlled: boolean, shieldUp: boolean,
+    locked = true) {
     const t = THREE.MathUtils.clamp(progress,0,1);
     const charge = !controlled && action === 'telegraph';
     const moving = !controlled && (action === 'chase' || action === 'patrol');
@@ -285,8 +286,13 @@ export class EnemyModel {
       guard.hammer.rotation.x = -.5*crouch + 2*slam - guard.arm.rotation.x;
       this.warning.position.set(0,1.358,.691);
     } else {
-      this.warning.position.set(0,.474,.72);
-      this.warning.scale.setScalar(charge ? .35+.189*t : 0);
+      this.warning.position.set(0,charge ? 1.21 : .474,.42);
+      this.warning.scale.setScalar(charge ? (locked ? .408-.14*t : .51-.13*t) : 0);
+      if (charge) {
+        this.warning.rotation.z=locked ? 0 : this.time*4;
+        this.warning.material.color.setRGB(1,locked ? .021+.40*t**9 : .42,.026);
+        this.paint.emissive.setRGB(locked ? .29+.25*t : .18,locked ? .024 : .08,.005);
+      }
       if (this.slug) {
         this.slug.pose(controlled ? 'stopped' : action,t,this.stride,this.time,pace,crouch);
         return;

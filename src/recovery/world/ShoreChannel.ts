@@ -14,6 +14,7 @@ const mouths = [
   { x: -13.25, z: 5 },
 ];
 export const shoreMouth = mouths[0];
+export const shorePatrol = {x:shoreMouth.x,z:4.96};
 const radius = .73;
 const half = new T.Vector3(1.04, .94, .72);
 type Site = { x: number; z: number };
@@ -37,6 +38,7 @@ export class ShoreChannel {
   gate?: SandboxBody;
   weight?: SandboxBody;
   site = shoreMouth;
+  patrolAvailable = false;
   private pending?: SandboxBody;
   readonly view = new ChannelView();
   private pebble = buildRangeStone(radius);
@@ -51,6 +53,7 @@ export class ShoreChannel {
     }
     this.pending = this.gate = this.weight = undefined;
     this.site = mouths.find(m => vacant(h,m,half.x,half.z)) ?? mouths[mouths.length-1];
+    this.patrolAvailable = this.site===shoreMouth && vacant(h,shorePatrol,.73,1.12);
     this.view.reset(h,this.site);
     if (!h?.channelCleared) {
       const {x,z} = this.site;

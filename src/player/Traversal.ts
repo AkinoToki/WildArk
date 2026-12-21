@@ -18,6 +18,8 @@ export class Traversal {
   private tucked = new RAPIER.Capsule((1.36 - STEP) / 2 - RADIUS, RADIUS);
   private cameraProbe = new RAPIER.Ball(.15);
   private facadeProbe = new RAPIER.Ball(.93);
+  private highPivot = new THREE.Vector3();
+  private highReach = new THREE.Vector3();
   private center = new THREE.Vector3();
   private step = new THREE.Vector3();
   private normal = new THREE.Vector3();
@@ -66,7 +68,29 @@ export class Traversal {
     const facade = this.physics.world.castShape(this.center, IDENTITY, this.step, this.facadeProbe,
       .02, hit?.time_of_impact ?? 1, false, FIXED, undefined, undefined, undefined, this.facade);
     const first = facade ?? hit;
-    if (first) camera.copy(this.center).addScaledVector(this.step, first.time_of_impact);
+    if (!first) return;
+    // At arm's length a low slab can force the eye *into* the operator's
+    // head. Try a higher pivot only if both legs of the new boom are clear.
+    // Never pass through a ceiling or treat a tall wall as transparent.
+    if (!facade && this.step.length()*first.time_of_impact<2.35 &&
+        camera.y>feet.y+1.7 && this.overCover(feet,camera)) return;
+    camera.copy(this.center).addScaledVector(this.step, first.time_of_impact);
+  }
+
+  private overCover(feet:THREE.Vector3, camera:THREE.Vector3) {
+    const world=this.physics.world, pivot=this.highPivot.copy(feet).addScaledVector(UP,2.44);
+    const reach=this.highReach.subVectors(pivot,this.center);
+    if (world.castShape(this.center,IDENTITY,reach,this.cameraProbe,.02,1,true,
+      undefined,undefined,undefined,undefined,this.cameraBlocker)) return false;
+    reach.subVectors(camera,pivot);
+    reach.y=Math.max(1.15,reach.y);
+    const hit=world.castShape(pivot,IDENTITY,reach,this.cameraProbe,.02,1,true,
+      undefined,undefined,undefined,undefined,this.cameraBlocker);
+    const t=hit?.time_of_impact ?? 1;
+    if (reach.length()*t<2.55 || world.castShape(pivot,IDENTITY,reach,this.facadeProbe,
+      .02,t,true,FIXED,undefined,undefined,undefined,this.facade)) return false;
+    camera.copy(pivot).addScaledVector(reach,t);
+    return true;
   }
 
   /** A long sprint step may rise farther than the foot probe starts above

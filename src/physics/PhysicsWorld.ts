@@ -10,6 +10,7 @@ import type { PhaseId, SandboxEntityState, StimulusPayload, WorldTrait } from '.
 import { createArcPulse, releaseArcPulse, updateArcPulse } from '../visuals/ArcPulse';
 import type { ImpactEvent } from '../core/ImpactEvent';
 import { buildIceFloe } from '../visuals/IceFloe';
+import { ICE_SIZE, solidFrost } from '../visuals/IceCube';
 import { FLOE_HALF, FLOE_DEPTH } from './IcePlacement';
 import type { WeatherState } from '../core/Weather';
 import { FieldClimate } from './FieldClimate';
@@ -468,36 +469,14 @@ export class PhysicsWorld {
   }
 
   public spawnIceCube(pos: THREE.Vector3): SandboxBody {
-    const size = 1.65;
-    const group = new THREE.Group();
-    const mat = new THREE.MeshStandardMaterial({
-      color: 0x7dd3fc,
-      emissive: 0x0284c7,
-      emissiveIntensity: 0.28,
-      roughness: 0.08,
-      metalness: 0.1,
-      transparent: true,
-      opacity: 0.88,
-    });
-    const cube = new THREE.Mesh(new THREE.BoxGeometry(size, size, size), mat);
-    cube.castShadow = true;
-    cube.receiveShadow = true;
-    group.add(cube);
-
-    // Crisp graphic wireframe border (Amonitto pop-industrial vibe)
-    const edges = new THREE.LineSegments(
-      new THREE.EdgesGeometry(new THREE.BoxGeometry(size * 1.01, size * 1.01, size * 1.01)),
-      new THREE.LineBasicMaterial({ color: 0xe0f2fe })
-    );
-    group.add(edges);
-
+    const size = ICE_SIZE;
     const spawnPos = pos.clone();
     spawnPos.y = Math.max(spawnPos.y + size * 0.55, this.waterBounds.surfaceY + 0.3);
 
     const sb = this.addDynamicBox(
       spawnPos,
       new THREE.Vector3(size / 2, size / 2, size / 2),
-      group,
+      solidFrost(),
       '凝霜冰立方',
       ['MovableBody', 'Buoyant', 'Meltable', 'LowFriction'],
       3.0,
@@ -866,7 +845,11 @@ export class PhysicsWorld {
     sb.state.destroyed = true;
     sb.removedSilently = silent;
     const pos = this.getBodyPos(sb);
-    if (!silent) this.spawnBurst(pos, sb.state.traits.has('Meltable') ? 0x7dd3fc : 0xf97316, 18);
+    if (!silent && sb.fractured) {
+      // Let the newly opened gap read through a few chips of slate.
+      this.spawnBurst(pos,0xb5a390,6);
+      this.spawnBurst(pos,sb.state.isFrozen ? 0x9eedff : 0xffc36a,3);
+    } else if (!silent) this.spawnBurst(pos, sb.state.traits.has('Meltable') ? 0x7dd3fc : 0xf97316, 18);
 
     if (!silent && sb.state.traits.has('CombatUnit')) {
       // Defeated targets refill SP across phases!
@@ -1153,12 +1136,9 @@ export class PhysicsWorld {
             // A wide wall can be hit at either edge. Its centre distance cannot
             // prove contact. Also exclude glancing misses on moving enemies.
             if (rock || other.onMomentumHit || other.selfPropelled !== undefined || (!other.isDynamic && other.body.isKinematic())) {
-              let touching = false;
               let impact = false;
               this.world.contactPair(sb.collider, other.collider, (manifold, flipped) => {
                 if (!manifold.numSolverContacts()) return;
-                touching = true;
-                if (!other.onMomentumHit) return;
                 // Reject tangents and positive-gap predictions. CCD can report an
                 // overlap one step before the contact impulse becomes available.
                 const normal = manifold.normal();
@@ -1170,8 +1150,8 @@ export class PhysicsWorld {
                   if (manifold.contactDist(i) <= 0 || manifold.contactImpulse(i) > 0) impact = true;
                 }
               });
-              if (!touching || (other.onMomentumHit && !impact)) continue;
-              if (impact) other.onMomentumHit?.(sb, sb.prevVel.length());
+              if (!impact) continue;
+              other.onMomentumHit?.(sb, sb.prevVel.length());
             }
             const speed = sb.prevVel.length();
             if (other.state.traits.has('BrittleRock')) {

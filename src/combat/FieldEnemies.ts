@@ -2,12 +2,15 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { canCombatUnitAct } from '../arts/ChemistryEngine';
 import { inLiveRange } from '../sandbox/LiveRange';
+import { shorePatrol, type ShoreChannel } from '../recovery/world/ShoreChannel';
+import { lungeContact, solidIce } from './LungeContact';
 import { meadowHeight } from '../physics/MeadowReactions';
 import type { PhysicsWorld, SandboxBody } from '../physics/PhysicsWorld';
 import type { PlayerController } from '../player/PlayerController';
 import { SlugRig, slugTemplate } from '../visuals/SlugRig';
 import { EnemyModel } from '../visuals/EnemyModels';
-import { EnemyAI, ENEMY_LEASH, SLUG_LUNGE, type EnemyKind } from './EnemyAI';
+import { LungeCue } from '../visuals/LungeCue';
+import { EnemyAI, ENEMY_LEASH, SLUG_LUNGE, type EnemyKind, type Encounter } from './EnemyAI';
 
 type Actor = Pick<PlayerController, 'position' | 'hp' | 'locomotion' | 'damage' | 'sound' | 'lockedTarget'>;
 const down = new THREE.Vector3(0,-1,0);
@@ -21,24 +24,29 @@ class Fighter {
   readonly feet = new THREE.Group();
   readonly warning: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   readonly start = new THREE.Vector3();
+  readonly cue?: LungeCue;
   readonly half: THREE.Vector3;
   body!: SandboxBody;
   ejected = false;
   thrown = false;
   connected = false;
 
-  constructor(kind: EnemyKind, x: number, z: number) {
-    this.ai = new EnemyAI(kind,x,z);
+  constructor(kind: EnemyKind, x: number, z: number, encounter: Encounter='rift') {
+    this.ai = new EnemyAI(kind,x,z,encounter);
     this.model = new EnemyModel(kind);
     const slug = kind === 'slug';
     this.half = slug ? new THREE.Vector3(.52,.47,.58) : new THREE.Vector3(.57,.96,.49);
     this.feet.position.y = -this.half.y;
     const shape = slug ? new THREE.PlaneGeometry(1.16, SLUG_LUNGE).translate(0,-SLUG_LUNGE/2,0)
       : new THREE.RingGeometry(slamRadius-.16, slamRadius, 52);
-    this.warning = new THREE.Mesh(shape.rotateX(-Math.PI/2), new THREE.MeshBasicMaterial({
+    if (slug) {
+      this.cue=new LungeCue();
+      this.feet.add(this.cue.stars);
+    }
+    this.warning = new THREE.Mesh(shape.rotateX(-Math.PI/2), this.cue ?? new THREE.MeshBasicMaterial({
       color: 0xff4024, transparent: true, depthWrite: false, toneMapped: false,
     }));
-    this.warning.position.y = .035;
+    this.warning.position.y = slug ? .19 : .035;
     this.feet.add(this.model.root, this.warning);
     this.mesh.add(this.feet);
   }
@@ -48,6 +56,7 @@ class Fighter {
     this.ejected = this.thrown = this.connected = this.warning.visible = false;
     this.model.reset();
     ai.reset();
+    this.cue?.pose(this.model.root,ai);
     this.feet.rotation.y = 0;
     mesh.quaternion.identity();
     const guard = ai.kind === 'guard';
@@ -69,8 +78,12 @@ class Fighter {
  * unobstructed ground slam can hit, after this tick's control effects resolve. */
 export class FieldEnemies {
   readonly riftGuards = [new Fighter('slug',-5.2,-33), new Fighter('slug',5.2,-33)];
-  private readonly guard = new Fighter('guard',-24,34);
-  private readonly units = [...this.riftGuards, new Fighter('slug',-13,32.5), this.guard];
+  private readonly guard = new Fighter('guard',-24,34,'south');
+  readonly patrol = new Fighter('slug',shorePatrol.x,shorePatrol.z,'shore');
+  private readonly regular = [...this.riftGuards, new Fighter('slug',-13,32.5,'south'), this.guard];
+  private readonly all = [...this.regular,this.patrol];
+  private units = this.regular;
+  private channel?: Pick<ShoreChannel,'gate'|'patrolAvailable'>;
   private readonly end = new THREE.Vector3();
   private readonly direction = new THREE.Vector3();
 
@@ -88,30 +101,45 @@ export class FieldEnemies {
   prepareSlugs(load: () => Promise<THREE.Group>) {
     return this.slugReady ??= load().then(scene => {
       const template = slugTemplate(scene);
-      for (const unit of this.units) {
+      for (const unit of this.all) {
         if (unit.ai.kind === 'slug') unit.model.installSlug(new SlugRig(template));
       }
     }).catch(error => console.warn('Using the field slug fallback',error));
   }
 
-  reset() {
+  reset(channel?: Pick<ShoreChannel,'gate'|'patrolAvailable'>) {
+    this.channel=channel;
+    this.units=channel?.patrolAvailable ? this.all : this.regular;
     for (const unit of this.units) unit.reset(this.physics);
   }
 
   private readonly solid = (collider: RAPIER.Collider) =>
     !this.physics.bodyByHandle.get(collider.handle)?.state.traits.has('Regrowable');
+  private readonly opaque = (collider:RAPIER.Collider) =>
+    this.solid(collider) && !solidIce(this.physics.bodyByHandle.get(collider.handle));
 
   private clearPath(f: Fighter, target: THREE.Vector3) {
     this.direction.subVectors(target,f.start);
     this.direction.y += .72;
     return !this.physics.world.castRay(new RAPIER.Ray(f.start,this.direction),1,true,
-      undefined,undefined,undefined,f.body.body,this.solid);
+      undefined,undefined,undefined,f.body.body,f.ai.kind==='slug' ? this.opaque : this.solid);
   }
 
   beforeStep(dt: number, player: Actor, bossSpawned: boolean, bossPending: boolean) {
+    // Importing a save or switching the trial yard can change the site
+    // without resetting the arena. Only switch on actual occupancy changes.
+    if (this.channel?.patrolAvailable && this.units===this.regular) {
+      this.patrol.reset(this.physics);
+      this.units=this.all;
+    } else if (!this.channel?.patrolAvailable && this.units===this.all) {
+      if (player.lockedTarget===this.patrol.body) player.lockedTarget=null;
+      this.physics.retireBody(this.patrol.body);
+      this.units=this.regular;
+    }
     for (const f of this.units) {
       const {ai,body:sb,start} = f;
-      const south = ai.homeZ > 0;
+      const south = ai.encounter==='south';
+      const shore = ai.encounter==='shore';
       if (south && bossSpawned && !sb.state.destroyed) this.physics.destroyBody(sb,true);
       if (sb.state.destroyed) {
         if (player.lockedTarget === sb) player.lockedTarget = null;
@@ -128,15 +156,22 @@ export class FieldEnemies {
       sb.selfPropelled = !f.thrown;
       const active = !f.thrown && player.hp > 0 && player.locomotion !== 'defeated' &&
         !(south && bossPending);
-      const canSee = active && (!south || inLiveRange(player.position)) &&
+      // Enter the short channel run or approach the nest directly. The
+      // path along the seed stall and the road by the fan stay quiet.
+      const p=player.position;
+      const inRun = Math.abs(p.x-shorePatrol.x)<1.62 && p.z>7.12 && p.z<10.1;
+      const nearNest = Math.hypot(p.x-shorePatrol.x,p.z-shorePatrol.z)<1.1;
+      const canSee = active && (!south || inLiveRange(p)) && (!shore || inRun || nearNest) &&
         start.distanceToSquared(player.position) < 13**2 && Math.abs(start.y-player.position.y) < 3 &&
         this.clearPath(f,player.position);
       const previous = ai.action;
+      const locked=ai.locked;
+      if (previous==='stumble' && ai.progress===1) sb.state.isStaggered=false;
       ai.update(dt,sb.state,start,canSee ? player.position : noTarget,active);
       if (ai.action === 'telegraph' && previous !== 'telegraph') {
         f.connected = false;
         player.sound.playWindup(ai.kind);
-      }
+      } else if (ai.action==='telegraph' && ai.locked && !locked) player.sound.playLungeLock();
       if (!f.thrown && !sb.state.isStasis) sb.body.setLinvel({x:ai.vx,y:v.y,z:ai.vz},true);
       if (ai.kind === 'guard') sb.shieldYaw = ai.shieldUp ? ai.yaw : null;
       f.feet.rotation.y = ai.yaw;
@@ -159,13 +194,41 @@ export class FieldEnemies {
         continue;
       }
       const controlled = !canCombatUnitAct(sb.state);
-      if (controlled || player.hp <= 0) {
+      if ((controlled || player.hp <= 0) && ai.action!=='stumble') {
         ai.update(0,sb.state,end,player.position,false);
         if (ai.kind === 'guard') sb.shieldYaw = null;
       }
+      // A perfect dodge can already have consumed the damage sweep. The
+      // charge can still hit the world behind that player, once per clip.
+      const contact=ai.lunging && lungeContact(this.physics,ai,sb,start,this.channel?.gate);
+      if (contact==='blocked') {
+        ai.collide('recover');
+        sb.body.setLinvel({x:0,y:sb.body.linvel().y,z:0},true);
+      } else if (contact) {
+        const {target,face,speed,ice,point}=contact;
+        const forward=this.direction.set(Math.sin(ai.yaw),0,Math.cos(ai.yaw));
+        if (face && !ice) {
+          this.physics.applyStimulusToBody(target,{
+            phase:'kinetic',tier:'t2',thermalDelta:0,kineticImpulse:speed*sb.state.mass*.65,
+            baseDamage:0,isPhysicalImpact:true,isBodyCollision:true,
+          },forward);
+        }
+        ai.collide(face ? 'stumble' : 'graze');
+        sb.state.isStaggered=face;
+        sb.body.setLinvel({x:0,y:sb.body.linvel().y,z:0},true);
+        this.physics.spawnBurst(point,ice ? 0xb6f5ff : 0xf9c579,face ? 6 : 3);
+        player.sound.playCarapace(ice,face);
+        if (face) {
+          this.physics.callbacks.onImpact?.({kind:'land',phase:ice?'cryo':'kinetic',position:point,
+            direction:forward,strength:.53,radius:.86});
+          this.physics.callbacks.onFloatingNumber(point.clone().addScaledVector(down,-.89),'失衡','#ffdf78');
+        }
+      }
       f.warning.visible = ai.action === 'telegraph';
       f.warning.material.opacity = .21 + .58 * ai.progress;
-      f.model.update(dt,ai.action,ai.progress,Math.hypot(ai.vx,ai.vz),controlled,ai.shieldUp);
+      f.model.update(dt,ai.action,ai.progress,Math.hypot(ai.vx,ai.vz),
+        controlled && ai.action!=='stumble',ai.shieldUp,ai.locked);
+      f.cue?.pose(f.model.root,ai);
 
       if (ai.action !== 'strike' || f.connected) continue;
       if (ai.kind === 'slug') {
