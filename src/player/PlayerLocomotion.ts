@@ -30,6 +30,7 @@ export class PlayerLocomotion {
 
   reset(): void {
     this.traversal.reset();
+    this.traversal.clearLandings();
     this.player.rollProgress = this.nextGrabAt = this.rollReadyAt = 0;
     this.coyoteTimer = this.dodgeTimer = 0;
     this.hoverTime = HOVER_SECONDS;
@@ -286,7 +287,9 @@ export class PlayerLocomotion {
     // Integrate & resolve collisions against ground/platforms/walls
     const fallSpeed = -player.velocity.y;
     const supported = this.traversal.move(player.position, player.velocity, dt, player.locomotion === 'crouching');
-    if (supported && !grounded && fallSpeed > 7) {
+    if (this.traversal.rescued) {
+      player.onCastEffect?.('井底救援　·　已返回安全平台');
+    } else if (supported && !grounded && fallSpeed > 7) {
       const strength = THREE.MathUtils.clamp((fallSpeed - 6) / 16, .16, 1);
       player.physics.callbacks.onImpact?.({ kind: 'land', phase: 'kinetic', position: player.position,
         strength, radius: 1.35 + 4.1 * strength });

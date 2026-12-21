@@ -166,6 +166,33 @@ it('falls across deep decks without snapping to the surface and recovers at the 
   for(let i=0;i<140;i++)if(t.move(feet,v,dt,false))break;
   expect(feet.toArray()).toEqual([82,-12,-14]);
 });
+it('returns to a previously walked dry deck, even at a step that reaches the sump floor',()=>{
+  w.world.updateSceneQueries();
+  const t=new Traversal(w),feet=new V(141,-27,10.5),v=new V();
+  expect(t.move(feet,v,dt,false)).toBe(true);
+  feet.set(143,-36.55,-9);v.set(0,-32,0);
+  expect(t.move(feet,v,.05,false)).toBe(true);
+  expect(t.rescued).toBe(true);
+  expect(feet.distanceTo(new V(141,-27,10.5))).toBeLessThan(.01);
+  expect(v.length()).toBe(0);
+  expect(state.drain04).toBeFalsy();
+  t.clearLandings();
+  feet.set(143,-36.55,-9);v.set(0,-20,0);
+  t.move(feet,v,dt,false);
+  expect(feet.toArray()).toEqual([82,-12,-14]);
+});
+it('rejects the lift, narrow slopes and blocked return spots, using the previous clear landing',()=>{
+  w.world.updateSceneQueries();
+  const t=new Traversal(w),v=new V(),feet=new V();
+  for(const point of [[144,-12,-35],[150,-12,-35],[155,-16,-24],[160.5,-20,-12]]) {
+    feet.set(point[0],point[1],point[2]);t.move(feet,v,dt,false);
+  }
+  w.addDynamicBox(new V(150,-11.5,-35),new V(.55,.5,.55),new Group(),'临时配重',['MovableBody'],3,2);
+  w.world.updateSceneQueries();
+  feet.set(143,-36.58,-9);v.set(0,-6,0);t.move(feet,v,dt,false);
+  expect(t.rescued).toBe(true);
+  expect(feet.distanceTo(new V(144,-12,-35))).toBeLessThan(.01);
+});
 it('keeps batched architecture in query space and retires its colliders each time the mine is rebuilt',()=>{
   const find=()=>{
     w.world.updateSceneQueries();

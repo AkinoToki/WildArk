@@ -1,4 +1,4 @@
-import { inMine } from '../physics/MineVolume';
+import { inMine, onMineLanding } from '../physics/MineVolume';
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import type { PhysicsWorld, SandboxBody, VineLadder } from '../physics/PhysicsWorld';
@@ -30,6 +30,50 @@ export class Traversal {
   private mantleFrom = new THREE.Vector3();
   private mantleTo = new THREE.Vector3();
   mantleProgress = 0;
+  private readonly landings:THREE.Vector3[] = [];
+  private readonly rescueProbe = new RAPIER.Capsule(.64, RADIUS);
+  rescued = false;
+
+  clearLandings() {
+    this.landings.length=0;
+    this.rescued=false;
+  }
+
+  private rememberLanding(feet:THREE.Vector3, floor:RAPIER.Collider) {
+    if (!onMineLanding(feet) || floor.isSensor() || !floor.parent()?.isFixed()) return;
+    // Keep separated backups in case a movable prop blocks the newest spot.
+    if (this.landings.length && this.landings[0].distanceToSquared(feet)<6.25) return;
+    this.landings.unshift((this.landings.length===4 ? this.landings.pop()! : new THREE.Vector3()).copy(feet));
+  }
+
+  private clearLanding(point:THREE.Vector3) {
+    const world=this.physics.world;
+    this.center.copy(point).addScaledVector(UP,.16);
+    const hit=world.castRayAndGetNormal(new RAPIER.Ray(this.center,DOWN),.24,false,
+      FIXED|RAPIER.QueryFilterFlags.EXCLUDE_SENSORS,undefined,undefined,undefined,this.solid);
+    if (!hit || hit.normal.y<.99 || Math.abs(hit.timeOfImpact-.16)>.05) return false;
+    // Check full standing height against current geometry, including ice and crates.
+    this.center.copy(point).addScaledVector(UP,1.08);
+    return !world.intersectionWithShape(this.center,IDENTITY,this.rescueProbe,
+      RAPIER.QueryFilterFlags.EXCLUDE_SENSORS,undefined,undefined,undefined,this.solid);
+  }
+
+  private recoverMine(feet:THREE.Vector3,velocity:THREE.Vector3) {
+    const landing=this.landings.find(p=>this.clearLanding(p));
+    if(landing) feet.copy(landing);
+    else {
+      feet.set(82,-12,-14);
+      for(const x of [82,80,84,78]){
+        if(this.clearLanding(this.step.set(x,-12,-14))){
+          feet.copy(this.step);
+          break;
+        }
+      }
+    }
+    this.rescued=true;
+    velocity.set(0,0,0);
+    return true;
+  }
 
   constructor(private physics: PhysicsWorld) {}
 
@@ -109,11 +153,13 @@ export class Traversal {
    * the previous support. Keep its origin above every walkable incline.
    * Raising STEP instead would let us step straight through low obstacles. */
   move(feet: THREE.Vector3, velocity: THREE.Vector3, dt: number, low: boolean): boolean {
+    this.rescued=false;
+    if(this.landings.length && !inMine(feet)) this.clearLandings();
     const travel = Math.hypot(velocity.x,velocity.z)*dt;
     if (travel <= .24 || velocity.y > 0) return this.sweep(feet,velocity,dt,low);
     const count = Math.ceil(travel/.24);
     let supported = false;
-    for (let i=0; i<count; i++) supported = this.sweep(feet,velocity,dt/count,low);
+    for (let i=0; i<count && !this.rescued; i++) supported = this.sweep(feet,velocity,dt/count,low);
     return supported;
   }
 
@@ -152,6 +198,8 @@ export class Traversal {
       STEP + drop + .18, false, undefined, undefined, undefined, undefined, this.solid);
     if (support && support.normal.y >= WALKABLE) {
       feet.y = this.center.y - support.timeOfImpact;
+      if(feet.y<=-36.6 && inMine(feet))return this.recoverMine(feet,velocity);
+      if(feet.y< -11) this.rememberLanding(feet,support.collider);
       velocity.y = 0;
       return true;
     }
@@ -160,9 +208,7 @@ export class Traversal {
     if (inMine(feet)) {
       // Keep falling across decks. The sump returns the player to dry ground.
       if (feet.y > -36.6) return false;
-      feet.set(82,-12,-14);
-      velocity.set(0,0,0);
-      return true;
+      return this.recoverMine(feet,velocity);
     }
     // Allow genuine gravity/jumps in underground spaces that have a real static floor beneath.
     const undergroundFloor = world.castRayAndGetNormal(
