@@ -75,6 +75,17 @@ export class Traversal {
     if (!facade && this.step.length()*first.time_of_impact<2.35 &&
         camera.y>feet.y+1.7 && this.overCover(feet,camera)) return;
     camera.copy(this.center).addScaledVector(this.step, first.time_of_impact);
+    // Backs against a tall wall need headroom too. Keep the original
+    // depth constraint, then test the short vertical segment for beams.
+    const span=Math.hypot(camera.x-feet.x,camera.z-feet.z);
+    const lift=(feet.y+(low ? 2.56 : 3.24)-camera.y)*(1-THREE.MathUtils.smoothstep(span,.38,1.7));
+    if (lift>.001) {
+      // Leave the wall clearance from the first sweep intact. Reusing
+      // its skin width here would count the tangent wall as a ceiling.
+      const roof=this.physics.world.castShape(camera,IDENTITY,UP,this.cameraProbe,.005,lift,true,
+        undefined,undefined,undefined,undefined,this.cameraBlocker);
+      camera.y+=roof?.time_of_impact ?? lift;
+    }
   }
 
   private overCover(feet:THREE.Vector3, camera:THREE.Vector3) {

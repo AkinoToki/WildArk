@@ -100,6 +100,13 @@ export class PlayerCamera {
         -Math.cos(player.yaw) * Math.cos(player.pitch)
       );
       lookAt.addScaledVector(forward, 18);
+    } else {
+      // When pinned against a wall, see past the shoulder instead of
+      // pointing down into the operator's hair. Do not steer the aim ray.
+      const eye=player.camera.position;
+      const push=1-THREE.MathUtils.smoothstep(Math.hypot(eye.x-anchor.x,eye.z-anchor.z),.35,1.7);
+      lookAt.x-=Math.sin(player.yaw)*1.2*push;
+      lookAt.z-=Math.cos(player.yaw)*1.2*push;
     }
     player.camera.lookAt(lookAt);
   }

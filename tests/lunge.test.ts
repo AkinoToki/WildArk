@@ -232,6 +232,20 @@ it('raises the boom at the low gate but never goes through a low roof',()=>{
   expect(eye.z).toBeLessThan(9.93);
 });
 
+it('finds headroom when backing into the pump tower and stays outside the high wall',()=>{
+  const motion=new Traversal(physics);
+  const feet=new V(-35,0,-4.296);
+  physics.addStaticBox(new V(-35,2.3,-2),new V(1.9,2.3,1.9),new Group(),'tower');
+  physics.world.updateSceneQueries();
+  const eye=feet.clone().add(new V(.35,3.1,7.8));
+  for(let i=0;i<30;i++){
+    eye.lerp(new V(feet.x+.35,3.1,feet.z+7.8),.27);
+    motion.constrainCamera(feet,eye,false);
+    expect(eye.y).toBeGreaterThan(2.7);
+    expect(eye.z).toBeLessThan(-4.04);
+  }
+});
+
 it('changes patrol occupancy on import and never revives a defeated unit in place',()=>{
   const unit=enemies.patrol;
   const old=player.lockedTarget=unit.body;
