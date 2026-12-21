@@ -48,6 +48,23 @@ describe('白汀湾',()=>{
     expect(mesh.instanceMatrix.version).toBe(0);
   });
 
+  it('keeps the roof gardens inside the culled volume even at the tallest intake',()=>{
+    const parent=new Group();
+    reservoirGarden(parent,skyUniforms());
+    const mesh=parent.children[0] as Mesh;
+    const {position,kite}=mesh.geometry.attributes;
+    const p=new Vector3();
+    let highest=-Infinity, outside=0;
+    for(let i=0;i<position.count;i++){
+      if(kite.getX(i)>0)continue;
+      p.fromBufferAttribute(position,i);
+      highest=Math.max(highest,p.y);
+      if(!mesh.geometry.boundingSphere!.containsPoint(p))outside++;
+    }
+    expect(highest).toBeGreaterThan(56.6);
+    expect(outside).toBe(0);
+  });
+
   it('keeps foliage and three kites in one stable batch only when the flight volume is visible',()=>{
     const parent=new Group(),sky=skyUniforms();
     const show=reservoirGarden(parent,sky);

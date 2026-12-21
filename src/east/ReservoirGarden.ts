@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { intakeTowers } from './Reservoir';
 import { CanyonBatch,rot,type P } from './CanyonBatch';
 import { skyField, type SkyUniforms } from '../visuals/SkyField';
 import { SurfacePaint as Paint } from '../visuals/Weathering';
@@ -38,12 +39,51 @@ export function reservoirGarden(parent:T.Group,sky:SkyUniforms) {
     [198,18.12,77.91,1.7],[195.5,18.12,77.8,1.26],[189.45,18.04,78.17,.88],
     [203.1,51.23,96,1.37],[202,51.11,94.46,.95],[175.8,38.85,98.33,.97],
   ])grove(x,y,z,r);
-  for(let i=0;i<86;i++){
+  for(let i=0;i<54;i++){
     const t=random(),s=i%2?1:-1;
-    const x=i%3?189+s*(9.4+random()*1.7):177+t*22;
-    const z=i%3?79.8+t*14:87+s*(6.6+random()*1.4);
+    const x=i%3?189+s*(8.4+random()*2.7):177+t*22;
+    const z=i%3?79.8+t*14:87+s*(5.9+random()*1.9);
     const radius=.48+1.8*random();
     garden.stone([x,17.72+random()*.51,z],[radius*1.6,radius*.86,radius],leaf(),rot(.23,t*4,.26),Paint.Growth);
+  }
+  // Patches run over the broken parapet rather than ringing every
+  // roof. The projecting leaves catch light over the shadowed windows.
+  for(const [x,z,w,d,top,tag,tilt] of intakeTowers) {
+    const rotation = new T.Euler(0,.07,tilt,'YXZ');
+    const at=(u:number,v:number,h:number):P=>{
+      const p=new T.Vector3(u,top+h,v).applyEuler(rotation);
+      return [p.x+x,p.y,p.z+z];
+    };
+    const rim=.52-(d-.58)/2;
+    const anchor=tag>.52?w*.27:-w*.16;
+    for(let i=0;i<17;i++) {
+      const u=anchor+(random()-.5)*w*.43;
+      const height=.22+random()*.66;
+      const width=.27+random()*.53;
+      const side=rim+.56*random()-.16;
+      garden.flake(at(u-width,side,.04),at(u+.21,side-.24,height),at(u+width,side+.07,.065),leaf());
+      garden.flake(at(u-width*.32,side+.36,.07),at(u,side,height),at(u+.31,side-.34,.13),leaf());
+      if (i%3) continue;
+      const length=.83+random()**2*(tag>.32?5.16:2.7);
+      let l=at(u-width*.5,rim-.07,.26),r=at(u+width*.5,rim-.07,.22);
+      for(let j=1;j<=4;j++) {
+        const span=width*(1-j*.21);
+        const depth=rim-.11-Math.min(.49,length*.18*j);
+        const drift=u+.31*(random()-.5);
+        const a=at(drift-span*.5,depth,-length*j*.25);
+        const b=at(drift+span*.5,depth-.095,-length*j*.25-.14);
+        garden.flake(l,r,a,leaf());
+        garden.flake(r,b,a,leaf());
+        l=a;r=b;
+      }
+    }
+    if(tag===.56)grove(...at(-.72,1.73,.15),.78);
+  }
+  // Break the straight bank where the fractured walkway enters the water.
+  for (let i=0; i<31; ++i) {
+    const t=random(), x=181.9+5.4*t, z=81.1+2.38*(1.-t*t)*random();
+    const h=.31+.54*random();
+    garden.flake([x-.39,17.71,z],[x+.21,17.72+h,z-.15],[x+.41,17.71,z+.31],leaf());
   }
   // Bake the banking silhouettes in wing coordinates. The horizontal axis
   // is span, the beak points along +Z. Use a few splayed primary feathers.
@@ -73,7 +113,7 @@ export function reservoirGarden(parent:T.Group,sky:SkyUniforms) {
   geometry.setAttribute('kite',new T.BufferAttribute(flight,1));
   // Fully enclose the three ellipses and the grove, excluding the rest
   // position of the bird meshes at the origin.
-  const scrub=new T.Box3(new T.Vector3(171,14,73),new T.Vector3(209,56,105));
+  const scrub=new T.Box3(new T.Vector3(171,14,73),new T.Vector3(209,61,107));
   const gliders=new T.Box3(new T.Vector3(148,58,38),new T.Vector3(178,67,72));
   geometry.boundingSphere=scrub.clone().union(gliders).getBoundingSphere(new T.Sphere());
   const material=new T.ShaderMaterial({
@@ -88,7 +128,7 @@ export function reservoirGarden(parent:T.Group,sky:SkyUniforms) {
         point=position;
         if(kite>.5){
           float k=kite-1.;
-          float a=2.67+.245*uTime+.55*k;
+          float a=2.48+.245*uTime+.58*k;
           vec2 axis=vec2(cos(a),sin(a));
           float t=7.8*uTime+k*2.;
           float flap=sin(t)*smoothstep(.5,.95,sin(a*2.+k));
@@ -97,7 +137,7 @@ export function reservoirGarden(parent:T.Group,sky:SkyUniforms) {
           lift+=max(0.,abs(p.x)-.59)*.36*sin(t-.85)*abs(flap);
           point.xz=vec2(160.+2.7*k,48.+7.*k)+vec2(9.2,7.6)*axis;
           point.xz+=axis*p.x+vec2(-axis.y,axis.x)*p.z;
-          point.y=63.22-1.05*k+1.39*sin(1.5*a+.8*k)+lift;
+          point.y=63.56-.96*k+1.39*sin(1.5*a+.8*k)+lift;
         }
         gl_Position=projectionMatrix*viewMatrix*vec4(point,1.);
       }`,

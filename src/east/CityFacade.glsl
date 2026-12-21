@@ -209,6 +209,8 @@ void main(){
       ink+=white*(clearDay+.43*storm+.48*uDusk)*vec3(1.2,1.12,.95);
       float lawn=smoothstep(.92,.98,face.y)*(1.-steel);
       vec3 turf=mix(vec3(.15,.31,.131),vec3(.69,.9,.208),.54*tips+.46*noon);
+      float patchEdge = smoothstep(.33,.7,.49*knife.g+.36*tips+.15*ground.r);
+      turf *= mix(vec3(.42,.61,.65),vec3(1.14,1.09,.93),patchEdge);
       ink=mix(ink,turf*(.51+.48*ground.r+.26*knife.g)*(.083+.91*day+.48*uDusk),lawn);
       if(info.z< -1.5 && face.y>.8) {
         vec2 st=site.xz;
@@ -223,7 +225,13 @@ void main(){
         float column=step(.29,fract(.18*st.x+.37*silt.g))*smoothstep(86.,95.,st.y);
         ink=mix(vec3(.007,.071,.119),vec3(.041,.497,.368),.44*bank+.63*ripple);
         ink*=1.-.71*column;
-        ink+=vec3(.55,.95,1.)*(.76*gleam+.54*wavelet.a+.035*wavelet.g);
+        // Reed shadows stretch out from the near bank. The angle of
+        // the broken tree line and its cool reflection share one ripple.
+        vec2 fringe=abs(st-vec2(189.7,87.9))*vec2(.097,.152);
+        float reed=smoothstep(.53,1.06,max(fringe.x,fringe.y)+.42*(silt.g-.52)+.34*(tideMark.g-.52));
+        ink*=mix(vec3(1.08,1.1,1.06),vec3(.39,.53,.65),reed);
+        ink+=vec3(.55,.95,1.)*(.64*gleam+.54*wavelet.a+.035*wavelet.g)*(1.-.69*reed);
+        ink+=vec3(.83,1.,.91)*smoothstep(.54,.81,gleam+.32*wavelet.r)*.28*day;
         ink*=.117+.85*day+.53*uDusk;
       }
     }
@@ -298,7 +306,7 @@ void main(){
       color+=grazing*vec3(.16,.21,.052)*(.57+.72*knife.r);
     #endif
     float back=smoothstep(92.,137.,site.z);
-    float heightFog=1.-smoothstep(-7.,17.5,site.y);
+    float heightFog=1.-smoothstep(-7.,19.2,site.y);
     float f=clamp(.014+.34*back+.32*heightFog+.07*veil,0.,.77);
     vec3 plume=sky*mix(vec3(.281,.428,.74),vec3(.768,.862,1.12),.42*back+.48*heightFog);
     color=mix(color,plume,f*view*(.5+.5*day));

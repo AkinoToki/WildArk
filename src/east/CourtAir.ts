@@ -23,6 +23,9 @@ export function courtAir(parent:T.Group){
   // Mist against the broken end of the viaduct. The lower bank stays
   // beneath the rooftop garden, the upper one gathers in the open bays.
   for(const i of [0,1])sheet(3+i,(u,v)=>[118+125*u,-31+92*v,62+13*i+4*u]);
+  // A shallow streak along the far sluice, behind the birds. Avoid
+  // tinting the open sky when looking up from the street.
+  sheet(5,(u,v)=>[114+175*u,30+65*v,112+9*u]);
   const geo=new T.BufferGeometry();
   geo.setAttribute('position',new T.Float32BufferAttribute(points,3));
   geo.setAttribute('cell',new T.Float32BufferAttribute(cells,3));
@@ -71,12 +74,21 @@ export function courtAir(parent:T.Group){
           tone=vec3(.96,.95,.82);
           alpha=day*(1.-.92*weather.z)*smoothstep(12.,25.,cameraPosition.y)*beam*edge*(.125+.128*haze+.094*streak);
           alpha*=smoothstep(2.,16.,abs(cameraPosition.z-p.z-.21*(p.x-cameraPosition.x)));
+        }else if(c.z>4.5){
+          vec2 stripe=p.xy*vec2(.011,.074);
+          float w=texture2D(pigment,stripe+vec2(wind*.17,.08+haze*.14)).g;
+          float rim=texture2D(pigment,stripe*vec2(.22,.95)+.18).r;
+          float layer=smoothstep(.25,.81,.6*w+.4*rim);
+          float sun=smoothstep(61.,87.,p.y+3.*haze);
+          tone=mix(vec3(.38,.57,.82),vec3(.81,1.05,1.19),layer)*(.12+.88*day);
+          float bank=1.-smoothstep(56.,76.,p.y-4.*layer);
+          alpha=e*edge*(.12+.36*layer+.18*bank)*(.83+.17*sun)*day*smoothstep(119.,148.,cameraPosition.x);
         }else{
           vec2 st=vec2(p.x-.45*p.y,p.y)*.022+vec2(.53*wind,.002*wind);
           vec4 f=texture2D(pigment,st);
           float wisp=texture2D(pigment,st*vec2(2.53,1.7)+vec2(0.,.52*wind)).r;
           float layer=c.z-3.;
-          float crest=21.+7.*layer+11.*f.r+7.*(wisp-.5)+3.*(haze-.5);
+          float crest=22.+7.*layer+11.*f.r+10.*(wisp-.5)+5.*(haze-.5);
           float fall=smoothstep(crest-22.,crest+6.,p.y);
           float room=smoothstep(131.,151.,cameraPosition.x);
           float breakwater=1.-smoothstep(2.,23.,abs(p.x-179.));

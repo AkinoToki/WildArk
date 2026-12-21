@@ -8,6 +8,13 @@ export function reservoirLots(x:number,z:number) {
   return (x>171 && x<212 && z<118 && z>75) || (x>146 && x<230 && z>118 && z<136);
 }
 
+// Shared roof planes keep the scrub rooted as the towers lean.
+export const intakeTowers = [
+  [176.9,97,6.24,7.1,38.7,.18,-.042], [184.8,102,6.75,8.4,56.6,.72,.021],
+  [192.9,98,5.86,7.21,43.15,.56,.005], [204,94.8,6.6,7.9,51,.35,.018],
+  [201.6,86.7,5.1,5.6,34,.8,-.074], [180.1,89.5,4.7,5.24,31.7,.31,.058],
+] as const;
+
 export function reservoir(city:CityVolumes) {
   const shelf=city.section(188,0,86,0,0,.46,-1,19);
   shelf(1,-20,4,37,11,26,0);
@@ -20,11 +27,7 @@ export function reservoir(city:CityVolumes) {
   shelf(21,-18,9,7,20.3,22,2);
   // Four stepped towers and a sheared stair core. Retain a gap between
   // the bridge and the prominent tower, visible from the old seat.
-  for(const [x,z,w,d,top,seed,spin] of [
-    [176.9,97,6.24,7.1,38.7,.18,-.042], [184.8,102,6.75,8.4,56.6,.72,.021],
-    [192.9,98,5.86,7.21,43.15,.56,.005], [204,94.8,6.6,7.9,51,.35,.018],
-    [201.6,86.7,5.1,5.6,34,.8,-.074], [180.1,89.5,4.7,5.24,31.7,.31,.058],
-  ]) {
+  for(const [x,z,w,d,top,seed,spin] of intakeTowers) {
     const wing=city.section(x,0,z,.07,spin,seed,-1,top);
     wing(0,-16,0,w,top-4.23,d,seed>.53?0:2);
     // Breach one corner of the crown, leaving narrow decks on two sides.
@@ -60,8 +63,8 @@ export function reservoir(city:CityVolumes) {
   if(urbanPass==='mass')return;
   ring(15,40.33,-5.46,99,40.97,.139,4);
   ring(-23,49.8,0,3.4,54.9,4,3);
-  ring(8,52.1,0,.36,60.9,.45,4);
-  ring(8,59.29,0,2.7,59.5,1.34,4);
+  ring(24,54.83,0,.31,58.19,.48,4,-.095);
+  ring(23.48,57.16,0,1.31,57.36,.38,4,-.29);
   // Open arcade, missing walkway, and the flooded central garden.
   shelf(7.4,16.6,-7.9,17,18.26,2.8,3);
   shelf(-4.37,17.11,-6.27,7.72,18.04,5.72,3);
