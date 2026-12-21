@@ -222,6 +222,15 @@ export class FractureBridge {
     return this.activeOreBodies.get(veinId)?.body;
   }
 
+  /** Downward views from the sky and every approach to the ramp retain
+   * the interior. The west and east aprons hide it from low distant views. */
+  public focusMine(view: THREE.Vector3): void {
+    if (!this.cave) return;
+    const { x, z } = WORLD_CONFIG.yard.cavePortal;
+    const range = 32 + Math.max(0,view.y)*2.5;
+    this.cave.shaft.visible = Math.abs(view.x-x) <= range && Math.abs(view.z-z+13) <= range + 9;
+  }
+
   public getCaveObjects(): CaveBuildResult | undefined {
     return this.cave;
   }

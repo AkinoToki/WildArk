@@ -89,7 +89,7 @@ export function addCanal(group: THREE.Group, rock: THREE.Material, water: THREE.
     const z = -4.12 - v * 22.05, channel = channelX(z);
     const x = channel + (u * 2 - 1) * 1.65;
     const bank = Math.max(0, Math.abs(x - channel) - .56);
-    return new THREE.Vector3(x, deckY(z) - 1.88 + bank * .57 + .105 * Math.sin(z * 8.1 + x * 5.2), z);
+    return new THREE.Vector3(x, deckY(z) - .91 + bank * .57 + .105 * Math.sin(z * 8.1 + x * 5.2), z);
   }), rock);
   banks.name = '暗河冲刷岩岸';
   const bed = new THREE.Mesh(new THREE.BoxGeometry(7.5, .35, ramp.length + .1), rock);
@@ -102,9 +102,61 @@ export function addCanal(group: THREE.Group, rock: THREE.Material, water: THREE.
   const river = patch(68, 5, (u, v) => {
     const z = -4.05 - v * 22.19;
     const radius = .93 + .12 * Math.sin(z * 1.1) + .08 * Math.sin(z * 2.3);
-    return new THREE.Vector3(channelX(z) + (u * 2 - 1) * radius, deckY(z) - 1.49, z);
+    return new THREE.Vector3(channelX(z) + (u * 2 - 1) * radius, deckY(z) - .55, z);
   }, true);
   group.add(waterSurface('翡翠暗河', river, water));
+}
+
+// Cluster the loose rock where quartz meets the wall. Low flakes feather
+// the rim without putting a false step on the smooth central walkway.
+function talus(material: THREE.Material) {
+  const stone = new THREE.IcosahedronGeometry(1);
+  const position = stone.getAttribute('position');
+  for(let i=0;i<position.count;i++) {
+    const x = position.getX(i), y = position.getY(i), z = position.getZ(i);
+    const s = 1. + .17*Math.sin(z*3.2+x*4.7+y*3.9);
+    position.setXYZ(i,x*s+y*.13,y*s,z*s);
+  }
+  stone.computeVertexNormals();
+  const stones = new THREE.InstancedMesh(stone,material,700);
+  const pose = new THREE.Object3D();
+  let seed = 17913, i=0;
+  const next = () => (seed = (seed*16807)%2147483647) / 2147483647;
+  const place = (x:number,y:number,z:number,w:number,h:number,d:number) => {
+    pose.position.set(x,y,z);
+    pose.rotation.set(.4*(next()-.5),next()*6.28,.31*(next()-.5));
+    pose.scale.set(w,h,d);
+    pose.updateMatrix();
+    stones.setMatrixAt(i++,pose.matrix);
+  };
+  for (const side of [-1,1]) {
+    for(let j=0;j<214;j++) {
+      const z = -27.-next()*17.95;
+      const edge = next()**1.45;
+      const reach = 4.62+edge*2.91 + .49*Math.sin(z*1.17);
+      const r = (.11+next()**1.76*.84) * (.39+.91*edge);
+      const h = (.29+next()*.65) * r * (.37+edge);
+      place(53+side*reach,-7.19,z,r,h,r*.94);
+    }
+  }
+  for (let j=0;j<91;j++) {
+    const r=.07+next()**2*.73;
+    place(46.62+next()*12.77,-7.18,-43.46-next()*1.44,r,r*1.37,r*.87);
+  }
+  // Short tips connect the hanging beds to the roof rather than leaving
+  // an uninterrupted ellipse above the forest.
+  for (let j=0; j<165; j++) {
+    const dx=(next()-.5)*12.85, z=-28.-next()*16.94;
+    const u=Math.acos(Math.sign(dx)*(Math.abs(dx)/7.98)**(1/.59))/Math.PI;
+    const height=5.94+.35*Math.sin(z*.63+u*16)+.21*Math.sin(z*2.01+u*29);
+    const base=-7.38+Math.sin(Math.PI*u)**.77*height;
+    const r=.115+next()**1.5*.32;
+    place(53+dx,base+.21,z,r*.81,r*(.9+next()*2.1)+.08,r);
+  }
+  stones.count = i;
+  stones.name = '沉积碎石与垂悬岩床';
+  stones.computeBoundingSphere();
+  return stones;
 }
 
 export function addCavern(group: THREE.Group, rock: THREE.Material, water: THREE.ShaderMaterial): void {
@@ -134,7 +186,7 @@ export function addCavern(group: THREE.Group, rock: THREE.Material, water: THREE
     return new THREE.Vector3(x, caveExit.y + .014 + ripple + edge * .1, z);
   }), rock);
   floor.name = '晶洞石灰沉积地面';
-  group.add(roof, north, floor);
+  group.add(roof, north, floor, talus(rock));
 
   const pool = patch(18, 33, (u, v) => {
     const x = 46.1 + u * 13.8;

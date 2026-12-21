@@ -204,6 +204,25 @@ describe('R02 / A03: underground canal tunnel, giant crystal grotto, multi-route
     }
   });
 
+  it('hides only buried detail at street level, never the gantry, bodies or sky view', async () => {
+    const { physics, bridge } = await createCaveHarness();
+    try {
+      const { decorGroup, shaft, boulder } = bridge.getCaveObjects()!;
+      const count = physics.world.colliders.len();
+      bridge.focusMine(new Vector3(121,1.4,22));
+      expect(shaft.visible).toBe(false);
+      expect(decorGroup.visible).toBe(true);
+      expect(boulder.mesh.visible).toBe(true);
+      bridge.focusMine(new Vector3(121,56,22));
+      expect(shaft.visible).toBe(true);
+      bridge.focusMine(new Vector3(53,-6,-42));
+      expect(shaft.visible).toBe(true);
+      expect(physics.world.colliders.len()).toBe(count);
+    } finally {
+      physics.world.free();
+    }
+  });
+
   it('produces zero ore on silent destroyBody or retireBody', async () => {
     const { physics, state, bridge } = await createCaveHarness(202607);
     try {

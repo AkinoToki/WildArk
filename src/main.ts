@@ -129,6 +129,7 @@ async function bootstrap(): Promise<void> {
     // The small shore objects are occluded from the low eastern streets.
     // Keep the aerial view, physics and any transported boulder intact.
     if (recovery) {
+      recovery.bridge.focusMine(view.position);
       const { channel } = recovery;
       const near = view.position.x < 54 || view.position.y > 12;
       channel.view.bed.visible = near;
@@ -751,6 +752,7 @@ async function bootstrap(): Promise<void> {
       east?.update(journal,trail,foliage.windTime,rawDt,daylight,weather.state.rain,camera,null);
       if (!rig) player.group.visible = false;
       else if (player.group.visible) rig.update(rawDt,atmosphere.liveSunColor);
+      contact.updatePreview(player.group.visible && !player.seated ? player.group.position : undefined);
       draw(elapsed);
       queueFrame();
       return;

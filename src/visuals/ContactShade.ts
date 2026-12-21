@@ -58,7 +58,9 @@ export class ContactShade {
     pose.position.copy(position);
     pose.position.y -= hit.timeOfImpact;
     if (pose.position.y <= this.physics.waterBounds.surfaceY && this.physics.isInWater(pose.position)) return;
-    pose.position.addScaledVector(normal, .026);
+    // The thin visual grating lies slightly above its smooth ramp collider.
+    const raised = pose.position.y < -.12 && pose.position.x > 45 && pose.position.x < 61;
+    pose.position.addScaledVector(normal, raised ? .063 : .026);
     pose.quaternion.setFromUnitVectors(UP, normal);
     pose.scale.setScalar(radius * 2);
     pose.updateMatrix();
@@ -67,7 +69,22 @@ export class ContactShade {
     this.discs.setColorAt(this.discs.count++, this.tint);
   }
 
+  // The vista rig poses only the visual group. Its stationary subjects need
+  // contact too, but do not warrant physics queries on every preview frame.
+  private readonly lastPreview = new THREE.Vector3(Infinity, Infinity, Infinity);
+  private lastBodyCount = -1;
+  updatePreview(feet?: THREE.Vector3): void {
+    const count = this.physics.bodies.length;
+    if (count === this.lastBodyCount &&
+        (feet ? this.lastPreview.equals(feet) : this.lastPreview.y === Infinity)) return;
+    this.update(feet);
+    this.lastBodyCount = count;
+    if (feet) this.lastPreview.copy(feet);
+    else this.lastPreview.y = Infinity;
+  }
+
   update(feet?: THREE.Vector3): void {
+    this.lastBodyCount = -1;
     this.discs.count = 0;
     if (feet) this.place(this.pose.position.copy(feet).addScaledVector(UP, .22), .86, .22);
     for (const body of this.physics.bodies) {

@@ -1,3 +1,4 @@
+import { mineLamps, mineLight } from './MineLighting';
 import type { FieldLights } from './FieldLights';
 import { cloudLight, cloudUniforms } from './CloudLight';
 import { getBrushField } from './BrushField';
@@ -20,6 +21,7 @@ export function lightOperator(
 ): void {
   const uniforms = {
     ...cloudUniforms,
+    ...mineLamps,
     waCloudField: { value: getBrushField() },
     waHit: { value: 0 },
     waDirect: { value: new THREE.Vector3() },
@@ -61,6 +63,7 @@ export function lightOperator(
     shader.fragmentShader = varyings + `
       #include <packing>
       ${cloudLight}
+      ${mineLight}
       uniform sampler2D waCloudField;
       uniform float waHit;
       uniform vec3 waDirect, waTint, waFlash, waSpill;
@@ -115,6 +118,27 @@ export function lightOperator(
       // A trace of reflected cool sky on the unlit edge separates
       // dark cloth from the grass, even within a passing cloud shadow.
       outgoingLight += waTint*back*edge*(.075+.23*visibility);
+      // The mine is shielded from weather. Fade from daylight to the
+      // hanging work lamps, and from lamp light to transmitted quartz light.
+      if (waWorld.y < .3 && abs(waWorld.x-53.) < 8.1 && waWorld.z < -4. && waWorld.z > -46.) {
+        float underground = 1.-smoothstep(-1.68,.3,waWorld.y);
+        float chamber = 1.-smoothstep(-30.,-23.,waWorld.z);
+        vec3 spill = vec3(.0);
+        for (int i=0; i<bulbCount; i++) {
+          vec3 d = minePositions[i]-waWorld;
+          float d2 = dot(d,d);
+          float lit = smoothstep(-.29,.78,dot(normalWS,d)*inversesqrt(.001+d2));
+          spill += mineFalloff(i,d2) * (.04+.64*lit);
+        }
+        float bounced = smoothstep(-.24,.65,dot(normalWS,normalize(vec3(-.59,.42,-.64))));
+        vec3 jade = vec3(.76,.98,.95)*bounced;
+        // The rigs tint the atlas by the outdoor sun in their material.
+        // Recover its painted albedo for the interior, independent of time.
+        vec3 albedo = diffuseColor.rgb / max(diffuse,vec3(.15));
+        vec3 under = albedo * (vec3(.25,.315,.36)+spill+.56*jade*chamber);
+        under += edge * (vec3(.035,.064,.076)+.32*spill+.54*jade*chamber);
+        outgoingLight = mix(outgoingLight,shaftAir(under,waWorld),underground);
+      }
       // A short, local accent on the side facing an arts impact.
       vec3 delta = waFlash - waWorld;
       float r2 = dot(delta,delta);

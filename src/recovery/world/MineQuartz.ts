@@ -57,17 +57,20 @@ function crystalLayout() {
     if (y > WORLD_CONFIG.yard.caveExit.y) continue;
     for (let i = 0; i < 7; i++) {
       const px = x + (random() - .5) * 1.28, pz = z + (random() - .5) * 1.95;
-      const radius = .09 + random() ** 1.7 * .36;
-      const height = .31 + random() ** 1.54 * 2.3;
-      const lean = Math.sign(53 - x) * (.13 + random() * .6);
-      crystals.push(spire(px, y + .035, pz, radius, height, lean, .65 * (random() - .38), [ivory, ice, honey][i % 3]));
+      // Fan taller needles out of the shoulders and narrow flakes out of
+      // the toe. Leave a clear aisle beside all six pickable ore anchors.
+      const radius = .12 + random() ** 1.34 * .37;
+      const height = i < 3 ? 2.59 + random() * 2.39 : .61 + random() ** 1.4 * 2.1;
+      const lean = Math.sign(53 - x) * (.05 + random() * (i === 1 ? .24 : .98));
+      crystals.push(spire(px + lean * .56, y + .035, pz, radius, height, lean,
+        z < -44 ? .08 + random() * .64 : .91 * (random() - .48), [ivory, ice, honey][i % 3]));
     }
   }
   // Stop the last band of small shards short of the walking aisle.
   for (const side of [-1, 1]) {
     for (let i = 0; i < 24; i++) {
-      const z = -27.3 - 16.8 * random(), radius = .045 + random() * .15;
-      const x = 53 + side * (5.11 + random() * 1.66);
+      const z = -27.3 - 16.8 * random(), radius = .049 + random() * .22;
+      const x = 53 + side * (4.97 + random() * 1.66);
       crystals.push(spire(x, WORLD_CONFIG.yard.caveExit.y - .025, z, radius,
         radius * (1.8 + random() * 3.4), -side * (random() + .07), random() - .5, ice));
     }
@@ -79,6 +82,7 @@ function crystalLayout() {
  * corners to keep both the normals and refraction coordinates discontinuous. */
 export function buildQuartz() {
   const indices: number[] = [], vertices: number[] = [], uv: number[] = [], colors: number[] = [];
+  const stems: number[] = [], axes: number[] = [];
   const random = sequence(2086);
   const point = new THREE.Vector3();
   for (const { origin, axis, radius, length, pigment } of crystalLayout()) {
@@ -100,6 +104,8 @@ export function buildQuartz() {
       vertices.push(point.x, point.y, point.z);
       uv.push(u, v.y / length);
       colors.push(color.r, color.g, color.b);
+      stems.push(origin.x + axis.x * v.y, origin.y + axis.y * v.y, origin.z + axis.z * v.y, radius);
+      axes.push(axis.x, axis.y, axis.z);
     };
     for (let i = 0; i < 6; i++) {
       const next = (i + 1) % 6, start = vertices.length / 3;
@@ -118,6 +124,8 @@ export function buildQuartz() {
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geometry.setAttribute('spine', new THREE.Float32BufferAttribute(stems, 4));
+  geometry.setAttribute('growth', new THREE.Float32BufferAttribute(axes, 3));
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
   const quartz = new THREE.Mesh(geometry, quartzMaterial());

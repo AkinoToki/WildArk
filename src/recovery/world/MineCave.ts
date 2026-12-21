@@ -17,6 +17,7 @@ export interface OreVisualHandle {
 
 export interface CaveBuildResult {
   decorGroup: THREE.Group;
+  shaft: THREE.Group;
   boulder: SandboxBody;
   crystal: SandboxBody;
   dispose(): void;
@@ -92,8 +93,13 @@ export function buildShortMineCave(physics: PhysicsWorld): CaveBuildResult {
   solid(53, -.02, -13.35, 3.16, .15, .54, '井口检修桥');
   solid(49.55, -4.8, -15, .45, 4.9, 11.2, '隧道西岩壁');
   solid(56.45, -4.8, -15, .45, 4.9, 11.2, '隧道东岩壁');
-  addCanal(decorGroup, rockMaterial(false), water);
-  addMineBridge(decorGroup);
+  // Keep the entrance gantry visible when the rock above the mine
+  // occludes the underground detail. Dynamic props stay independent.
+  const shaft = new THREE.Group();
+  shaft.name = '矿道与晶洞内景';
+  decorGroup.add(shaft);
+  addCanal(shaft, rockMaterial(false), water);
+  addMineBridge(shaft);
 
   solid(53, -7.8, -35.75, 7.8, .6, 10, '地下巨晶矿洞底板');
   solid(45.2, -4, -35.75, .55, 3.6, 10.2, '巨晶矿洞西壁');
@@ -102,8 +108,8 @@ export function buildShortMineCave(physics: PhysicsWorld): CaveBuildResult {
   solid(47.7, -4, -26, 2.5, 3.6, .5, '巨晶矿洞南西壁', grotto);
   solid(58.3, -4, -26, 2.5, 3.6, .5, '巨晶矿洞南东壁', grotto);
   solid(53, -.98, -35.75, 8.2, .35, 10.2, '巨晶矿洞顶岩');
-  addCavern(decorGroup, grotto, water);
-  decorGroup.add(buildQuartz());
+  addCavern(shaft, grotto, water);
+  shaft.add(buildQuartz());
 
   const { boulderSpawn, crystalSpawn } = WORLD_CONFIG.yard;
   const boulder = physics.addDynamicSphere(
@@ -112,7 +118,7 @@ export function buildShortMineCave(physics: PhysicsWorld): CaveBuildResult {
   const crystal = spawnVolatileCrystal(physics, new THREE.Vector3().copy(crystalSpawn));
   physics.scene.add(decorGroup);
   return {
-    decorGroup, boulder, crystal,
+    decorGroup, shaft, boulder, crystal,
     dispose() {
       // A full arena reset has already released all Rapier handles. A live
       // teardown must also retire this cave's obstacles and kinetic props.
