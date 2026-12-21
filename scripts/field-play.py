@@ -601,7 +601,19 @@ def overlook(g):
     g.key("f")
     g.pause(250)
     g.walk(x=139.08,z=13.28,tol=.17)
-    g.hold('s+d',1070,285)
+    # On a slow frame a timed diagonal can stop short. Read J's public map
+    # marker before walking the remaining distance to the yellow end marks.
+    def follow_girder(target):
+        for _ in range(5):
+            x,z=g.pos()
+            along=(x-139.04+z-13.25)/math.sqrt(2)
+            across=(x-139.04-z+13.25)/math.sqrt(2)
+            assert abs(across)<.94, ('off girder',x,z)
+            gap=target-along
+            if abs(gap)<.52:return
+            g.hold('s+d' if gap>0 else 'a+w',max(30,min(985,round(abs(gap)*1000/8.2)-14)),285)
+        raise AssertionError(('girder approach',target,g.pos()))
+    follow_girder(8.5)
     g.move(1070,136)
     g.snap("edge")
     assert '眺望' in g.loc("body").inner_text()
@@ -616,7 +628,7 @@ def overlook(g):
     g.p.mouse.move(640,360)
     g.snap("back",250)
     assert '眺望' in g.loc("body").inner_text()
-    g.hold("a+w",1080,265)
+    follow_girder(-.18)
     g.walk(z=13.55)
     g.walk(x=125.87)
     g.key("f")
