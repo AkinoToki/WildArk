@@ -23,6 +23,18 @@ interface Context {
   applyGraphics():void;
 }
 
+// Fixed third-person checkpoints for comparing the same unrepaired field.
+// Use as a separate series, e.g. --views vergeStart,rill,breach,seed,corner.
+// Only a camera survey. The regular Playwright route drives actual inputs.
+const fieldViews:Record<string,readonly [number,number,number,number]>={
+  vergeStart:[0,21, .27,.13],
+  rill:[-3.8,17.6,.31,.28],
+  breach:[-3.65,12.65,.94,.31],
+  seed:[-7.1,6.55,.75,.32],
+  corner:[107.75,26.2,-.60,.17],
+  counter:[109,26.35,-.16,.04],
+};
+
 // These additional cameras are only staged in the title's virtual player rig.
 const extra:Record<string,Frame>={
   fig:{position:[46,2.1,27],target:[78,11,6],fov:48},
@@ -64,7 +76,7 @@ export function mountReview(ctx:Context) {
   renderer.info.autoReset=false;
   const shots:Record<string,Frame>={...extra};
   vistas.forEach(({near,far},i)=>{ shots[String(i+1)]=near;shots[(i+1)+'f']=far; });
-  let walking=false;
+  let walking=false, field=false;
   const pass=(n:number)=>{for(let i=0;i<n;i++) step(false);};
   function sample() {
     renderer.info.reset();
@@ -101,7 +113,21 @@ export function mountReview(ctx:Context) {
       pass(32);
     },
     take(id:string,frames:number) {
-      if(walking){
+      if(fieldViews[id]){
+        if (!field) {
+          field=true;
+          hud.vista.active=false;
+          document.querySelector<HTMLButtonElement>('#wa-deploy-btn')!.click();
+        }
+        const [x,z,yaw,pitch]=fieldViews[id];
+        player.position.set(x,0,z);
+        player.velocity.set(0,0,0);
+        player.yaw=yaw;
+        player.pitch=pitch;
+        player.group.rotation.y=yaw;
+        camera.position.set(x,2,z);
+        pass(42);
+      }else if(walking){
         const [x,z,angle,ticks]=id.split(',').map(Number);
         const from=player.position.clone(),start=player.yaw;
         for(let i=1;i<=ticks;i++){
