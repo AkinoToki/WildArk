@@ -343,7 +343,7 @@ async function bootstrap(): Promise<void> {
   resetArena(false);
 
   const player = new PlayerController(scene, camera, physics, energy, sound);
-  camps = new FieldCamps(app,recovery,player,msg=>hud.pushLog(msg));
+  camps = new FieldCamps(app,recovery,player,msg=>hud.pushLog(msg),root=>foliage.shadeStructures(root));
   const fieldCamps = camps;
   const fieldDesk = camps.desk;
   const skyTarget = arena.landmarks.find(mark=>mark.id==='sky')!.position;

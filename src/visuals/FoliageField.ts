@@ -119,7 +119,7 @@ export class FoliageField {
           vec3 illumination = mix(fill, sunlight, pigment.x);
           float tip = smoothstep(.06,.96,h);
           vec3 rootColor = meadowTurf(pigment) * .69;
-          vec3 shadyTips = mix(vec3(.015,.036,.054),vec3(.038,.104,.110),pigment.y);
+          vec3 shadyTips = mix(vec3(.022,.054,.075),vec3(.06,.14,.142),pigment.y);
           vec3 sunnyTips = mix(vec3(.17,.35,.14),vec3(.88,.92,.31),pigment.y);
           vec3 leaves = mix(rootColor, mix(shadyTips, sunnyTips, pigment.x), tip);
           // Keep the brightest stroke on the shoulder of the wave. Flattened
@@ -188,7 +188,7 @@ export class FoliageField {
         void main() {
           vec3 painted = tint;
           ${bladeInk}
-          painted *= mix(vec3(.30,.47,.59), vec3(1.), getShadowMask());
+          painted *= mix(vec3(.33,.51,.67), vec3(1.), getShadowMask());
           gl_FragColor = vec4(painted + glow, 1.);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>

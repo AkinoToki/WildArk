@@ -67,7 +67,7 @@ export const meadowShade = `
     return vec4(light, mix(strokes.g, seed,.68), strokes.ba);
   }
   vec3 meadowTurf(vec4 pigment) {
-    vec3 shade = mix(vec3(.013,.040,.055),vec3(.031,.081,.092), pigment.y);
+    vec3 shade = mix(vec3(.022,.062,.074),vec3(.049,.111,.117), pigment.y);
     vec3 light = mix(vec3(.093,.220,.096),vec3(.46,.535,.151), pigment.y);
     return mix(shade, light, pigment.x);
   }
@@ -151,7 +151,7 @@ export function shadeGround(mat: Material, time: IUniform<number>, field?: { rea
         shader.fragmentShader.replace('#include <opaque_fragment>', `
           vec2 meadowXZ = meadowWorld.xz;
           vec4 pigment = meadowPigment(meadowWorld);
-          outgoingLight *= mix(vec3(.27,.32,.45), vec3(.96,.94,.83), pigment.x);
+          outgoingLight *= mix(vec3(.33,.41,.54), vec3(.96,.94,.83), pigment.x);
           outgoingLight *= .87 + .25*pigment.g + .18*pigment.a;
           ${waterFilm(false)}
           #include <opaque_fragment>

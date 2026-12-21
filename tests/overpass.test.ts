@@ -21,6 +21,16 @@ beforeAll(async()=>{
 afterAll(()=>physics.world.free());
 
 describe('east overpass',()=>{
+  it('keeps the view from the grain counter clear of the south window frames',()=>{
+    const walk=new Traversal(physics);
+    for (const x of [106.9,107.95,109]) {
+      const feet=new Vector3(x,0,26.3), view=new Vector3(x-.9,2.9,34.05);
+      walk.constrainCamera(feet,view,false);
+      expect(view.z).toBeLessThan(33.5-.85);
+      expect(view.z).toBeGreaterThan(30);
+      expect(feet.y).toBe(0);
+    }
+  });
   it('leaves a four metre walkway and the field recorder position clear',()=>{
     const movement=new Traversal(physics);
     for(const z of [21,23,25]){

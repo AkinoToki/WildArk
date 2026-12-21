@@ -1,4 +1,5 @@
 import { NetworkTraffic } from './NetworkTraffic';
+import type { Object3D } from 'three';
 import { FreightFlight } from './FreightFlight';
 import { SuccessionField } from './SuccessionField';
 import { campPorts } from '../sim/architecture';
@@ -81,8 +82,9 @@ export class FieldCamps {
     private controller: RecoveryController,
     private player: PlayerController,
     private log: (message: string) => void,
+    shade: (root: Object3D) => void,
   ) {
-    this.scene = new HomesteadScene(player.physics);
+    this.scene = new HomesteadScene(player.physics, shade);
     this.traffic = new NetworkTraffic(player.physics);
     this.drones = new FreightFlight(player.physics);
     this.ecosystem = new SuccessionField(player.physics);

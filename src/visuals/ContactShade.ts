@@ -30,7 +30,10 @@ export class ContactShade {
         varying float weight;
         void main() {
           float fade = max(0., 1. - dot(offset, offset));
-          gl_FragColor = vec4(.008, .018, .033, .55 * weight * fade * fade);
+          // A compact occluded core and a soft shoulder. Keep the cast
+          // shadow readable instead of covering its edge with a grey disk.
+          float penumbra = fade * fade;
+          gl_FragColor = vec4(.001, .003, .009, weight * penumbra * (.36 + .39 * penumbra));
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,
@@ -66,7 +69,7 @@ export class ContactShade {
 
   update(feet?: THREE.Vector3): void {
     this.discs.count = 0;
-    if (feet) this.place(this.pose.position.copy(feet).addScaledVector(UP, .22), .72, .22);
+    if (feet) this.place(this.pose.position.copy(feet).addScaledVector(UP, .22), .86, .22);
     for (const body of this.physics.bodies) {
       if (!body.isDynamic || body.state.destroyed) continue;
       this.place(body.mesh.position, 1.46, .95, body);

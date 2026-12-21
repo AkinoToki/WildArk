@@ -30,9 +30,9 @@ export function buildOverpass(group:THREE.Group,physics:PhysicsWorld,_mats:Proce
   let seed=92841;
   const random=()=> (seed=seed*16807%2147483647)/2147483647;
   const pick=(arr:number[])=>arr[Math.floor(random()*arr.length)];
-  const block=(p:P, size:P, label:string, q=rot())=>
+  const block=(p:P, size:P, label:string, q=rot(), frontage=false)=>
     physics.addStaticBox(new THREE.Vector3(...p),new THREE.Vector3(...size).multiplyScalar(.5),
-      new THREE.Group(),label,['ClimbableWall'],q);
+      new THREE.Group(),label,frontage ? ['ClimbableWall','Facade'] : ['ClimbableWall'],q);
   const patch=(x:number,y:number,z:number,r:number,batch:CanyonBatch|null=detail)=>{
     for (let i=0;i<5;i++) {
       const pos:P=[x+r*(random()-.5),y+r*.08*random(),z+r*(random()-.5)];
@@ -54,7 +54,7 @@ export function buildOverpass(group:THREE.Group,physics:PhysicsWorld,_mats:Proce
     const base:P=[x,h/2,z], dims:P=[w,h,d];
     shell.box(base,dims,plain?0xcdd1d1:0x303c47);
     // One continuous collider avoids a handhold seam at the old roofline.
-    block([x,roof/2+.2,z],[w,roof+.4,d],'街谷旧楼');
+    block([x,roof/2+.2,z],[w,roof+.4,d],'街谷旧楼',rot(),true);
     const facade=(alongX:boolean,side:number)=>{
       const shell=facadeShell,detail=facadeDetail;
       const width=alongX?w:d;

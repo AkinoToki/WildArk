@@ -46,6 +46,22 @@ beforeEach(async () => {
 afterEach(() => physics.world.free());
 
 describe('Line 07 crossing', () => {
+  it.each([20, 30, 60])('keeps a sprint above the south knoll at %i Hz', hz => {
+    const sound = new SoundSynth();
+    sound.enabled = false;
+    const player = new PlayerController(scene,new THREE.PerspectiveCamera(),physics,new EnergyCircuit(),sound);
+    player.position.set(0,0,28.7);
+    const east = {...forward, moveX:1,moveZ:0,sprint:true};
+    let crest = 0;
+    for (let i=0;i<hz*3;i++) {
+      player.update(1/hz,east,false);
+      const {x,y,z} = player.position;
+      expect(y, `below the walking surface at ${x}, ${z}`).toBeGreaterThanOrEqual(meadowHeight(x,z)-.05);
+      crest = Math.max(crest,y);
+    }
+    expect(crest).toBeGreaterThan(3);
+    expect(player.position.x).toBeGreaterThan(32);
+  });
   it.each(decks)('mantles the pier onto the $top m span', ({pillar,top}) => {
     const player = walk(pillar,4,173);
     expect(player.position.y).toBeCloseTo(top,2);

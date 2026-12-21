@@ -23,6 +23,7 @@ export type WorldTrait =
   | 'VolatileOriginium'
   | 'BrittleRock'
   | 'ClimbableWall'
+  | 'Facade'
   | 'Mechanical'
   | 'Conductive'
   | 'CombatUnit'

@@ -86,7 +86,9 @@ function road(mats: ProceduralMaterialSet) {
 function wayfinding(group: THREE.Group, mats: ProceduralMaterialSet, time: THREE.IUniform<number>): void {
   const markers = [
     { x: 2.45, z: 15.65, name: '04   OUTPOST', east: true },
-    { x: -5.6, z: 10, name: '02   LAKE', east: false },
+    // Put the sign at the fork. On the old line beside the pier its
+    // windsock cut through the third-person view of the seed stall.
+    { x: -2.82, z: 7.35, name: '02   LAKE', east: false },
     { x: 5.8, z: -5, name: '03   SLIDE', east: true },
   ];
   const block = new THREE.BoxGeometry();

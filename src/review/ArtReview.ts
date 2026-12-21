@@ -32,7 +32,7 @@ const fieldViews:Record<string,readonly [number,number,number,number]>={
   breach:[-3.65,12.65,.94,.31],
   seed:[-7.1,6.55,.75,.32],
   corner:[107.75,26.2,-.60,.17],
-  counter:[109,26.35,-.16,.04],
+  counter:[108.5,25.65,-.73,.055],
 };
 
 // These additional cameras are only staged in the title's virtual player rig.

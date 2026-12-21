@@ -99,7 +99,7 @@ export function lightOperator(
       float edge = 1.-smoothstep(.12,.54,facing);
       float rim = edge * smoothstep(-.28,.55,lambert) * (.20+.8*visibility);
       // Preserve the daylight atlas and give the night silhouette a cooler edge.
-      vec3 fill = mix(vec3(.76,.84,.98),vec3(.48,.58,.76),moon);
+      vec3 fill = mix(vec3(.80,.89,1.04),vec3(.52,.65,.85),moon);
       vec3 key = mix(fill,vec3(1.31,1.25,1.12),band);
       outgoingLight *= key * mix(vec3(1.),vec3(.85,.92,1.),shade);
       outgoingLight += waTint * rim * (.17+.26*edge) + vec3(.014,.033,.06)*edge;
@@ -107,7 +107,11 @@ export function lightOperator(
       // Backlit figures pick up the sky on their outline, while their
       // painted clothing stays readable in the shadow facing the camera.
       float back = smoothstep(.18,.80,-dot(L,V))*(1.-moon);
-      outgoingLight *= mix(vec3(1.), vec3(.29,.35,.46), back*(1.-.8*band));
+      outgoingLight *= mix(vec3(1.), vec3(.35,.43,.55), back*(1.-.8*band));
+      // Soft reflected skylight on the upper silhouette in the shade of
+      // the overpass. Re-use the existing normal, visibility and cloud map.
+      float skylit = smoothstep(-.42,.63,normalWS.y)*(1.-band);
+      outgoingLight += vec3(.036,.075,.11)*skylit*edge*(.8+.2*opening);
       // A trace of reflected cool sky on the unlit edge separates
       // dark cloth from the grass, even within a passing cloud shadow.
       outgoingLight += waTint*back*edge*(.075+.23*visibility);

@@ -107,7 +107,7 @@ export class HomesteadScene {
   });
   private readonly axisX = new T.Vector3(1, 0, 0);
   private readonly kitMap = new Map<number, { signature: string; location: Location }>();
-  constructor(private physics: PhysicsWorld) {
+  constructor(private physics: PhysicsWorld, private shade?: (root: T.Object3D) => void) {
     physics.scene.add(this.preview);
     this.preview.visible = false;
   }
@@ -115,6 +115,9 @@ export class HomesteadScene {
     let model = this.frames.get(label);
     if (!model) {
       model = create();
+      // Mounted models share prototype materials. The editor ghost replaces
+      // them with an unlit tint, so the cloud hook is installed only once.
+      this.shade?.(model);
       this.frames.set(label, model);
     }
     return model.clone();
@@ -394,7 +397,11 @@ export class HomesteadScene {
     else if (kind === 'lantern') solid(0, 0.93, 0, 0.18, 1.86, 0.18);
     else if (kind === 'plot') solid(0, 0.09, 0, 2.2, 0.18, 1.5);
     else if (kind === 'path') solid(0, 0.035, 0, 2, 0.07, 2);
-    else if (!kind) solid(0, 0.51, 0, 2.15, 1.02, 0.92);
+    else if (!kind) {
+      const window = stations[-id-1]?.id === 'street';
+      const height = window ? 3.1 : 1.02;
+      solid(0, height/2, window ? -.1 : 0, window ? 2.38 : 2.15, height, window ? 1.04 : .92);
+    }
     this.mounted.set(id, { root: model, bodies, label });
   }
 

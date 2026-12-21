@@ -17,6 +17,7 @@ export class Traversal {
   private upright = new RAPIER.Capsule((2.02 - STEP) / 2 - RADIUS, RADIUS);
   private tucked = new RAPIER.Capsule((1.36 - STEP) / 2 - RADIUS, RADIUS);
   private cameraProbe = new RAPIER.Ball(.15);
+  private facadeProbe = new RAPIER.Ball(.93);
   private center = new THREE.Vector3();
   private step = new THREE.Vector3();
   private normal = new THREE.Vector3();
@@ -52,16 +53,35 @@ export class Traversal {
     return Math.hypot(c.x-this.center.x, c.y-this.center.y, c.z-this.center.z) > 1.9;
   };
 
+  private facade = (collider: RAPIER.Collider) =>
+    this.physics.bodyByHandle.get(collider.handle)?.state.traits.has('Facade') === true;
+
   constrainCamera(feet: THREE.Vector3, camera: THREE.Vector3, low: boolean): void {
     this.center.copy(feet).addScaledVector(UP, low ? .95 : 1.5);
     this.step.subVectors(camera, this.center);
     const hit = this.physics.world.castShape(this.center, IDENTITY, this.step, this.cameraProbe,
       .02, 1, false, undefined, undefined, undefined, undefined, this.cameraBlocker);
-    if (hit) camera.copy(this.center).addScaledVector(this.step, hit.time_of_impact);
+    // Sills, glass and drain pipes extend beyond the climbable building core.
+    // Leave their clearance out of the small camera sweep for indoor rooms.
+    const facade = this.physics.world.castShape(this.center, IDENTITY, this.step, this.facadeProbe,
+      .02, hit?.time_of_impact ?? 1, false, FIXED, undefined, undefined, undefined, this.facade);
+    const first = facade ?? hit;
+    if (first) camera.copy(this.center).addScaledVector(this.step, first.time_of_impact);
   }
 
-  /** Sweep along the requested displacement, then slide along the first obstruction. */
+  /** A long sprint step may rise farther than the foot probe starts above
+   * the previous support. Keep its origin above every walkable incline.
+   * Raising STEP instead would let us step straight through low obstacles. */
   move(feet: THREE.Vector3, velocity: THREE.Vector3, dt: number, low: boolean): boolean {
+    const travel = Math.hypot(velocity.x,velocity.z)*dt;
+    if (travel <= .24 || velocity.y > 0) return this.sweep(feet,velocity,dt,low);
+    const count = Math.ceil(travel/.24);
+    let supported = false;
+    for (let i=0; i<count; i++) supported = this.sweep(feet,velocity,dt/count,low);
+    return supported;
+  }
+
+  private sweep(feet: THREE.Vector3, velocity: THREE.Vector3, dt: number, low: boolean): boolean {
     const shape = low ? this.tucked : this.upright;
     const half = shape.halfHeight + RADIUS;
     const world = this.physics.world;
