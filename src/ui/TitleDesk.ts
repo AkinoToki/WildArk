@@ -3,7 +3,7 @@ import { experimentCount, formatBest, type FieldRecords } from '../core/FieldRec
 import { DeploymentProgress } from '../core/DeploymentProgress';
 import './title.css';
 
-export type Destination = 'field' | 'lake' | 'astra' | 'east' | 'recovery';
+export type Destination = 'field' | 'lake' | 'astra' | 'east' | 'recovery' | 'mine';
 
 const entries = [
   ['field','deploy','自由沙盒','SANDBOX','M1 19 9 5l5 9 3-5 6 10H1Zm6-10 3 3 2-2'],
@@ -11,6 +11,7 @@ const entries = [
   ['east','east','东线旧城','EAST LINE','M3 21V8l7-4v17m0-9 6-3v12m0-7 5 2v5M1 21h22M6 11v2m0 2v2'],
   ['astra','astra','首领挑战','ASTRA','M11 3l2 7 8 2-8 2-2 8-2-8-7-2 7-2zM19 1v6m-3-3h6'],
   ['recovery','recovery','07 检修院','RECOVERY','M3 20V9l6 4V9l6 4V3h4l2 17H3ZM7 16h2m3 0h2'],
+  ['mine','mine','04 深井采掘场','QUARRY','M2 3h20M6 3v18m12-18v18M6 5l12 7-12 7m12-14L6 12l12 7M2 21h20'],
 ] as const;
 
 function icon(path: string) {
@@ -38,7 +39,7 @@ export class TitleDesk {
   private selected = 0;
   get preview() {
     const selected = entries[this.selected][0];
-    return selected === 'recovery' ? 'east' : selected;
+    return selected === 'recovery' || selected === 'mine' ? 'east' : selected;
   }
 
   constructor(root: HTMLElement, records: FieldRecords, start: (id:Destination) => void) {
@@ -72,6 +73,8 @@ export class TitleDesk {
           Astra 最快 <b>${formatBest(bestMs)}</b></div>
         <div data-mode="recovery">${icon('M12 2C11 6 5 10 5 15a7 7 0 0 0 14 0c0-5-6-9-7-13Z')}
           复苏计划 <b id="wa-recovery-record">首泵通水</b></div>
+        <div data-mode="mine">${icon('M3 5h18L17 11h-3v8h-4v-8H7Z')}
+          初见台 <b>−12 m</b></div>
       </aside>
       <footer class="wa-desk">
         <span>明日方舟非官方同人作品　·　免费非营利</span>
@@ -133,7 +136,7 @@ export class TitleDesk {
       if (!dir) return;
       e.preventDefault();
       e.stopPropagation();
-      this.buttons[(this.selected + dir + entries.length) % entries.length].focus();
+      this.buttons[(this.selected + dir + this.buttons.length) % this.buttons.length].focus();
     });
   }
 

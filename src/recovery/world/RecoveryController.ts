@@ -73,6 +73,7 @@ export type InteractableKind =
   | 'pipe'
   | 'seedbed'
   | 'garden'
+  | 'deep_mine'
   | 'factory_terminal';
 
 export interface RecoveryInteractable {
@@ -155,10 +156,17 @@ export class RecoveryController {
    * Advances simulation ONLY on active gameplay frames using `scaledDt` (honors slow-motion,
    * never advances during title, codex, graphics settings, viewing, or document hidden).
    */
-  public update(scaledDt: number, rawDt: number, activeGameplay: boolean): StepResult[] {
+  public update(scaledDt: number, rawDt: number, activeGameplay: boolean, physicsAdvanced = false): StepResult[] {
     this.clockTime += Math.max(0, rawDt);
 
     // 1. Always drain real physics fracture receipts on active frames
+    const deep=this.bridge.deep;
+    if (activeGameplay && physicsAdvanced && deep?.scale.step(this.state,scaledDt)) {
+      this.sink.onSound?.('ready');
+      this.sink.onLog?.('04 号样本柜解锁 · 井心检修灯重新点亮','bio');
+      this.saveNow();
+    }
+    deep?.update(rawDt);
     const newDrops = activeGameplay ? this.bridge.flushFractures(this.state) : [];
     if (activeGameplay && this.channel.flush(this.state)) {
       this.sink.onLog?.(this.state.homestead!.stops[0].restored
@@ -348,6 +356,25 @@ export class RecoveryController {
     }
 
     const yCfg = WORLD_CONFIG.yard;
+    const scale=this.bridge.deep?.scale;
+    if(scale && feet.y < -4) {
+      const stops:[string,number,number,number,number,string,string][]=[
+        ['reset',80,-12,-38.62,2.35,'召回配重','将导轨上的配重送回起点'],
+        ['ticket',88.6,-22,10.51,3.2,'车底的发车单 · 04','旧运矿线　下行空车'],
+        ['sample',88,-12,-40.8,2.5,'04 号样本柜',scale.unlocked?'查阅封存记录':'请先在称重台稳定加载'],
+        ['scale',88,-12,-35,4.55,'实验室称重台',scale.unlocked?'已解锁　·　查看北墙样本柜':
+          '载荷 '+scale.load.toFixed(1)+' / 5　·　保持 1 秒'],
+        ['cart',81.8,-12,-35,3.1,'轨道配重','从配重背后向秤台推动'],
+        ['view',93,-12,-12.75,3.3,'停机的斗轮采掘机','回身沿平台进入左手锈轨或右手实验室'],
+        ['gallery',82,-12,-14,4.15,'采掘场初见台','左侧 04 号实验室　·　右侧旧矿轨'],
+        ['entrance',59.4,-7.2,-35,3.1,'04 号检修廊','沿琥珀灯向下，通往采掘场']
+      ];
+      for(const [id,x,y,z,range,label,detail] of stops){
+        const distance=Math.hypot(feet.x-x,feet.z-z);
+        if(distance<=range && Math.abs(feet.y-y)<1.8)
+          return {kind:'deep_mine',id,label,prompt:'F · '+label,detail,distance,position:{x,y,z}};
+      }
+    }
     const candidates: RecoveryInteractable[] = [];
     const dist2d = (p: { x: number; y: number; z: number }) =>
       Math.hypot(feet.x - p.x, feet.z - p.z);
@@ -503,6 +530,27 @@ export class RecoveryController {
     if (!candidate) return false;
 
     switch (candidate.kind) {
+      case 'deep_mine': {
+        const scale=this.bridge.deep?.scale;
+        if(!scale)return false;
+        if(candidate.id==='reset'){
+          scale.recall();
+          this.physics.world.updateSceneQueries();
+          this.sink.onLog?.('配重已回到西侧导轨。站在黄端板外向秤台推。','kinetic');
+        } else {
+          const notes:Record<string,string>={
+            ticket:'末班车 04　空车下行，样本逆运至上层实验室。随车配重 6。',
+            sample:scale.unlocked?'记录 04　停机前最后送上来的，是一粒在黑暗里发芽的种子。':'04 号柜联锁 · 秤台达到 5 并保持 1 秒',
+            scale:'推入一块轨道配重，或用凝霜蓄力在秤面并排造两块冰。载荷 '+scale.load.toFixed(1)+' / 5',
+            cart:'沿导轨朝东推到黄色框内。丢失时在西北侧黄台召回。',
+            view:'转身回到岔路。右手通往样本实验室，左手的锈轨通往下层。',
+            gallery:'左行到样本实验室，右行沿锈轨下坡。回白晶洞走 07 号蓝牌。',
+            entrance:'穿过东廊后右转下坡，再向左走到临井平台。'
+          };
+          this.sink.onLog?.(notes[candidate.id] ?? candidate.detail,'cryo');
+        }
+        return true;
+      }
       case 'drop': {
         const res = collectDrop(this.state, candidate.id);
         this.bridge.syncDropMeshes(this.state);
@@ -875,6 +923,14 @@ export class RecoveryController {
     const s = this.state;
     const yCfg = WORLD_CONFIG.yard;
     const underground = (feet?.y ?? 0) < -1.5;
+    if(feet && feet.x>60 && feet.y< -3){
+      const returning=s.sample04===true;
+      const low=feet.y< -16;
+      const point=returning ? (feet.x<75 ? {x:71.9,y:-7.2,z:-35} : {x:76,y:-12,z:-14})
+        : feet.x<77 ? {x:82,y:-12,z:-14} : low ? {x:94,y:-22,z:6} : {x:88,y:-12,z:-35};
+      return {point,done:false,stageLabel:'深井 · 04 样本室',
+        tip:returning?'沿 07 号蓝牌返回白晶洞':low?'沿东侧检修梯廊上行至实验室':'将配重或两块凝霜冰稳放在黄色秤台上'};
+    }
 
     const toSurface = (
       target: { x: number; y: number; z: number },

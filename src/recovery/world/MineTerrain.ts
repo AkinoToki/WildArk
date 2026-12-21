@@ -73,7 +73,10 @@ export function addCanal(group: THREE.Group, rock: THREE.Material, water: THREE.
   const shell = [
     new THREE.BoxGeometry(17.8,.38,30.6).translate(53,-.34,-30.96),
     new THREE.BoxGeometry(17.8,8.6,.38).translate(53,-4.35,-46.07),
-    ...[44.29,61.71].map(x=>new THREE.BoxGeometry(.38,8.6,36).translate(x,-4.35,-28.14)),
+    new THREE.BoxGeometry(.38,8.6,36).translate(44.29,-4.35,-28.14),
+    new THREE.BoxGeometry(.38,8.6,9.14).translate(61.71,-4.35,-41.57),
+    new THREE.BoxGeometry(.38,8.6,22.86).translate(61.71,-4.35,-21.57),
+    new THREE.BoxGeometry(.38,3,4).translate(61.71,-1.5,-35),
   ];
   const cover = new THREE.Mesh(mergeGeometries(shell), rock);
   for (const piece of shell) piece.dispose();
@@ -143,7 +146,7 @@ function talus(material: THREE.Material) {
       const reach = 4.62+edge*2.91 + .49*Math.sin(z*1.17);
       const r = (.11+next()**1.76*.84) * (.39+.91*edge);
       const h = (.29+next()*.65) * r * (.37+edge);
-      place(53+side*reach,-7.19,z,r,h,r*.94);
+      if(side!==1 || Math.abs(z+35)>2.45) place(53+side*reach,-7.19,z,r,h,r*.94);
     }
   }
   for (let j=0;j<91;j++) {
@@ -173,7 +176,11 @@ export function addCavern(group: THREE.Group, rock: THREE.Material, water: THREE
     const side = Math.sign(Math.cos(theta)) * Math.abs(Math.cos(theta)) ** .59;
     const rise = Math.sin(theta) ** .77;
     const height = 5.94 + .35 * Math.sin(z * .63 + u * 16) + .21 * Math.sin(z * 2.01 + u * 29);
-    return new THREE.Vector3(53 + radius * side, caveExit.y - .18 + rise * height, z);
+    // Raise only the eastern spring of the arch over the service adit.
+    const gap=1-THREE.MathUtils.smoothstep(Math.abs(z+35),2.05,2.96);
+    const throat=gap*(1-THREE.MathUtils.smoothstep(u,0,.33));
+    return new THREE.Vector3(53 + radius * side,
+      caveExit.y - .18 + rise*height + 4.84*throat, z);
   });
   const lintel = new THREE.BoxGeometry(16.8, 2.02, .68).translate(53, -1.6, -26.08);
   const roof = new THREE.Mesh(mergeGeometries([vault, lintel]), rock);
@@ -190,7 +197,7 @@ export function addCavern(group: THREE.Group, rock: THREE.Material, water: THREE
     const x = 45.08 + u * 15.85, z = -25.8 - v * 19.88;
     const edge = Math.max(0, Math.abs(x - 53) - 4.68);
     const ripple = .027 * Math.sin(x * 4.1 + z * 3.6) + .021 * Math.sin(x * 7.47 - z * 5.58);
-    return new THREE.Vector3(x, caveExit.y + .014 + ripple + edge * .1, z);
+    return new THREE.Vector3(x, caveExit.y + .014 + ripple + edge * .1*THREE.MathUtils.smoothstep(Math.abs(z+35),1.9,2.7), z);
   }), rock);
   floor.name = '晶洞石灰沉积地面';
   group.add(roof, north, floor, talus(rock));

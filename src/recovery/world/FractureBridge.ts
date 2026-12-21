@@ -1,3 +1,4 @@
+import { buildDeepMine } from './DeepMine';
 import * as THREE from 'three';
 import type { StimulusPayload } from '../../arts/types';
 import type { PhysicsWorld, SandboxBody } from '../../physics/PhysicsWorld';
@@ -38,6 +39,7 @@ export class FractureBridge {
   private readonly dropMeshes = new Map<string, THREE.Group>();
   private readonly dropRoot = new THREE.Group();
   private readonly pendingReceipts: FractureReceipt[] = [];
+  deep?:ReturnType<typeof buildDeepMine>;
   private cave?: CaveBuildResult;
   private receiptSeq = 1;
 
@@ -95,8 +97,12 @@ export class FractureBridge {
     if (isReset) {
       this.cave?.dispose();
       this.cave = undefined;
+      this.deep?.dispose();
+      this.deep=undefined;
     }
     this.cave ??= buildShortMineCave(this.physics);
+    this.deep ??= buildDeepMine(this.physics,this.cave.waterTime);
+    this.deep.scale.restore(state);
 
     // Remap any legacy surface cave_* anchors from earlier S1 saves onto the underground grotto floor
     const legacyAnchorMap: Record<string, string> = {
@@ -229,6 +235,7 @@ export class FractureBridge {
     // Use the scene clock once per frame, including in panoramas. Both
     // reaches and every reflection pass must see the same wave phase.
     this.cave.waterTime.value = seconds;
+    this.deep?.focus(view);
     const { x, z } = WORLD_CONFIG.yard.cavePortal;
     const range = 32 + Math.max(0,view.y)*2.5;
     this.cave.shaft.visible = Math.abs(view.x-x) <= range && Math.abs(view.z-z+13) <= range + 9;
@@ -260,6 +267,8 @@ export class FractureBridge {
     this.clearLedgerObjects();
     this.cave?.dispose();
     this.cave = undefined;
+    this.deep?.dispose();
+    this.deep=undefined;
     this.physics.scene.remove(this.dropRoot);
   }
 }

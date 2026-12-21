@@ -1,3 +1,4 @@
+import { inDeepMine } from '../physics/MineVolume';
 import { Box3, Frustum, Matrix4, Vector3, type Object3D, type PerspectiveCamera } from 'three';
 
 // The only daylight opening in MineCave is the cut between the entrance
@@ -18,6 +19,7 @@ export class MineAperture {
 
   enclosed(view: PerspectiveCamera) {
     const { x, y, z } = view.position;
+    if (x>64 && y< -2 && inDeepMine(view.position)) return true;
     if (y > -1.25 || y < -7.4 || z > -12 || z < -44) return false;
     if (Math.abs(x - 53) > (z < -26.55 ? 6.8 : 2.75)) return false;
     view.updateMatrixWorld();

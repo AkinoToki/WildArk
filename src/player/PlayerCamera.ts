@@ -62,14 +62,21 @@ export class PlayerCamera {
     // The ordinary collision sweep still has final say over the position.
     // Ease into a shorter orbit before reaching the mine's overhead bridge.
     const underground = THREE.MathUtils.smoothstep(-player.position.y, .22, 2.8);
-    const indoor = Math.max(houseFraming(player.position, player.pitch), underground * .88);
+    // The observation deck has nine metres of headroom above its rear
+    // rail. Ease out of the close tunnel framing while facing the wheel.
+    const { x, y, z } = player.position;
+    const frame = !aiming && y < -8 && y > -13 && z < -9 && z > -16
+      ? THREE.MathUtils.smoothstep(x,84,92) * THREE.MathUtils.smoothstep(-Math.sin(player.yaw),.5,.97)
+        * THREE.MathUtils.smoothstep(z,-16,-14.9) * THREE.MathUtils.smoothstep(-z,9,10)
+      : 0;
+    const indoor = Math.max(houseFraming(player.position, player.pitch), underground * .88 * (1-frame));
     if (this.room || indoor) {
       this.room = THREE.MathUtils.damp(this.room, indoor, indoor > this.room ? 13 : 4, dt);
       if (this.room < .001) this.room = 0;
     }
     const openReach = player.locomotion === 'riding' ? 9.5 : 7.8;
     const dist = aiming ? 4.4 : THREE.MathUtils.lerp(openReach, 3.15, this.room);
-    const shoulderRight = aiming ? 1.15 : .35;
+    const shoulderRight = aiming ? 1.15 : .35 - 1.45*frame;
     const heightOffset = (aiming ? 2.15 : 2.55 - .45 * this.room) - this.cameraDrop;
 
     const camOffset = this.goal.set(
@@ -105,6 +112,8 @@ export class PlayerCamera {
     } else {
       // When pinned against a wall, see past the shoulder instead of
       // pointing down into the operator's hair. Do not steer the aim ray.
+      lookAt.z -= frame*1.08;
+      lookAt.y += frame*.95;
       const eye=player.camera.position;
       // In the gallery the arm contracts before reaching an obstacle.
       // Keep the operator centred instead of looking through the rail.

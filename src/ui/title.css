@@ -197,3 +197,13 @@
   .wa-title-panel .wa-kicker { margin:5px 0 10px; }
   .wa-deploy-btn span { font-size:10px; }
 }
+
+/* Six launch sites share the same keyboard and touch order. */
+@media(max-width:640px) {
+  .wa-records div[data-mode=mine] { display:none; }
+}
+@media(max-height:760px) and (aspect-ratio > 4/5) {
+  .wa-title-panel .wa-kicker { margin:5px 0 13px; }
+  .wa-title .wa-deploy-btn { height:clamp(30px,8vh,56px); }
+  .wa-destinations { gap:4px; }
+}

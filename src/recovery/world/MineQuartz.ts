@@ -75,6 +75,10 @@ function crystalLayout() {
         radius * (1.8 + random() * 3.4), -side * (random() + .07), random() - .5, ice));
     }
   }
+  // Fold the eastern seam around the lintel without resampling the forest.
+  for (const {origin} of crystals) {
+    if(origin.x>57 && Math.abs(origin.z+35)<2.48) origin.z=origin.z<-35 ? -38.62 : -31.08;
+  }
   return crystals;
 }
 

@@ -139,6 +139,12 @@ export function lightOperator(
         under += edge * (vec3(.035,.064,.076)+.32*spill+.54*jade*chamber);
         outgoingLight = mix(outgoingLight,shaftAir(under,waWorld),underground);
       }
+      if (waWorld.x>60.8 && waWorld.y < -1. && waWorld.z > -46. && waWorld.z<21.) {
+        float rim=smoothstep(-.4,.9,dot(normalWS,normalize(vec3(.65,.75,-.3))));
+        vec3 paint=diffuseColor.rgb/max(diffuse,vec3(.15));
+        outgoingLight=paint*(vec3(.38,.47,.55)+rim*vec3(.72,.84,.86))
+          +edge*vec3(.16,.26,.31)+vec3(.31,.15,.05)*max(0.,-normalWS.x)*paint;
+      }
       // A short, local accent on the side facing an arts impact.
       vec3 delta = waFlash - waWorld;
       float r2 = dot(delta,delta);

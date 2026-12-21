@@ -290,7 +290,7 @@ async function bootstrap(): Promise<void> {
   }
   const eastHud=new EastHud(app);
   let east: EastLine | undefined;
-  let eastLoading=false, fromEast=false, fromRecovery=false;
+  let eastLoading=false, fromEast=false, fromRecovery=false, fromMine=false;
   // Keep the old title's first paint independent of the four new districts.
   function enterEast() {
     if(east || eastLoading) return;
@@ -484,6 +484,17 @@ async function bootstrap(): Promise<void> {
     player.setPhase('cryo');
   }
 
+  function startAtMine() {
+      player.position.set(94.42,-12,-11.43);
+      player.yaw=-1.49;
+      player.pitch=.375;
+      player.setPhase('cryo');
+      camera.position.set(87.1,-6.6,-11.96);
+      camera.lookAt(114,-18.5,-13);
+      codex.tracking='free';
+      hud.pushLog('04 采掘场　沿白色门框进实验室，沿锈轨下到矿车。F 调查');
+  }
+
   function startAtRecovery() {
     player.position.set(53.48, 0, 1.32);
     player.yaw = 0;
@@ -520,18 +531,20 @@ async function bootstrap(): Promise<void> {
     hud.clearTransient();
     fromEast=start==='east';
     fromRecovery=start==='recovery';
+    fromMine=start==='mine';
     void Promise.all([import('./player/FieldGuide'),modelUrl(adminUrl).then(url=>characterLoader.loadAsync(url))])
       .then(([{FieldGuide},asset])=>{
         guide=new FieldGuide(app,scene,asset,player,operatorLighting,start);
         if (guide.recruited) hud.pushLog('U　切换管理员');
       }).catch(error=>{ console.warn(error);hud.pushLog('管理员载入失败'); });
-    destination = start==='east' || start==='recovery' ? 'field' : start;
+    destination = start==='east' || start==='mine' || start==='recovery' ? 'field' : start;
     codex.tracking = start==='astra' ? 'free' : 'auto';
     player.flight.configure(destination,trial.online);
     player.group.visible = true;
     camera.fov = settings.fov;
     camera.updateProjectionMatrix();
-    if (fromRecovery) startAtRecovery();
+    if (fromMine) startAtMine();
+    else if (fromRecovery) startAtRecovery();
     else if (fromEast) startAtEast();
     else if (start === 'lake') startAtLake();
     else if (start === 'astra') startAtAstra(astra, player);
@@ -809,7 +822,8 @@ async function bootstrap(): Promise<void> {
       resetArena(true);
       player.resetPosition();
       player.flight.configure(destination,trial.online);
-      if (fromRecovery) startAtRecovery();
+      if (fromMine) startAtMine();
+      else if (fromRecovery) startAtRecovery();
       if (fromEast) startAtEast();
       if (destination === 'lake') startAtLake();
       if (destination === 'astra') startAtAstra(astra, player);
@@ -885,9 +899,10 @@ async function bootstrap(): Promise<void> {
     if (astra.unit && astra.engaged) supplies.update(scaledDt, player.position);
     enemies.beforeStep(scaledDt, player, !!astra.unit, astra.pending);
     astral?.beforeStep(scaledDt);
+    if (player.locomotion==='grounded') recovery?.bridge.deep?.scale.push(player.position,player.velocity);
     physics.step(scaledDt, player.damage);
     enemies.afterStep(scaledDt, player);
-    recovery!.update(scaledDt, rawDt, true);
+    recovery!.update(scaledDt, rawDt, true, true);
     fieldCamps.sync(false,rawDt);
     const beacons=east?.step(trail,scaledDt,player)??0;
     const grew=east?.observe(journal)??false;
@@ -1063,9 +1078,10 @@ async function bootstrap(): Promise<void> {
     enterEast();
     sound.enabled = false;
     mountReview({
+      recovery:recovery!,
       renderer, settings, atmosphere, weather, hud, player, camera, applyGraphics, supportsGi,
       ready: () => !!rig && !!east,
-      waitForProps: async () => { await Promise.all([east!.ready, enemies.prepareSlugs(loadSlug), enemies.prepareGuard(loadGuard)]); },
+      waitForProps: async () => { await Promise.all([recovery?.bridge.deep?.load(),east!.ready, enemies.prepareSlugs(loadSlug), enemies.prepareGuard(loadGuard)]); },
       waitForVisitor: () => astra.updateWanderer(0, player, atmosphere.liveSunColor, operators.asAstra),
       step(paint, survey) {
         renderStep = paint;

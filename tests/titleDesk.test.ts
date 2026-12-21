@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FieldRecords } from '../src/core/FieldRecords';
 import { TitleDesk } from '../src/ui/TitleDesk';
 
-function setup() {
+function setup(withMine = false) {
   const doc = Object.assign(new EventTarget(), {
     body: {}, activeElement: {} as object,
     getElementById: () => ({querySelector: () => ({}), remove() {}}),
@@ -11,7 +11,7 @@ function setup() {
   doc.activeElement = doc.body;
   vi.stubGlobal('document',doc);
   vi.stubGlobal('window',globalThis);
-  const buttons = ['field','lake','east','astra','recovery'].map(() => ({
+  const buttons = ['field','lake','east','astra','recovery',...(withMine ? ['mine']:[])].map(() => ({
     disabled:true, current:'', onfocus() {}, onclick() {}, onpointerleave() {},
     onpointerenter(_e:{pointerType:string}) {},
     setAttribute(key:string,value:string) { if (key === 'aria-current') this.current = value; },
@@ -69,6 +69,18 @@ describe('live destination previews', () => {
     lake.onpointerenter({pointerType:'mouse'});
     lake.click();
     expect(start).toHaveBeenCalledExactlyOnceWith('lake');
+  });
+
+  it('reaches the mine by keyboard and wraps back to the original five destinations', () => {
+    const {desk,buttons,press,start,doc}=setup(true);
+    desk.complete();
+    press('ArrowUp');
+    expect(doc.activeElement).toBe(buttons[5]);
+    expect(desk.preview).toBe('east');
+    buttons[5].click();
+    expect(start).toHaveBeenCalledExactlyOnceWith('mine');
+    press('ArrowUp');
+    expect(doc.activeElement).toBe(buttons[4]);
   });
 
   it('shares the east preview with the yard but deploys to the yard', () => {

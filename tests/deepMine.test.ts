@@ -75,3 +75,94 @@ it('declines an obstructed cube without spending SP or evicting the last constru
   expect(p.energy.getSp('cryo')).toBe(100);
   expect(w.bodies.some(b=>b.isIceConstruct)).toBe(false);
 });
+
+import { RecoveryStore,validateSnapshot } from '../src/recovery/storage/store';
+import { verifyConservation } from '../src/recovery/sim/engine';
+function advance(frames:number) {
+  let events=0;
+  for(let i=0;i<frames;i++){
+    w.step(dt);
+    if(bridge.deep!.scale.step(state,dt))events++;
+  }
+  return events;
+}
+function walk(x:number,z:number,limit=440) {
+  for(let i=0;i<limit;i++){
+    const dx=x-p.position.x,dz=z-p.position.z;
+    if(Math.hypot(dx,dz)<.22)return;
+    p.yaw=Math.atan2(-dx,-dz);
+    p.update(dt,{moveX:0,moveZ:-1,mouseDX:0,mouseDY:0,selectSlot:null} as InputSnapshot,false);
+    bridge.deep!.scale.push(p.position,p.velocity);
+    advance(1);
+  }
+  throw Error('Blocked en route to '+[x,z]+' at '+p.position.toArray());
+}
+it.each([1,-1])('walks the full loop both ways and leaves without a key (%i)',direction=>{
+  p.position.set(53.55,0,-2);
+  const route=[[53.55,-2],[53.55,-27.5],[54.7,-34.88],[61.5,-35],[72,-35],[72,-14],[82,-14]];
+  for(const [x,z] of route)walk(x,z);
+  expect(p.position.y).toBeCloseTo(-12,1);
+  const loop=[[80.5,-19],[80.5,-31],[94.17,-31],[94.25,-10],[94.25,8.1],[81.5,8.1],[81.5,-14]];
+  for(const [x,z] of direction>0?loop:loop.reverse()){
+    walk(x,z);
+    if(z>6)expect(p.position.y).toBeCloseTo(-22,1);
+  }
+  expect(state.sample04).toBeFalsy();
+  for(const [x,z] of route.reverse())walk(x,z);
+  expect(p.position.y).toBeCloseTo(0,1);
+},15000);
+it('takes a stable pair of separately cast ice cubes, persists once and restores older saves',()=>{
+  const store=new RecoveryStore(null),legacy=store.exportJson(state);
+  const block=(x:number)=>cast('cryo',new V(x,-9,-31),new V(x,-12,-35));
+  p.position.set(87.5,-12,-31);
+  expect(block(86.85).label).toBe('造冰');
+  for(let i=0;i<94;i++){
+    p.update(dt,{moveX:0,moveZ:0,mouseDX:0,mouseDY:0,selectSlot:null} as InputSnapshot,false);
+    expect(advance(1)).toBe(0);
+  }
+  expect(bridge.deep!.scale.load).toBeCloseTo(3,2);
+  expect(block(89.15).label).toBe('造冰');
+  expect(advance(36)).toBe(0);
+  expect(advance(90)).toBe(1);
+  expect(advance(90)).toBe(0);
+  expect(verifyConservation(state).ok).toBe(true);
+  const save=store.exportJson(state);
+  expect(validateSnapshot({...state,sample04:'yes'}).valid).toBe(false);
+  const old=store.importJson(legacy).snapshot!;
+  bridge.mount(old);expect(bridge.deep!.scale.unlocked).toBe(false);
+  state=store.importJson(save).snapshot!;
+  bridge.mount(state);
+  expect(bridge.deep!.scale.unlocked).toBe(true);
+  expect(advance(80)).toBe(0);
+});
+it('pushes the actual rail weight and recovers a lost one without duplicates',()=>{
+  const scale=bridge.deep!.scale;
+  const sled=()=>w.bodies.filter(b=>b.state.label==='04 轨道配重');
+  w.retireBody(sled()[0]);scale.recall();scale.recall();w.world.updateSceneQueries();
+  expect(sled()).toHaveLength(1);
+  p.position.set(79.99,-12,-35);
+  walk(86.74,-35,490);
+  expect(advance(118)).toBe(1);
+  expect(state.sample04).toBe(true);
+  expect(scale.load).toBeCloseTo(6,2);
+});
+it('rejects an airborne mass, combatants, sensors, transient or interrupted contact',()=>{
+  const obj=w.addDynamicBox(new V(88,-9,-35),new V(.6,.6,.6),new Group(),'test',['MovableBody'],7,3);
+  obj.body.setGravityScale(0,true);
+  expect(advance(70)).toBe(0);
+  obj.body.setGravityScale(1,true);
+  advance(54);
+  expect(bridge.deep!.scale.load).toBeCloseTo(7,3);
+  obj.state.traits.add('CombatUnit');
+  expect(advance(90)).toBe(0);
+  obj.state.traits.delete('CombatUnit');
+  obj.collider.setSensor(true);
+  expect(advance(70)).toBe(0);
+  expect(bridge.deep!.scale.held).toBe(0);
+});
+it('falls across deep decks without snapping to the surface and recovers at the balcony',()=>{
+  const t=new Traversal(w),feet=new V(108,-12,-16),v=new V(0,-12,0);
+  t.move(feet,v,dt,false);expect(feet.y).toBeLessThan(-12);
+  for(let i=0;i<140;i++)if(t.move(feet,v,dt,false))break;
+  expect(feet.toArray()).toEqual([82,-12,-14]);
+});

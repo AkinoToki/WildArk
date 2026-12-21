@@ -8,7 +8,11 @@ import { prepareSurfaces } from '../visuals/SurfaceFinish';
 import { prepareVfxMasks } from '../visuals/VfxMasks';
 import { ruinVistas, vistas, type Frame } from '../visuals/VistaCamera';
 
+import type { RecoveryController } from '../recovery/world/RecoveryController';
+import { createFactoryState,deployStarterLine,deployTwinLines,placeMachine,stepFactory } from '../recovery/sim/factory';
+import { createRecoveryWorld,stepRecovery } from '../recovery/sim/engine';
 interface Context {
+  recovery:RecoveryController;
   renderer:WebGLRenderer;
   settings:GraphicsSettings;
   atmosphere:AtmosphereController;
@@ -56,6 +60,17 @@ const fieldViews:Record<string,readonly [number,number,number,number]>={
 const extra:Record<string,Frame>={
   // District studies. These are actual world positions; keep the virtual
   // visitor at deck height while surveying a street, bridge or cave.
+  drive:{position:[42.32,1.68,-9.94],target:[43.50,.53,-8.51],fov:46,traveller:[42.48,-8.87,-2.43],surfaceY:.035},
+  closeLine:{position:[42.63,2.23,-4.07],target:[42.48,.88,-6.53],fov:55,traveller:[41.77,-5.17,-.44],surfaceY:.035},
+  followLine:{position:[39.32,2.92,-1.08],target:[43.61,1.12,-6.17],fov:61,traveller:[41.53,-5.1,-.76],surfaceY:.035},
+  singleLine:{position:[46.15,8.47,2.11],target:[43.27,.42,-6.22],fov:49,traveller:[40.94,-3.94,-1],surfaceY:.035},
+  twinLine:{position:[46.15,8.47,2.11],target:[43.27,.42,-6.22],fov:49,traveller:[40.94,-3.94,-1],surfaceY:.035},
+  service0:{position:[53.98,1.96,8.3],target:[52.5,.88,5.8],fov:52,traveller:[52.02,7.24,-.32],surfaceY:.02},
+  adit:{position:[52.5,-5.56,-34.68],target:[60.3,-5.25,-35.1],fov:68,traveller:[55.2,-34.93,-1.57],surfaceY:-7.2},
+  quarry:{position:[90.32,-7.56,-11.85],target:[113,-18.1,-12.7],fov:75,traveller:[94.53,-10.84,-1.32],surfaceY:-12},
+  underwheel:{position:[96.31,-20.2,9.01],target:[112.6,-17.12,-9],fov:72,traveller:[97.39,6.39,-.84],surfaceY:-22},
+  sample04:{position:[80.73,-9.64,-29.52],target:[87.5,-11.14,-35.75],fov:67,traveller:[82,-32.13,-.99],surfaceY:-12},
+  tram:{position:[84.3,-19.3,7.22],target:[89,-20.6,12.51],fov:62,traveller:[87.4,8.09,-2.3],surfaceY:-22},
   shaft:{position:[52.14,-.46,-12.2],target:[53.1,-4.58,-24.9],fov:69,traveller:[53.55,-16,0],surfaceY:-3.92},
   runnel:{position:[51.36,-2.71,-17.45],target:[52.4,-5.42,-26],fov:66},
   underpass:{position:[53.38,-5.52,-25.6],target:[52,.6,-7],fov:60,traveller:[54.2,-21.6,3.14],surfaceY:-5.74},
@@ -211,6 +226,26 @@ export function mountReview(ctx:Context) {
   const shots:Record<string,Frame>={...extra};
   vistas.forEach(({near,far},i)=>{ shots[String(i+1)]=near;shots[(i+1)+'f']=far; });
   ruinVistas.forEach(({near,far},i)=>{ shots['r'+(i+1)]=near;shots['r'+(i+1)+'f']=far; });
+  shots.service1=shots.service2=shots.service0;
+  // Review-only fixtures use isolated state. Never write to the player's
+  // ledger or overwrite a saved blueprint during a visual comparison.
+  function industrial(id:string){
+    const f=createFactoryState(true);
+    if(id==='drive')placeMachine(f,'waterPump',5,3,180,{loaned:true,id:'loan:waterPump'});
+    else if(id==='twinLine')deployTwinLines(f);
+    else if(id.endsWith('Line'))deployStarterLine(f,true);
+    else if(id.startsWith('service')){
+      const s=createRecoveryWorld({seed:202607});
+      s.pump.installedKits=Number(id.slice(-1));
+      s.pump.valveOpen=s.pump.powerOn=s.pump.pipeConnected=s.battery.switchOn=true;
+      ctx.recovery.yard.update(s,.1,3,stepRecovery(s).pumpedMl);
+    } else return;
+    for(let i=0;i<160;i++){
+      stepFactory(f);
+      if(f.machines.some(m=>m.kind==='wash'&&m.status==='RUNNING'))break;
+    }
+    ctx.recovery.factoryYard.update(f,.1,3);
+  }
   let walking=false, field=false;
   let survey:(()=>void)|undefined;
   // Replay the measured S6 eye for the street still. The new clearance for
@@ -255,6 +290,7 @@ export function mountReview(ctx:Context) {
       pass(32);
     },
     async take(id:string,frames:number) {
+      industrial(id);
       survey=id==='corner' ? streetEye : undefined;
       if(fieldViews[id]){
         if (!field) {

@@ -199,6 +199,8 @@ export interface DiagnosticEntry {
 }
 
 export interface RecoverySnapshot {
+  /** Optional on older saves. Only a settled physical load may set this. */
+  sample04?: boolean;
   header: WorldHeader;
   veins: VeinState[];
   pendingDrops: PendingDrop[];

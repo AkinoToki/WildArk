@@ -41,6 +41,18 @@ export function propAssets() {
   return {
     name:'wildark-painted-props', apply:'build', enforce:'pre',
     async load(id) {
+      if(id.endsWith('/deep-mine/Excavator.glb?url')){
+        // Compress vertex streams, keeping the four embedded texture views.
+        const file=id.split('?')[0], glb=readFileSync(file), data=readGlb(glb);
+        const source=await packStreams(glb,data,(views,append)=>{
+          for(const image of data.doc.images){
+            const encoded=data.bytes(data.doc.bufferViews[image.bufferView]);
+            image.bufferView=views.push(append(encoded))-1;
+          }
+        });
+        const ref=this.emitFile({type:'asset',name:basename(file),source});
+        return 'export default import.meta.ROLLUP_FILE_URL_'+ref+';';
+      }
       if(!paintedModels.some(path=>id.endsWith(path))) return;
       const file=id.split('?')[0];
       const source=await packProp(readFileSync(file));

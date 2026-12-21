@@ -78,6 +78,9 @@ export function validateSnapshot(raw: unknown): {
   if (!isPlainObject(raw)) return { valid: false, error: '存档格式不是对象' };
   if (!isPlainObject(raw.header)) return { valid: false, error: '缺少世界头信息' };
 
+  if (raw.sample04 !== undefined && typeof raw.sample04 !== 'boolean') {
+    return { valid:false, error:'04 号样本柜状态无效' };
+  }
   const header = raw.header;
   if (typeof header.schemaVersion !== 'number' || !Number.isSafeInteger(header.schemaVersion)) {
     return { valid: false, error: '无效的 schemaVersion' };
