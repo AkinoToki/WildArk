@@ -96,3 +96,7 @@ QA 目录中 loops 和 metrics 分别记录闭环与全身几何检查，game-al
 ## 2026-12-21 角色局部完善
 
 参考 [角色结构与贴图完善](../../../../docs/CHARACTER_POLISH.md)。Web 与 Game 已按真实发束 UV 区域轻微整理原色，保留白发主轮廓、明暗、星饰、眼睛及晶翼。网格、骨骼、动作与法线数据保持原样。Source 和 FBX 引用同名新版 4K 色图，离线查看页内嵌了新版 Web GLB；旧视频/原图/拓扑 QA 保留历史参照。[四视图对比](QA/Polish-Comparison.jpg) · [后发对照](QA/Polish-Hair-Detail.jpg)。
+
+## 四视图修整 R2
+
+两版同步重绘双星发卡、兜帽和袖口的星纹，保留原网格与绑定。详见 [R2 修整记录与复现方法](../../../../docs/CHARACTER_R2.md)。

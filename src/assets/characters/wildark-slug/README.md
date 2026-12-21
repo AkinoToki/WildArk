@@ -20,3 +20,7 @@
 node scripts/slug-asset.mjs /path/to/20261218173623_46d952fc.fbx
 npm test -- tests/slugRig.test.mjs tests/enemyModels.test.ts tests/fieldEnemies.test.ts
 ```
+
+## 四视图修整 R2
+
+重新整理甲片明暗和琥珀色裂纹。保留三路形变及原始数据贴图。上文的 FBX 转换流程只重建初始版。详见 [R2 修整记录与复现方法](../../../../docs/CHARACTER_R2.md)。

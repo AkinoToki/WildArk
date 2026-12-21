@@ -1,5 +1,7 @@
 # 角色结构与贴图完善 · 2026-12-21
 
+当前版本请看 [R2 四视图修整与验收](CHARACTER_R2.md)。以下为 R1 历史记录。
+
 基准：main `471b4d4dab79b6103f9dd0a34d8f235e62c65f5b`。
 借鉴 [AhuangPhotography 人物工作流的整理](https://feishu.doubao.com/docx/A1ChdtOoAoX3aLxDmskc23ChnDh) 的分阶段收口与固定参照，不复制其角色或写实造型。WildArk 保持二次元/Q 版和原有手绘色板。
 

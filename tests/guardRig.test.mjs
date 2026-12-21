@@ -152,3 +152,50 @@ it('brings the guard back up continuously after recovery',async()=>{
   }
   expect(forward(shield).z).toBeGreaterThan(.99);
 });
+
+it('keeps both shoulder plates, the pack and waist pouches rigid through the hammer cycle',async()=>{
+  const model=await fighter(), mesh=model.root.getObjectByName('body');
+  const {position,skinIndex,skinWeight}=mesh.geometry.attributes;
+  const v=new T.Vector3();
+  // Probe subsets well inside each accessory in bind space, independent
+  // of vertex indices, texture islands and how the GLB is packed.
+  const zones=[
+    ['LeftArm',(x,y,z)=>x>.53 && y>1.30 && y<1.55 && Math.abs(z)<.16],
+    ['RightArm',(x,y,z)=>x<-.53 && y>1.30 && y<1.55 && Math.abs(z)<.16],
+    ['Spine2',(_x,y,z)=>z<-.43 && y>1.02],
+    ['Spine',(x,y,z)=>Math.abs(x)<.315 && z>.36 && y>.76 && y<1.045],
+  ];
+  const parts=zones.map(([bone,inside])=>{
+    const samples=[];
+    for(let i=0;i<position.count;i++){
+      v.fromBufferAttribute(position,i);
+      if(!inside(v.x,v.y,v.z)) continue;
+      samples.push(i);
+      if(mesh.skeleton.bones[skinIndex.getX(i)].name!==bone || skinWeight.getX(i)!==1)
+        throw new Error('Incorrect rigid attachment at '+i+' for '+bone);
+    }
+    expect(samples.length).toBeGreaterThan(20);
+    return samples;
+  });
+  let maxSumError=0;
+  for(let i=0;i<position.count;i++){
+    const sum=skinWeight.getX(i)+skinWeight.getY(i)+skinWeight.getZ(i)+skinWeight.getW(i);
+    maxSumError=Math.max(maxSumError,Math.abs(1-sum));
+  }
+  expect(maxSumError).toBeLessThan(1e-6);
+  const a=new T.Vector3(),b=new T.Vector3();
+  for(const [action,t] of [['chase',0],['telegraph',.68],['strike',.5],['recover',.6]]){
+    model.update(1/30,action,t,action==='chase'?1:0,false,true);
+    model.root.updateWorldMatrix(true,true);
+    for(const [i,...rest] of parts){
+      a.fromBufferAttribute(position,i);
+      mesh.getVertexPosition(i,b);
+      let error=0;
+      for(const j of rest){
+        const length=v.fromBufferAttribute(position,j).distanceTo(a);
+        error=Math.max(error,Math.abs(mesh.getVertexPosition(j,v).distanceTo(b)-length));
+      }
+      expect(error).toBeLessThan(.00001);
+    }
+  }
+});

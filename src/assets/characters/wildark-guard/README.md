@@ -26,3 +26,7 @@ npm test -- tests/guardRig.test.mjs tests/enemyModels.test.ts tests/fieldEnemies
 ```
 
 在“自由沙盒”中前往 Z-05 演练区（x = −24，z = 34），在召唤 Astra 前接近盾卫。可检查正面举盾、蓄力预警、砸地后露出正面以及冻结着色。
+
+## 四视图修整 R2
+
+修复肩甲、背包和腰挂随错误关节拉伸，更新红目镜和装甲槽线。上文的 FBX 转换流程只重建初始版。详见 [R2 修整记录与复现方法](../../../../docs/CHARACTER_R2.md)。
