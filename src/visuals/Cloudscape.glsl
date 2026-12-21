@@ -62,6 +62,9 @@ vec3 cloudscape(vec3 ray, vec3 sky, float halo) {
   float transmission = 1.;
   vec3 ceiling = mix(uHorizon,uZenith,.70);
   vec3 ambient = mix(ceiling*vec3(.157,.215,.358) + uGround*.073, vec3(.132,.084,.144), uDusk);
+  // Bring the body of the clouds towards the sky without losing the
+  // warm silver edges. Storms need quiet, broad spaces for the skyline.
+  ambient = mix(ambient,vec3(.141,.199,.329),day*.31);
   vec3 bright = uCloud * (1.39 + .62*day) + uSunColor*(.26 + .35*uDusk);
   float depth = (3.05 + 1.25*rain)*stride / (.45 + .55*elevation);
   for (int i=0; i<10; i++) {
@@ -97,6 +100,10 @@ vec3 cloudscape(vec3 ray, vec3 sky, float halo) {
   }
   float air = smoothstep(.065,.33,ray.y) * (1.-.16*uWeather.y-.026*day*(1.-rain));
   vec3 vapor = light + sky*transmission;
+  float storm = day*rain;
+  vec3 overcast = mix(uHorizon,ceiling,.36)*(.9+.25*max(0.,dot(ray,uSunDir)));
+  vapor = mix(vapor,overcast,.47*storm);
+  vapor += vec3(.09,.11,.14)*(1.-transmission)*storm;
   // Sunlit vapour between the eye and the cloud softens distant gaps.
   return mix(sky,vapor,air) + veil;
 }

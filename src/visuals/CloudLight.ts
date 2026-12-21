@@ -29,7 +29,10 @@ export const cloudLight = `
   float cloudMass(sampler2D tile, vec2 q) {
     vec2 a = q / 208. + vec2(.29,.64);
     vec2 b = mat2(.80,-.60,.60,.80) * q / 117. + vec2(.57,.17);
-    return .72 * textureLod(tile,a,3.).r + .28 * textureLod(tile,b,2.5).r + waDeck.z * .18;
+    float deck = .72 * textureLod(tile,a,3.).r + .28 * textureLod(tile,b,2.5).r;
+    // Open a little more negative sky at the same offsets for the dome,
+    // mountains, grass, buildings and the reflection in the lake.
+    return deck + waDeck.z*.225 - .027*(1.-waDeck.w);
   }
   float cloudGap(sampler2D tile, vec2 q) {
     float m = cloudMass(tile, q - cloudDrift());

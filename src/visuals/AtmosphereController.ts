@@ -34,19 +34,19 @@ const starlight = {
 const PRESETS: Record<TimeOfDayMode, AtmospherePreset> = {
   day: {
     dusk: 0, night: 0,
-    zenith: new THREE.Color('#6388ae'),
-    horizon: new THREE.Color('#e3e9ec'),
+    zenith: new THREE.Color('#409bd3'),
+    horizon: new THREE.Color('#e6f1f4'),
     groundBounce: new THREE.Color('#afba91'),
-    fogColor: new THREE.Color('#b1b9c6'),
-    fogDensity: 0.0129,
-    sunColor: new THREE.Color('#fff0d4'),
-    sunIntensity: 5.44,
+    fogColor: new THREE.Color('#a7c2dc'),
+    fogDensity: 0.01275,
+    sunColor: new THREE.Color('#fff1d5'),
+    sunIntensity: 5.94,
     sunPos: new THREE.Vector3(-54, 39, -51),
-    hemiSky: new THREE.Color('#afc6dd'),
-    hemiGround: new THREE.Color('#698096'),
-    hemiIntensity: 1.03,
+    hemiSky: new THREE.Color('#aecbea'),
+    hemiGround: new THREE.Color('#6d7fa4'),
+    hemiIntensity: 1.13,
     rimColor: new THREE.Color('#c6e4ff'),
-    rimIntensity: 0.49,
+    rimIntensity: 0.62,
     exposure: 1.03,
     starOpacity: 0.0,
     nightGlow: 0,
@@ -55,12 +55,12 @@ const PRESETS: Record<TimeOfDayMode, AtmospherePreset> = {
   },
   dusk: {
     dusk: 1, night: 0,
-    zenith: new THREE.Color('#505d87'),
-    horizon: new THREE.Color('#ffc999'),
+    zenith: new THREE.Color('#515f93'),
+    horizon: new THREE.Color('#ffd399'),
     groundBounce: new THREE.Color('#6d4c41'),
-    fogColor: new THREE.Color('#c29e97'),
+    fogColor: new THREE.Color('#c1a1a5'),
     fogDensity: 0.0095,
-    sunColor: new THREE.Color('#ffb767'),
+    sunColor: new THREE.Color('#ffb26c'),
     sunIntensity: 3.25,
     sunPos: new THREE.Vector3(-38, 19, -68),
     hemiSky: new THREE.Color('#b2b3da'),
@@ -500,12 +500,20 @@ export class AtmosphereController {
     }
     // A passing bank takes away direct light, while the open part of
     // the sky continues to fill the operator, the water and the ruins.
-    p.zenith.lerp(p.horizon, .15*mist+.05*wet).multiplyScalar(1-.53*rain);
-    p.horizon.lerp(p.hemiSky, .27*rain).multiplyScalar(1-.32*rain);
-    p.cloudTint.lerp(p.horizon, .32*rain);
-    p.fogColor.lerp(p.horizon, .47*mist+.23*rain);
-    p.fogDensity += .0011*rain + .0031*mist;
-    p.sunIntensity *= 1-.40*rain-.06*mist;
+    // A bright overcast gap above the wet street, while the same front
+    // at night still darkens the sky. Use continuous weights at sunset.
+    const daylight = Math.max(0, 1-p.night-p.dusk);
+    const overcast = daylight*rain;
+    p.zenith.lerp(p.horizon, .19*mist+.05*wet+.48*overcast).multiplyScalar(1-.53*rain+.20*overcast);
+    p.horizon.lerp(p.hemiSky, .27*rain).multiplyScalar(1-.32*rain+.19*overcast);
+    p.cloudTint.lerp(p.horizon, .32*rain-.08*overcast);
+    p.fogColor.lerp(p.horizon, .47*mist+.23*rain+.105*overcast);
+    // Split the cooler shadows from the silver haze instead of tinting
+    // every unlit wall and shirt with the same blue.
+    p.hemiSky.b *= 1-.08*overcast;
+    p.fogColor.r *= 1+.079*overcast;
+    p.fogDensity += .0011*rain + .0031*mist + .00024*overcast;
+    p.sunIntensity *= 1-.40*rain-.06*mist+.058*overcast;
     p.sunColor.r *= 1-.26*rain;
     p.sunColor.g *= 1-.18*rain;
     p.sunColor.b *= 1-.08*rain;

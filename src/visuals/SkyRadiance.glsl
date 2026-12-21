@@ -9,13 +9,15 @@ vec3 skyRadiance(float h, float mu, vec3 horizon, vec3 zenith, vec3 sun) {
   float forward = max(0.,mu);
   // A longer optical path lifts the low sky. Deep blue returns more quickly
   // off the solar axis, where the pale forward scatter falls away.
-  vec3 high = zenith * mix(vec3(1.),vec3(.30,.763,1.15),day*clearAir);
-  float path = exp(-h*(3.76+3.72*day*clearAir));
+  vec3 high = zenith * mix(vec3(1.),vec3(.37,.825,1.205),day*clearAir);
+  float path = exp(-h*(3.76+2.38*day*clearAir));
   vec3 col = mix(high,horizon,path);
   // Thin blue air above the valley, a narrow parchment glow near the horizon.
-  col += vec3(.19,.073,.006)*day*clearAir*path;
+  col += vec3(.135,.078,.031)*day*clearAir*path;
+  // A turquoise band along the bright shoulder of the horizon.
+  col += vec3(.012,.082,.103)*day*clearAir*exp(-17.*(h-.32)*(h-.32));
   float haze = exp(-6.5*(1.-mu));
-  col += sun * haze * (.14*day + .033*night) * (.36+.64*clearAir);
+  col += sun * haze * (.27*day + .033*night) * (.36+.64*clearAir);
 
   if (dusk > 0.) {
     // The highland key stays above the ridgeline at sunset. Stage the cool

@@ -140,6 +140,7 @@ async function bootstrap(): Promise<void> {
     }
     foliage.focusView(view.position);
     plants.focusView(view.position);
+    east?.streetWater.update(dt,player.group.visible ? player.group.position : null,!hud.isTitleVisible());
     rainField.update(dt,view,weather.state,highEffects);
     falls.update(dt,view,weather.state);
     if (bloom) {

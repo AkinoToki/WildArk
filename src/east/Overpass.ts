@@ -345,6 +345,18 @@ export function buildOverpass(group:THREE.Group,physics:PhysicsWorld,_mats:Proce
       prev=next;
     }
   }
+  // The defunct trolley suspension crosses the street diagonally. Both
+  // lines are fixed to the lintels, well above the street-level flight path.
+  for (const [x,y,z,s] of [[131.1,11.98,14.51,1],[141.17,16.27,29.38,-1]]) {
+    detail.box([x,y,z+s*.27],[.52,.78,.71],steel);
+    detail.rod([x,y-.29,z],[x+.04,y,z+s*1.04],.1,plate);
+    detail.rod([x,y+.16,z],[x-.13,y+.21,z+s*1.24],.11,steel);
+  }
+  for(let i=0;i<2;i++){
+    const at=(t:number):P=>[131.1+10.07*t-i*.07-.51*t*(1-t),
+      12.05+4.28*t+.11*i-(10.6-i*3.79)*t*(1-t),15.5+12.87*t];
+    for(let j=0;j<15;j++) detail.rod(at(j/15),at((j+1)/15),i?.022:.038,soot);
+  }
   // A winter silhouette against the bright aperture beyond the bridge.
   function limb(base:P,rise:number,lean:number,width:number,n:number) {
     const next:P=[base[0]+(random()-.5)*rise,base[1]+rise,base[2]+lean];
@@ -354,7 +366,7 @@ export function buildOverpass(group:THREE.Group,physics:PhysicsWorld,_mats:Proce
     limb(next,rise*.49,(random()-.5)*rise*1.77,width*.51,n-1);
   }
   limb([130.4,0,14.45],3.26,1.18,.33,5);
-  limb([138.45,.05,28.3],4.33,-1.28,.45,5);
+  limb([138.45,.05,28.57],4.33,-1.02,.45,5);
 
   // Cracked street slabs, crossed by a pair of recessed tram rails.
   // Keep the centre line clear and break the rails where the flyover fell.

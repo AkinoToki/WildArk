@@ -155,10 +155,49 @@ void main(){
   albedo+=vec3(1.,1.,.86)*(.098*chalk*sun*shade+.064*knife.a*scrape*dust*(1.-ivy));
   life=(1.-ivy)*(1.-scarp*.73)*(1.-soot*.76);
   #endif
+  float day = clamp(1.-night-uDusk,0.,1.);
+  float storm = day*weather.z;
+  float clearDay = day*(1.-weather.z);
   float lightwell=smoothstep(-12.,.86*info.w,site.y);
   vec3 fill=vec3(.39,.52,.69)*sky;
   vec3 key=vec3(1.21,1.08,.92)*sun*(.16+.84*cover)*(1.-night);
   vec3 ink=albedo*(fill+key)*(.53+.5*lightwell);
+  #ifdef CITY_PAINT
+    // A whole face goes into or out of the light. Use the same cloud
+    // column as the foreground. Break the *edge* of its shadow with the
+    // existing brush sample and leave the individual windows in relief.
+    // One front catches raking sunlight while the adjacent return is
+    // cooled by the shadow of the neighbouring slab.
+    float facing = smoothstep(.19,.73,sun) * (.46+.54*abs(face.z));
+    float height = smoothstep(-7.,.69*info.w,site.y);
+    float cutLight = smoothstep(.12,.77,cover+.23*(ground.r-.5));
+    float shaftEdge = (site.y+.32*site.x-.22*site.z-44.)*.055;
+    float sunBreak = smoothstep(-.04,.13,shaftEdge + .16*(knife.r-.5) + .035*(bristle.g-.5));
+    float beam = facing*(.15+.85*cutLight)*(.23+.77*height)*(.28+.72*sunBreak);
+    float bounce = .19+.81*height;
+    float concrete = (1.-glass*.95)*(1.-ivy)*(1.-.98*steel);
+    vec3 lime = mix(vec3(.54,.59,.54),vec3(1.02,1.01,.88),.43+.42*knife.g);
+    vec3 cobalt = mix(vec3(.011,.032,.09),vec3(.066,.121,.202),height);
+    vec3 reflected = mix(cobalt, lime, beam);
+    float lintel = smoothstep(.098,.297,uv.y)*(1.-smoothstep(.56,.71,uv.y));
+    float washLight = (.55+.45*ground.r)*(.71+.22*bristle.g+.14*knife.r);
+    float plane = mix(.68,.93,seed) * bounce * washLight;
+    ink *= mix(vec3(1.),vec3(.64,.789,.97),clearDay*(1.-beam));
+    ink += concrete*reflected*plane*(.72*clearDay+.37*storm+.28*uDusk);
+    ink += glass*(1.-broken)*(.3+.7*room)*(.051+.39*beam)*lintel*day*uHorizon;
+    ink *= mix(vec3(1.),vec3(.83,.967,1.16), clearDay*(1.-beam));
+    ink += ivy*vec3(.29,.39,.047)*clearDay*(.13+.87*tips)*(.12+.88*beam);
+    ink += sky*(.18*lip+.25*chalk)*beam*concrete*clearDay;
+    // Above the transfer floor the slabs retain a broken mat of turf.
+    float meadow = smoothstep(.58,.93,face.y)*smoothstep(12.,26.,site.y);
+    meadow *= (1.-steel) * smoothstep(.31,.52,ground.r+.21*(rake.g-.5));
+    vec3 green = mix(vec3(.071,.177,.085),vec3(.546,.791,.144),.52*tips+.48*cutLight);
+    ink = mix(ink,green*(.47+.68*washLight)*(.13+.87*day+.49*uDusk),meadow*.92);
+    // A wet wall keeps its deep side, the crests catch a cool open sky.
+    vec3 valueGrey = vec3(dot(ink,vec3(.24,.62,.14)));
+    ink = mix(ink,valueGrey*vec3(.905,.995,1.145),.59*storm);
+    ink += vec3(.093,.128,.169)*storm*raking*knife.a;
+  #endif
   #ifdef COURT_WALL
     // Sky bounce on the recessed glazing, limestone piers and service floor.
     vec3 plaster=mix(vec3(.089,.119,.135),vec3(.247,.268,.246),core);
@@ -183,15 +222,18 @@ void main(){
   #ifdef COURT_WALL
   vec3 color=ink;
   #else
-  float veil=smoothstep(55.,234.,dist);
-  float base=1.-smoothstep(1.,30.,site.y);
-  // Put one layer of cool air between the paired landmarks and the
-  // vertical strokes behind them. Low floors dissolve into the ground mist.
-  float farBank=smoothstep(106.,154.,dist);
-  float back=smoothstep(101.,133.,dist)*.08;
-  float scatter=smoothstep(16.,57.,dist)*base;
-  float air=min(1.,.013+.42*veil+.265*scatter+.11*farBank+.15*weather.z+.034*info.z+back);
-  vec3 fog=sky*mix(vec3(.207,.304,.467),vec3(1.,1.,1.),smoothstep(.025,.76,veil+.19*farBank+.17*scatter));
+  // Cold close parapets, a pale upper city and a floor of low cloud.
+  // Distances are in metres so the principal wall still reads on descent.
+  float veil=smoothstep(48.,153.,dist);
+  float base=1.-smoothstep(-6.,37.,site.y);
+  float farBank=smoothstep(104.,153.,dist);
+  float scatter=smoothstep(11.,66.,dist)*base;
+  float shelf=clamp(info.z*.16,0.,1.);
+  float air=min(.96,.012+.275*veil+.207*scatter+.122*farBank+.09*weather.z+.081*shelf);
+  air = mix(air,min(.94,air+.129*veil+.082*scatter),storm);
+  vec3 nearFog=sky*mix(vec3(.092,.204,.372),vec3(.37,.482,.633),storm);
+  vec3 farFog=sky*mix(vec3(.375,.607,.856),vec3(1.,1.035,1.06),.19+.61*storm);
+  vec3 fog=mix(nearFog,farFog,smoothstep(.179,1.13,veil+.16*farBank+.34*scatter));
   vec3 color=mix(ink,fog,air);
   color=intoSky(color,site);
   #endif

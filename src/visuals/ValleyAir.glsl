@@ -16,12 +16,12 @@ vec3 throughValley(vec3 radiance, vec3 point, float layer) {
   float mean = dh < .01 ? 1. - .5 * dh : (1. - exp(-dh)) / dh;
   float mist = path * exp(-min(h.x, h.y)) * mean * (.019 + .017 * bank);
   mist *= 1. + .54*uWeather.y + .19*uWeather.x;
-  float air = reach * (.00108 + .00198 * layer + .0011*uWeather.x);
+  float air = reach * (.00134 + .00229 * layer + .00147*uWeather.x);
   radiance *= mix(vec3(1.),vec3(.64,.74,.86),uWeather.x);
   float day = 1. - uDusk - uNight;
   // Warm terrain fades a little faster than the blue sky fill. Dense
   // moisture converges on a neutral veil instead of tinting nearby objects.
-  vec3 extinction = mix(vec3(1.), vec3(1.19,1.03,.90), day*(1.-.7*uWeather.x));
+  vec3 extinction = mix(vec3(1.), vec3(1.32,1.073,.855), day*(1.-.7*uWeather.x));
   // The lowest band catches the haze while upper stories and the
   // crowns of the near hills sit in cool, clear air.
   float crown = smoothstep(6.,38.,point.y) * day * (1.-uWeather.x);
@@ -33,8 +33,13 @@ vec3 throughValley(vec3 radiance, vec3 point, float layer) {
   vec3 ambient = mix(uHorizon, uZenith, .38 + .16 * uDusk);
   vec3 scatter = ambient + uSunColor * (.04 + phase * (.22 + .61 * uDusk))
                * (.68 + .56 * bank) * (1. - uNight);
-  scatter *= mix(vec3(1.),vec3(.39,.566,.79),day);
+  scatter *= mix(vec3(1.),vec3(.43,.65,.89),day);
   // Leave the high silhouettes cool and warm the lower, sun-facing banks.
-  scatter += vec3(.40,.24,.096)*phase*mean*day*(1.-uWeather.x)*(1.-.73*crown);
-  return mix(scatter, radiance, transmission);
+  scatter += vec3(.32,.22,.115)*phase*mean*day*(1.-uWeather.x)*(1.-.73*crown);
+  vec3 airColor = mix(scatter,radiance,transmission);
+  // Keep the high shoulders out of the ground fog. Haze catches the
+  // blue skylight lower down, leaving the ridge up in the sun.
+  float blue = day * smoothstep(29.,96.,reach) * (1.-.87*uWeather.x);
+  airColor += vec3(.025,.061,.084)*blue*(1.-.64*crown);
+  return airColor;
 }

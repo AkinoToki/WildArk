@@ -5,7 +5,9 @@ import { streetFloor as floor } from './CityVolumes';
 import wallWeather from './TenementWeather.glsl?raw';
 import { CanyonBatch, type P, rot } from './CanyonBatch';
 import { SurfacePaint as Paint } from '../visuals/Weathering';
-import { fieldWeather } from '../visuals/WeatherGround';
+import { fieldWeather, rainAccess, rainRoof } from '../visuals/WeatherGround';
+import { shallowWater, streetUniforms } from './StreetWater';
+import tramRain from './TramRain.glsl?raw';
 
 const enamel=Paint.Enamel, metal=Paint.Steel;
 const sill=0x958e79, frame=0x667470, oxidised=0x415854, pipe=0x635448, recess=0x213039;
@@ -215,7 +217,9 @@ export class Tenement {
       before.call(material,shader,renderer);
       this.lightCourt(shader);
       if(urbanPass==='paint') shader.fragmentShader=shader.fragmentShader.replace(
-        'void main() {','#define WA_WALL_WASH\n'+wallWeather+'\nvoid main() {');
+        'void main() {','#define WA_WALL_WASH\n'+wallWeather+rainAccess+shallowWater+tramRain+'\nvoid main() {');
+      Object.assign(shader.uniforms,streetUniforms);
+      shader.uniforms.uRainRoof=rainRoof;
       shader.uniforms.houseLamps=this.lamps;
       shader.uniforms.houseWeather=fieldWeather;
       shader.fragmentShader='uniform vec4 houseWeather; uniform float houseLamps;\n'+shader.fragmentShader.replace(
@@ -236,8 +240,8 @@ export class Tenement {
             outgoingLight=mix(outgoingLight,outgoingLight.g*vec3(.98,.91,.82),.39+.46*scuff);
             outgoingLight*=.55+.68*wear+.37*grit.a;
             outgoingLight+=waRockSky*(.012+.034*grit.a)*(.47+wear);
-            outgoingLight*=1.-.29*houseWeather.y;
           }
+          outgoingLight=rainOnTramway(outgoingLight,vWeatherPosition,vSurfacePaint,grit,stain,houseWeather,houseLamps);
         }
         #endif
         if(vSurfacePaint>5.5){

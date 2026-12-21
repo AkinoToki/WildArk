@@ -1,3 +1,5 @@
+import { buildBayRidge } from './BayRidge';
+import { streetWater } from './StreetWater';
 import { courtAir } from './CourtAir';
 import { courtWater } from './CourtWater';
 import { urbanPass } from './CityPass';
@@ -47,9 +49,12 @@ function fixedPlan(bodies:SandboxBody[]) {
 }
 
 export class EastLine {
+  readonly streetWater=streetWater;
   private readonly root=new T.Group();
   private readonly windows={value:0};
   private readonly shore;
+  private readonly ridge;
+  private readonly ridgeBounds=new T.Box3();
   private readonly coastVisible;
   private readonly signals;
   readonly station;
@@ -82,6 +87,11 @@ export class EastLine {
     }
     canyonTowers(group,this.windows,sky);
     this.shore=coastalCity(group,this.windows,sky);
+    this.ridge=buildBayRidge(sky);
+    if(urbanPass==='paint'){
+      this.ridgeBounds.setFromObject(this.ridge);
+      group.add(this.ridge);
+    }
     this.coastVisible=coastInView(this.shore);
     this.ready=Promise.all([this.station.ready,installFerry(group,loader),
       loader && installViaduct(group,loader)]).then(()=>{});
@@ -117,6 +127,8 @@ export class EastLine {
     view.updateMatrixWorld();
     this.frustum.setFromProjectionMatrix(this.projection.multiplyMatrices(view.projectionMatrix,view.matrixWorldInverse));
     this.shore.visible=this.coastVisible(this.frustum);
+    // The last veil reaches the dome well before the original valley.
+    this.ridge.visible=this.ridgeBounds.distanceToPoint(eye)<230 && this.frustum.intersectsBox(this.ridgeBounds);
     // Stagger the first warm apartment lights across dusk, rain and night.
     this.windows.value=1-T.MathUtils.smoothstep(daylight*(1-.31*rain),.03,.93);
     for(const update of this.air) update(time,daylight);

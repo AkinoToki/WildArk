@@ -64,13 +64,17 @@ export class CanyonBatch {
       this.paint.push(6+kind);
     }
   }
-  finish(parent:THREE.Group,name:string,cast:boolean) {
+  bake() {
     const geo=new THREE.BufferGeometry();
     this.ivy.append(geo,this.points,this.colors,this.paint);
     geo.setAttribute('position',new THREE.Float32BufferAttribute(this.points,3));
     geo.setAttribute('color',new THREE.Float32BufferAttribute(this.colors,3));
     geo.setAttribute('surfacePaint',new THREE.Uint8BufferAttribute(this.paint,1));
     geo.computeVertexNormals();
+    return geo;
+  }
+  finish(parent:THREE.Group,name:string,cast:boolean) {
+    const geo=this.bake();
     const mat=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide,shadowSide:THREE.BackSide});
     weatherSurface(mat,'mixed');
     const mesh=new THREE.Mesh(geo,mat);

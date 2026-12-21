@@ -82,8 +82,18 @@ class Facets {
           vec4 seam=texture2D(stepBrush,vec2(run*.036,(rock.y-.12*run)*.068+.034*cleft.r));
           float mineral=smoothstep(.43,.7,cleft.r+.28*(seam.r-.5)+.16*(cleft.g-.5));
           float fissure=smoothstep(.54,.76,.74*seam.r+.26*cleft.r+.22*(seam.g-.5)+.2*cleft.a);
-          outgoingLight*=mix(.85,1.14,mineral)*(1.-.38*fissure);
-          outgoingLight+=waRockSky*vec3(.72,.83,1.)*(.042+.3*mineral+.11*seam.a)*(1.-.44*fissure);
+          // Broad vertical chalk beds and slanted brush edges follow the
+          // escarpment, including faces that used to clip to solid white.
+          vec2 faceUV=vec2(rock.x-.81*rock.z,rock.y-.38*run);
+          vec4 strata=texture2D(stepBrush,faceUV*vec2(.041,.099));
+          float split=smoothstep(.46,.61,.45*cleft.g+.39*strata.r+.16*seam.g);
+          float drip=smoothstep(.54,.73,.68*cleft.r+.21*seam.r+.16*strata.g);
+          float grass=smoothstep(.55,.72,.57*cleft.r+.4*strata.r+.12*seam.a);
+          float streak=.6*mineral+.4*split;
+          vec3 mass = mix(vec3(.19,.263,.418),vec3(.859,.925,.978),.32+.68*streak);
+          vec3 damp = mix(vec3(.183,.29,.36),vec3(.29,.386,.179),grass);
+          outgoingLight *= mix(mass,damp,drip*.55)*(.47+.27*strata.g)*(1.-.48*fissure);
+          outgoingLight+=waRockSky*vec3(.47,.71,.99)*(.021+.104*mineral+.065*seam.a)*(1.-.54*fissure);
         } else if(vSurfacePaint>4.5){
           outgoingLight+=waRockSky*(.65+.51*texture2D(stepBrush,vWeatherPosition.xy*.05).g);
         }
