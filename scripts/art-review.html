@@ -63,6 +63,7 @@ const {slides,settings:s,before,after}=/*REVIEW*/;
 const $=q=>document.querySelector(q);
 const names=['','风过高原','寒湖映天','远山云海','树庭事务所','倒悬街谷','逐云台地','光隙船坞','白汀湾','空中水庭'];
 const cn={fig:'树庭雾色',join:'高楼接缝',verge:'街口草甸',under:'东侧回望',garden:'水庭上空',bank:'引水渠',chute:'泄水口',district:'白汀湾',avenue:'住宅街角',balcony:'窗台近景',wheel:'归港号船桥',viaduct:'高架断面',dockWide:'船坞远景',gulf:'街谷上空',
+  vergeStart:'起降坪',rill:'渠口远景',breach:'桥墩堵石',seed:'寒湖种子库',corner:'旧城街角',counter:'暖窗台前',
   window:'窗边育种台',lobby:'门厅',roof:'屋顶花园',desk:'前台',day:'白昼',night:'星夜',dusk:'黄昏',clear:'晴朗',rain:'阵雨',mist:'雾',wind:'风'};
 $('#info').textContent=[s.width+' × '+s.height,cn[s.time],cn[s.weather],s.gi?'GI+':'默认光影',s.software?'软件渲染':'浏览器渲染'].join('　/　');
 $('figure').style.aspectRatio=s.width+'/'+s.height;
@@ -95,7 +96,7 @@ function show(frame,button){
 }
 for(const frame of slides){
   const id=frame.id, b=document.createElement('button');
-  b.textContent=cn[id]||(id.startsWith('walk')?'通行 '+id.slice(4):names[parseInt(id)]+(id.endsWith('f')?' · 纯景':''));
+  b.textContent=cn[id]||(id.startsWith('walk')?'通行 '+id.slice(4):(names[parseInt(id)] ? names[parseInt(id)]+(id.endsWith('f')?' · 纯景':'') : id));
   b.onclick=()=>show(frame,b);
   $('nav').appendChild(b);
 }
