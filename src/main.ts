@@ -714,9 +714,9 @@ async function bootstrap(): Promise<void> {
     const daylight=THREE.MathUtils.smoothstep(atmosphere.sunLight.intensity,1.22,4.5);
     const mayWatch=!onTitle && !!east && !astra.engaged && !astra.pending && player.hp>0 &&
       player.position.x>=EAST_SEAM && (player.locomotion==='grounded'||player.locomotion==='crouching');
-    const seated=courtView.frame(player,snap,rawDt,camera.aspect,mayWatch && !whaleView.active && !operators.pending);
-    const watching=seated ?? whaleView.frame(snap,rawDt,camera.aspect,mayWatch && trail.unlocked,east?.orbitTime);
-    eastHud.viewing(!!watching,!!seated);
+    const court=courtView.frame(player,snap,rawDt,camera.aspect,mayWatch && !whaleView.active && !operators.pending);
+    const watching=court ?? whaleView.frame(snap,rawDt,camera.aspect,mayWatch && trail.unlocked,east?.orbitTime);
+    eastHud.viewing(!!watching,court?(player.seated?'court':'jib'):undefined);
     if (watching) guide?.hide();
     if(!onTitle && snap.watchPressed && !watching && (!mayWatch || !trail.unlocked)) {
       hud.pushLog(!trail.unlocked ? '按 J 追踪候鲸航线，恢复三处航标后可观鲸' : '在东线旧城安全落地后按 P 观鲸');
@@ -735,8 +735,10 @@ async function bootstrap(): Promise<void> {
       fieldCamps.hide();
       east?.update(journal,trail,foliage.windTime,rawDt,daylight,weather.state.rain,watching,null);
       const wasVisible=player.group.visible;
-      if(seated) operators.update(rawDt,atmosphere.liveSunColor,rig);
-      else player.group.visible=false;
+      if(court) {
+        operators.update(rawDt,atmosphere.liveSunColor,rig);
+        contact.updatePreview(player.seated?undefined:player.group.position);
+      } else player.group.visible=false;
       draw(elapsed,watching);
       player.group.visible=wasVisible;
       queueFrame();

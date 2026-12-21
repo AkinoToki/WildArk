@@ -31,6 +31,11 @@ export const courtShot = {
   traveller:[deck.seatX,deck.edge,2.86], surfaceY:deck.y+.026, seated:true,
 } as const satisfies Frame;
 
+export const overlookShot = {
+  position:[140.12,65.93,15.38], target:[184,40.2,89], fov:46, portraitFov:68,
+  traveller:[145.46,19.67,-2.62],surfaceY:deck.y+.02,
+} as const satisfies Frame;
+
 const pairs = [
   { name:'风过高原',
     near:{position:[-9,.80,-41], target:[-28.56,5.53,-45.16], fov:55, traveller:[-14.71,-40.61,.98]},

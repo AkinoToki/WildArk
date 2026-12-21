@@ -1,7 +1,7 @@
 import {describe, expect, it} from 'vitest';
 import {Group,Vector3} from 'three';
-import {atCourtSeat,courtHint,CourtView} from '../src/east/CourtView';
-import {canal,deck} from '../src/east/CourtPlan';
+import {atCourtSeat,atOverlook,courtHint,CourtView} from '../src/east/CourtView';
+import {canal,deck,jib,jibPoint} from '../src/east/CourtPlan';
 import type {InputSnapshot} from '../src/core/InputManager';
 
 function visitor():Parameters<typeof atCourtSeat>[0] {
@@ -50,6 +50,46 @@ describe('空中水庭 · 休息',()=>{
         expect(Math.abs(uv.y)).toBeLessThan(.95);
       }
     }
+  });
+  it('frames the standing visitor above the reservoir and returns to the same footing',()=>{
+    for(const aspect of [.45,.75,1,1.25,16/9,2.4]){
+      const p=visitor(),v=new CourtView();
+      p.position.set(...jibPoint(8.4,.34));
+      p.group.position.copy(p.position);
+      const feet=p.position.clone(),rotation=p.group.quaternion.clone();
+      expect(courtHint(p)).toContain('眺望');
+      const frame=v.frame(p,enter,.01,aspect,true)!;
+      expect(v.frame(p,idle,3.2,aspect,true)).toBe(frame);
+      frame.updateMatrixWorld();
+      expect(p.seated).toBe(false);
+      expect(p.position.equals(feet)).toBe(true);
+      expect(p.group.position.equals(feet)).toBe(false);
+      expect(atOverlook({...p,position:p.group.position})).toBe(true);
+      for(const point of [p.group.position,new Vector3(189,17.72,87),
+        p.group.position.clone().add(new Vector3(0,2,0)),new Vector3(193,45.6,98)]){
+        const uv=point.clone().project(frame);
+        expect(Math.abs(uv.x)).toBeLessThan(.97);
+        expect(Math.abs(uv.y)).toBeLessThan(.95);
+      }
+      expect(v.frame(p,{moveX:-1} as InputSnapshot,.02,aspect,true)).toBeUndefined();
+      expect(p.group.position.equals(feet)).toBe(true);
+      expect(p.group.quaternion.equals(rotation)).toBe(true);
+      expect(v.frame(p,idle,.1,aspect,true)).toBeUndefined();
+    }
+  });
+  it('only offers the second view on the outer part of the rotated beam at rest',()=>{
+    const p=visitor(),v=new CourtView();
+    for(const [u,v] of [[4,0],[8.3,1.09],[9,-1.18],[10.52,0]]) {
+      p.position.set(...jibPoint(u,v));
+      expect(atOverlook(p)).toBe(false);
+    }
+    p.position.set(...jibPoint(jib.length-1));
+    for(const state of [{hp:0},{locomotion:'airborne' as const},{castTimer:.1},{swinging:true},{chargeRatio:.5}]){
+      expect(atOverlook({...p,...state})).toBe(false);
+    }
+    expect(v.frame(p,enter,.01,1,false)).toBeUndefined();
+    p.position.y-=.1;
+    expect(v.frame(p,enter,.01,1,true)).toBeUndefined();
   });
   it('restores the saved pose on another F, movement, actions, reset or closing a menu',()=>{
     const p=visitor(),v=new CourtView();

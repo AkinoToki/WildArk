@@ -1,5 +1,6 @@
 import facade from './CityFacade.glsl?raw';
 import { CityVolumes, bayMasses, streetCrowns, streetFloor } from './CityVolumes';
+import { reservoir, reservoirLots } from './Reservoir';
 import { urbanPass } from './CityPass';
 import * as T from 'three';
 import lots from './CityLots.json';
@@ -14,9 +15,10 @@ import { getBrushField } from '../visuals/BrushField';
 export function coastalCity(parent:T.Group, lamps:T.IUniform<number>, light=skyUniforms()) {
   const city=new CityVolumes();
   bayMasses(city);
+  reservoir(city);
   for(const [x,z,w,d,floors,form,band] of lots) {
     // Reserve the two footprints and the spread of their broken roof decks.
-    if ((x>129 && x<171 && z<100) || (x>196 && x<251 && z>44 && z<83)) continue;
+    if (reservoirLots(x,z) || (x>129 && x<171 && z<100) || (x>196 && x<251 && z>44 && z<83)) continue;
     const seed=(x*.131+z*.61)%1;
     const top=3.14*floors-7;
     const wing=city.section(x,0,z,0,0,seed,band,top);
@@ -36,7 +38,8 @@ export function coastalCity(parent:T.Group, lamps:T.IUniform<number>, light=skyU
       if (!far) wing(-w*.22,top+4.4,0,1.77,top+4.63,.3,4);
       if(seed>.9) wing(-w*.22,top+4.8+seed*4.2,0,.32,top+5.17+seed*4.2,.32,5);
     }
-    if(form===1 || seed>.81) wing(0,cut-.33,0,w+.71,cut+.07,d+.69,4);
+    // The 40 cm sill is lost in haze beyond the last antenna row.
+    if(!far && (form===1 || seed>.81)) wing(0,cut-.33,0,w+.71,cut+.07,d+.69,4);
   }
   const blocks=cityMesh(city,lamps,light);
   blocks.name='白汀湾 · 沿岸楼群';

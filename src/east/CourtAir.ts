@@ -20,6 +20,9 @@ export function courtAir(parent:T.Group){
     const x=102+51*u,z=28.3-i*3.1-.21*(x-117);
     return [x,45.4+1.06*(x-116.6)+.36*(z-30)+14*(v-.5),z];
   });
+  // Mist against the broken end of the viaduct. The lower bank stays
+  // beneath the rooftop garden, the upper one gathers in the open bays.
+  for(const i of [0,1])sheet(3+i,(u,v)=>[118+125*u,-31+92*v,62+13*i+4*u]);
   const geo=new T.BufferGeometry();
   geo.setAttribute('position',new T.Float32BufferAttribute(points,3));
   geo.setAttribute('cell',new T.Float32BufferAttribute(cells,3));
@@ -52,18 +55,36 @@ export function courtAir(parent:T.Group){
           tone*=.59+.32*haze+.29*(1.-fall);
           alpha=e*edge*(.45+.31*fall+.23*haze)*smoothstep(.6,17.,p.z-cameraPosition.z);
           alpha*=1.-smoothstep(35.,68.,p.y);
+          // The high wind disperses the street fog beyond the pump tower.
+          float east=smoothstep(132.,165.,p.x);
+          tone=mix(tone,vec3(.23,.32,.49)*day*day,east*(.65+.35*haze));
+          alpha*=1.-.79*east;
           alpha*=smoothstep(.13,.53,(p.z-cameraPosition.z)/max(.1,d));
         }else if(c.z<1.5){
           float spread=(1.-smoothstep(.31,.5,abs(c.x-.5)))*smoothstep(.0,.27,c.y)
                         *(1.-smoothstep(.66,1.,c.y));
           tone*=.45+.4*haze;
           alpha=e*spread*(.41+.47*haze)*smoothstep(1.,12.,cameraPosition.y-p.y);
-        }else{
+        }else if(c.z<2.5){
           float beam=courtSun(p)*smoothstep(.1,.41,c.x)*(1.-smoothstep(.73,1.,c.x));
           float streak=texture2D(pigment,vec2(c.x*.2+wind,c.y*1.63)).g;
           tone=vec3(.96,.95,.82);
           alpha=day*(1.-.92*weather.z)*smoothstep(12.,25.,cameraPosition.y)*beam*edge*(.125+.128*haze+.094*streak);
           alpha*=smoothstep(2.,16.,abs(cameraPosition.z-p.z-.21*(p.x-cameraPosition.x)));
+        }else{
+          vec2 st=vec2(p.x-.45*p.y,p.y)*.022+vec2(.53*wind,.002*wind);
+          vec4 f=texture2D(pigment,st);
+          float wisp=texture2D(pigment,st*vec2(2.53,1.7)+vec2(0.,.52*wind)).r;
+          float layer=c.z-3.;
+          float crest=21.+7.*layer+11.*f.r+7.*(wisp-.5)+3.*(haze-.5);
+          float fall=smoothstep(crest-22.,crest+6.,p.y);
+          float room=smoothstep(131.,151.,cameraPosition.x);
+          float breakwater=1.-smoothstep(2.,23.,abs(p.x-179.));
+          float lift=(.38+.62*f.g)*(.83+.34*haze);
+          float pool=smoothstep(12.,17.,p.y)*breakwater;
+          tone=mix(vec3(.041,.083,.165),vec3(.54,.67,.94),day);
+          tone*=.83+.36*wisp+.27*fall;
+          alpha=(.71-.38*pool)*e*edge*room*lift*(1.-fall)*smoothstep(6.,21.,p.z-cameraPosition.z);
         }
         alpha*=(1.-smoothstep(36.,54.,abs(cameraPosition.x-120.)))*smoothstep(-24.,-8.,cameraPosition.z);
         gl_FragColor=vec4(tone,min(1.,alpha)*smoothstep(1.,12.,d));

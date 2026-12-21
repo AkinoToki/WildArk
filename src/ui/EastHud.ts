@@ -11,7 +11,7 @@ export class EastHud {
   private timer=0;
   private readonly caption=document.createElement('div');
   private watching=false;
-  private seated=false;
+  private viewpoint?:'court'|'jib';
   constructor(private app:HTMLElement) {
     const hud=app.querySelector('#wa-hud')!;
     this.cue.className='wa-east-read';
@@ -24,13 +24,13 @@ export class EastHud {
     this.caption.innerHTML='<small></small><strong></strong><span></span>';
     app.append(this.caption);
   }
-  viewing(on:boolean,seated=false) {
-    if(this.watching===on && this.seated===seated)return;
-    this.seated=seated;
+  viewing(on:boolean,point?:'court'|'jib') {
+    if(this.watching===on && this.viewpoint===point)return;
+    this.viewpoint=point;
     if(on){
-      this.caption.querySelector('small')!.textContent=seated?'07　/　WATER COURT':'07　/　SKY ROUTE';
-      this.caption.querySelector('strong')!.textContent=seated?'空中水庭':'云鲸过境';
-      this.caption.querySelector('span')!.textContent='T 切换时段　·　'+(seated?'F':'P')+' 或移动返回';
+      this.caption.querySelector('small')!.textContent=point==='jib'?'07　/　SKY GARDEN':point?'07　/　WATER COURT':'07　/　SKY ROUTE';
+      this.caption.querySelector('strong')!.textContent=point==='jib'?'雾海花园':point?'空中水庭':'云鲸过境';
+      this.caption.querySelector('span')!.textContent='T 切换时段　·　'+(point?'F':'P')+' 或移动返回';
     }
     this.watching=on;
     this.app.classList.toggle('wa-watching',on);

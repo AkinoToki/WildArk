@@ -193,6 +193,40 @@ void main(){
     meadow *= (1.-steel) * smoothstep(.31,.52,ground.r+.21*(rake.g-.5));
     vec3 green = mix(vec3(.071,.177,.085),vec3(.546,.791,.144),.52*tips+.48*cutLight);
     ink = mix(ink,green*(.47+.68*washLight)*(.13+.87*day+.49*uDusk),meadow*.92);
+    // Above the old reservoir the same light catches lime on the north
+    // wall and misses the perpendicular return. Deep window rows remain
+    // continuous under the lime, with two or three broken green crowns.
+    if (info.z<-.5) {
+      float reach=smoothstep(6.,22.,site.y+7.*(rake.r-.5));
+      float edgeLit=smoothstep(.33,.94,-face.z);
+      float noon=(.62+.38*cutLight)*(.86+.14*sunBreak);
+      float salt=(.49+.64*knife.r+.23*bristle.g)*(.3+.7*concrete);
+      float gap=smoothstep(.26,.61,.41*ground.r+.34*bristle.g+.25*run.r-.087*lost);
+      float white=edgeLit*reach*noon*salt*(1.-steel)*(1.-ivy)*(.32+.91*gap);
+      if(site.z>113.) white*=.28;
+      ink*=mix(vec3(.56,.62,.83),vec3(1.),.76*edgeLit*reach);
+      ink=mix(ink,ink*vec3(.65,.74,.96)+vec3(.027,.044,.089),.59*day*(1.-edgeLit));
+      ink+=white*(clearDay+.43*storm+.48*uDusk)*vec3(1.2,1.12,.95);
+      float lawn=smoothstep(.92,.98,face.y)*(1.-steel);
+      vec3 turf=mix(vec3(.15,.31,.131),vec3(.69,.9,.208),.54*tips+.46*noon);
+      ink=mix(ink,turf*(.51+.48*ground.r+.26*knife.g)*(.083+.91*day+.48*uDusk),lawn);
+      if(info.z< -1.5 && face.y>.8) {
+        vec2 st=site.xz;
+        vec4 silt=texture2D(pigment,st*vec2(.021,.082)+weather.w*vec2(.004,.013));
+        vec4 tideMark=texture2D(pigment,st.yx*vec2(.021,.059)-weather.w*vec2(.01,-.005));
+        float arc=.72+1.05*ground.r+1.4*(tideMark.g-.5);
+        float bank=1.-smoothstep(.0,.32,min(.5-abs(cutout.x),.5-abs(cutout.z))*arc);
+        vec2 dir=mat2(.869,.495,-.495,.869)*st;
+        vec4 wavelet=texture2D(pigment,dir*vec2(.12,.47)+weather.w*.025);
+        float ripple=.5*silt.g+.31*tideMark.r+.19*wavelet.g;
+        float gleam=smoothstep(.43,.79,.68*ripple+.26*silt.a+.33*wavelet.a);
+        float column=step(.29,fract(.18*st.x+.37*silt.g))*smoothstep(86.,95.,st.y);
+        ink=mix(vec3(.007,.071,.119),vec3(.041,.497,.368),.44*bank+.63*ripple);
+        ink*=1.-.71*column;
+        ink+=vec3(.55,.95,1.)*(.76*gleam+.54*wavelet.a+.035*wavelet.g);
+        ink*=.117+.85*day+.53*uDusk;
+      }
+    }
     // A wet wall keeps its deep side, the crests catch a cool open sky.
     vec3 valueGrey = vec3(dot(ink,vec3(.24,.62,.14)));
     ink = mix(ink,valueGrey*vec3(.905,.995,1.145),.59*storm);
@@ -246,6 +280,28 @@ void main(){
     float falloff=exp(-.081*max(.0,through.y-9.))*(1.-night*.79);
     vec3 mistColor=sky*mix(vec3(.31,.69,.92),vec3(.59,1.04,1.16),clearDay);
     color=mix(color,mistColor,spray*falloff*(.107+.315*clearDay)*smoothstep(10.,61.,dist));
+  }
+  // Seen from the roofs, cloud collects at the foot of the viaduct.
+  // Let the opposite towers stand clear and keep the basin rim sharp.
+  if(site.z>64. && cameraPosition.y>16.) {
+    float view=smoothstep(16.,59.,cameraPosition.y)*smoothstep(64.,78.,site.z);
+    #ifdef CITY_PAINT
+      // Both near headlands lie in cloud shadow. A narrow strip of grass
+      // on the terrace catches the light before the deeper walls below.
+      float cutShade=1.-smoothstep(76.,100.,site.z+.53*(site.y-45.)+12.*(knife.r-.5));
+      float flank=max(1.-smoothstep(163.,180.,site.x),smoothstep(200.,217.,site.x));
+      float notch=smoothstep(.41,.58,.47*rake.r+.53*knife.g-.11*shaft);
+      float lee=flank*(.51+.49*cutShade)*view*day*(.54+.46*notch);
+      color*=mix(vec3(1.),vec3(.191,.249,.481),lee);
+      color+=vec3(.06,.082,.155)*lee*(1.-smoothstep(25.,64.,site.y));
+      float grazing=flank*view*day*smoothstep(.51,.73,face.y)*smoothstep(39.,68.,site.y);
+      color+=grazing*vec3(.16,.21,.052)*(.57+.72*knife.r);
+    #endif
+    float back=smoothstep(92.,137.,site.z);
+    float heightFog=1.-smoothstep(-7.,17.5,site.y);
+    float f=clamp(.014+.34*back+.32*heightFog+.07*veil,0.,.77);
+    vec3 plume=sky*mix(vec3(.281,.428,.74),vec3(.768,.862,1.12),.42*back+.48*heightFog);
+    color=mix(color,plume,f*view*(.5+.5*day));
   }
   color=intoSky(color,site);
   #endif

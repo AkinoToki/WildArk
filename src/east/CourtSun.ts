@@ -39,6 +39,16 @@ export const crownLight=`
     surface+=beam*vec3(.058,.056,.034)*(.27+.87*top)*(.47+.74*pock);
     if(vSurfacePaint<.5) surface*=vec3(.72,.86,.78);
     surface=mix(surface,vec3(.018,.042,.068)*(.24+.76*daylight),.23*(1.-beam));
+    // Faded paint on the diagonal crane jib, with small amber reflectors
+    // at the root and end. Read the actual strip geometry in both views.
+    if(roofP.y>61.45 && roofP.x>138. && roofP.z>12. && abs(vSurfacePaint-4.)<.5){
+      float amber=smoothstep(.43,.57,vColor.r)*smoothstep(.11,.24,vColor.g);
+      float stud=smoothstep(.83,.96,vColor.r);
+      float wet=smoothstep(.41,.72,pock+.14*grain.g);
+      surface+=vec3(.012,.027,.038)*top*wet*(.32+.68*daylight);
+      surface+=vec3(1.,.518,.096)*amber*(.17+.13*grain.g+.26*courtLamps);
+      surface+=vec3(.94,.64,.295)*stud*courtLamps;
+    }
     // The last lit maintenance bay. Paint the recess behind the surviving
     // mullions, then let the lamp pick out the sill and the fan rim below.
     if(courtLamps>0. && roofP.z>29. && roofP.z<32.){

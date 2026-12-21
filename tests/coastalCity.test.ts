@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { Frustum, PerspectiveCamera, Vector3, Group, Matrix4, Mesh, MeshLambertMaterial, ShaderLib, WebGLRenderer } from 'three';
 import { vistas } from '../src/visuals/VistaCamera';
 import { coastalCity, coastInView } from '../src/east/CoastalCity';
+import { reservoirGarden } from '../src/east/ReservoirGarden';
+import { skyUniforms } from '../src/visuals/SkyField';
 import lots from '../src/east/CityLots.json';
 import { buildOverpass } from '../src/east/Overpass';
 import { EAST_WALL } from '../src/east/Bounds';
@@ -44,6 +46,42 @@ describe('白汀湾',()=>{
     lamps.value=1;
     expect(mesh.material.uniforms.lamps.value).toBe(1);
     expect(mesh.instanceMatrix.version).toBe(0);
+  });
+
+  it('keeps foliage and three kites in one stable batch only when the flight volume is visible',()=>{
+    const parent=new Group(),sky=skyUniforms();
+    const show=reservoirGarden(parent,sky);
+    expect(parent.children).toHaveLength(1);
+    const mesh=parent.children[0] as Mesh;
+    const positions=mesh.geometry.getAttribute('position'),kite=mesh.geometry.getAttribute('kite');
+    expect(positions.count).toBe(kite.count);
+    expect(positions.array.every(Number.isFinite)).toBe(true);
+    expect(new Set(kite.array)).toEqual(new Set([0,1,2,3]));
+    for(let i=0;i<kite.count;i++)if(!kite.getX(i)&&positions.getZ(i)<=70)throw Error('Garden inside the walking area');
+    const birdsOnly=new PerspectiveCamera(10,1,.1,42);
+    birdsOnly.position.set(160,62,24);
+    birdsOnly.lookAt(160,62,51);
+    birdsOnly.updateMatrixWorld();
+    show(birdsOnly.position,new Frustum().setFromProjectionMatrix(new Matrix4().multiplyMatrices(
+      birdsOnly.projectionMatrix,birdsOnly.matrixWorldInverse)));
+    const {start,count}=mesh.geometry.drawRange;
+    expect(start).toBeGreaterThan(0);
+    expect(count).toBeGreaterThan(0);
+    expect(kite.getX(start-1)).toBe(0);
+    expect(kite.getX(start)).toBe(1);
+    expect(start+count).toBe(kite.count);
+    const camera=new PerspectiveCamera(46,16/9,.1,320);
+    camera.position.set(140,66,15);
+    const look=(z:number)=>{
+      camera.lookAt(184,40,z);
+      camera.updateMatrixWorld();
+      show(camera.position,new Frustum().setFromProjectionMatrix(new Matrix4().multiplyMatrices(
+        camera.projectionMatrix,camera.matrixWorldInverse)));
+      return mesh.visible;
+    };
+    expect(look(89)).toBe(true);
+    expect(look(-100)).toBe(false);
+    expect(look(89)).toBe(true);
   });
 
   it('skips the southern lots when looking through the white arch and restores the bay on a turn',()=>{

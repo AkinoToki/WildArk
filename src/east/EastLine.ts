@@ -1,6 +1,7 @@
 import { buildSpillway } from './Spillway';
 import { buildBayRidge } from './BayRidge';
 import { streetWater } from './StreetWater';
+import { reservoirGarden } from './ReservoirGarden';
 import { courtAir } from './CourtAir';
 import { courtWater } from './CourtWater';
 import { urbanPass } from './CityPass';
@@ -63,6 +64,7 @@ export class EastLine {
   readonly ready:Promise<void>;
   private readonly air;
   private readonly sprayLight;
+  private readonly garden;
   private readonly room;
   private readonly lamps;
   private machines;
@@ -86,6 +88,7 @@ export class EastLine {
     if(urbanPass==='paint'){
       this.air.push(courtWater(group));
       this.sprayLight=courtAir(group);
+      this.garden=reservoirGarden(group,sky);
     }
     canyonTowers(group,this.windows,sky);
     this.shore=coastalCity(group,this.windows,sky);
@@ -137,6 +140,7 @@ export class EastLine {
     this.windows.value=1-T.MathUtils.smoothstep(daylight*(1-.31*rain),.03,.93);
     for(const update of this.air) update(time,daylight);
     this.sprayLight?.(time,daylight,eye);
+    this.garden?.(eye,this.frustum);
     this.station.finish(book.complete);
     this.room(time,daylight,rain,eye.x,eye.y,eye.z);
     this.lamps(time,daylight,trail,eye,tracking!==null);

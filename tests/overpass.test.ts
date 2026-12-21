@@ -1,4 +1,5 @@
 import type {InputSnapshot} from '../src/core/InputManager';
+import {jibPoint} from '../src/east/CourtPlan';
 import {streetCrowns} from '../src/east/CityVolumes';
 import {afterAll,beforeAll,describe,expect,it,vi} from 'vitest';
 import {Group,LOD,Mesh,PerspectiveCamera,Scene,Vector3} from 'three';
@@ -95,6 +96,25 @@ describe('east overpass',()=>{
     expect(down(125.72,15)).toBeFalsy();
     expect(down(116.6,30.3)?.body?.state.label).toBe('水庭 · 泄水口');
     expect(down(116.6,29.7)).toBeFalsy();
+  });
+
+  it('walks both ways along the diagonal beam with no hidden floor beyond the torn end',()=>{
+    const walk=new Traversal(physics);
+    const feet=new Vector3(...jibPoint(0));
+    for(const sign of [1,-1]){
+      const speed=sign*6*Math.SQRT1_2;
+      for(let i=0;i<92;i++) {
+        expect(walk.move(feet,new Vector3(speed,-1,speed),1/60,false)).toBe(true);
+      }
+      const goal=new Vector3(...jibPoint(sign>0?9.2:0));
+      expect(feet.distanceTo(goal)).toBeLessThan(.01);
+      expect(walk.canStand(feet)).toBe(true);
+    }
+    const support=(s:number,u=0)=>physics.raycast(new Vector3(...jibPoint(s,u,1)),new Vector3(0,-1,0),3);
+    expect(support(9.4)?.body?.state.label).toBe('水庭 · 断梁');
+    expect(support(10.51)).toBeFalsy();
+    expect(support(8.03,1.22)).toBeFalsy();
+    expect(support(8.03,-1.22)).toBeFalsy();
   });
 
   it('keeps a fixed set of render batches across day and night and reuses finite vertex data',()=>{
