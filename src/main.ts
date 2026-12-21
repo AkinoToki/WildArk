@@ -126,6 +126,17 @@ async function bootstrap(): Promise<void> {
     const next = scale.sample(dt,settings.fps);
     if (next !== undefined) renderer.setPixelRatio(next);
     atmosphere.focusShadows(view.position.x);
+    // The small shore objects are occluded from the low eastern streets.
+    // Keep the aerial view, physics and any transported boulder intact.
+    if (recovery) {
+      const { channel } = recovery;
+      const near = view.position.x < 54 || view.position.y > 12;
+      channel.view.bed.visible = near;
+      if (channel.gate) channel.gate.mesh.visible = near;
+      if (channel.weight) channel.weight.mesh.visible = near ||
+        Math.abs(view.position.x - channel.weight.mesh.position.x) < 58;
+      enemies.patrol.mesh.visible = near;
+    }
     foliage.focusView(view.position);
     plants.focusView(view.position);
     rainField.update(dt,view,weather.state,highEffects);
