@@ -484,15 +484,34 @@ async function bootstrap(): Promise<void> {
     player.setPhase('cryo');
   }
 
+  let enteringMine=false;
+  const mineButton=app.querySelector('#wa-mine-btn');
+  const warmMine=()=>{void recovery?.bridge.deep?.load();};
+  mineButton?.addEventListener('pointerenter',warmMine);
+  mineButton?.addEventListener('focus',warmMine);
   function startAtMine() {
-      player.position.set(94.42,-12,-11.43);
-      player.yaw=-1.49;
-      player.pitch=.375;
-      player.setPhase('cryo');
-      camera.position.set(87.1,-6.6,-11.96);
-      camera.lookAt(114,-18.5,-13);
-      codex.tracking='free';
-      hud.pushLog('04 采掘场　沿白色门框进实验室，沿锈轨下到矿车。F 调查');
+    player.position.set(94.42,-12,-11.43);
+    player.yaw=-1.49;
+    player.pitch=.375;
+    player.setPhase('cryo');
+    camera.position.set(87.1,-6.6,-11.96);
+    camera.lookAt(114,-18.5,-13);
+    codex.tracking='free';
+    // Preserve the user gesture for pointer lock, but don't reveal an empty
+    // chamber before the offline Blob and its embedded textures are ready.
+    const ready=recovery?.bridge.deep?.load();
+    if(ready){
+      enteringMine=true;
+      const screen=document.createElement('div');
+      screen.className='wa-mine-entry';
+      screen.textContent='04　深井采掘场　/　正在下井';
+      app.append(screen);
+      void ready.then(ok=>{
+        enteringMine=false;
+        screen.remove();
+        hud.pushLog(ok?'转身回到岔路，右行到实验室，左行到下层矿车。F 调查':'采掘机载入失败，重新进场可重试');
+      });
+    }
   }
 
   function startAtRecovery() {
@@ -680,6 +699,7 @@ async function bootstrap(): Promise<void> {
     const elapsed = Math.max(0, (now - lastTime) / 1000);
     const rawDt = Math.min(elapsed, 0.05);
     lastTime = now;
+    if (enteringMine) { queueFrame(); return; }
 
     // Reading should never cost the operator a hit or run down a timed relay.
     if (codex.open || (graphics.open && !hud.isTitleVisible())) {

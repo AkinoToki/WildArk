@@ -323,12 +323,16 @@ export function buildDeepMine(w:PhysicsWorld,time:T.IUniform<number>) {
   }
   finish(hall);
   hall.add(rig,pitWater(time),lightShafts(time));
-  let disposed=false,started=false;
+  let disposed=false,loading:Promise<boolean>|undefined;
   function load() {
-    if(started || typeof window==='undefined') return;
-    started=true;
-    return prepareExcavator().then(model=>{if(!disposed)rig.add(model.clone());})
-      .catch(error=>{started=false;console.warn('04 号采掘机载入失败',error);});
+    if (typeof window==='undefined') return;
+    return loading??=prepareExcavator().then(model=>{
+      if(!disposed)rig.add(model.clone());
+      return !disposed;
+    }).catch(error=>{
+      console.warn('04 号采掘机载入失败',error);
+      return false;
+    });
   }
   let open=0;
   return {root,scale,load,
