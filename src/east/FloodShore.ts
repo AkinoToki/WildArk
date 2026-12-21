@@ -75,6 +75,20 @@ export function floodShore(parent:T.Group) {
       }
     }
   }
+  // Broken pale capstones catch the light around two surviving cleats.
+  // Keep them low and outside the walking line across the service landing.
+  for(const [angle,n] of [[.18,5],[2.63,7],[-2.04,4]]) {
+    for(let i=0;i<n;i++) {
+      const a=angle+.51*(rand()-.5);
+      const size=.21+.51*rand()**2;
+      const at=ellipse(a,.73+rand()*.42,.051);
+      const q=rot(rand()*.14,a+rand()*.4-.2,.23*rand()-.08);
+      const tint=pick([0xc7b998,0x81918b,0xe4dcc4,0xbfb5a4]);
+      if(i%4===1) b.box(at,[size,.06+.14*rand(),.51*size],tint,q,Paint.Concrete);
+      else b.stone(at,[size*1.43,.056+.19*rand(),.77*size],tint,q,Paint.Concrete);
+      if(i===0) grass(at[0],at[2],size);
+    }
+  }
   // Strips of oxidised channel and worn mooring keys, just below boot height.
   for(const [a,z,angle] of [[171.3,36.9,-.63],[167.24,35.32,.36],[169.56,38.11,-1.53]]) {
     b.box([a,.056,z],[.91,.074,.25],0x827a68,rot(.017,angle,.029),Paint.Steel);

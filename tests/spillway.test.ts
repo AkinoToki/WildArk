@@ -34,6 +34,28 @@ describe('白汀泄水堤',()=>{
     expect(wet(169,27.95)).toBe(false);
   });
 
+  it('beds all three streams against the curved pipe and carries their cores to the pool',()=>{
+    const root=new Group();
+    buildSpillway(root,{addStaticBox:vi.fn()} as unknown as PhysicsWorld,skyUniforms());
+    const spray=root.getObjectByName('白汀湾 · 泄洪与飞沫') as Mesh;
+    const p=spray.geometry.getAttribute('position'), flow=spray.geometry.getAttribute('flow');
+    for (const x of [158.55,169,179.45]) {
+      const lip:number[]=[], plunge:number[]=[];
+      for(let i=0;i<p.count;i++) {
+        if (flow.getX(i)!==0 || Math.abs(p.getX(i)-x)>2) continue;
+        if (Math.abs(p.getZ(i)-47.38)<.09) lip.push(p.getY(i));
+        if(p.getY(i)<.1) plunge.push(p.getZ(i));
+      }
+      expect(lip.length).toBeGreaterThan(16);
+      expect(Math.min(...lip)).toBeCloseTo(7.43-1.89,1);
+      expect(Math.max(...lip)).toBeLessThan(7.43);
+      expect(Math.max(...lip)-Math.min(...lip)).toBeGreaterThan(1.25);
+      expect(plunge.length).toBeGreaterThan(16);
+      expect(Math.min(...plunge)).toBeGreaterThan(43);
+      expect(Math.max(...plunge)).toBeLessThan(46);
+    }
+  });
+
   it('retains the distant jet cores and reuses their buffers during a return to shore',()=>{
     const root=new Group();
     const update=buildSpillway(root,{addStaticBox:vi.fn()} as unknown as PhysicsWorld,skyUniforms());

@@ -74,6 +74,8 @@ export function buildBayRidge(light:SkyUniforms) {
   blade(batch,[236,-8,-9],[248,65,13],4.8,3);
   blade(batch,[247,-6,32],[249,79,11],7.1,5);
   blade(batch,[240,-3,14],[254,61,45],9.7,2);
+  blade(batch,[241,-7,31],[240,99,9.4],5.37,4);
+  blade(batch,[249,-7,13],[237,93,39.1],4.25,2);
   blade(batch,[248,-4,10],[246,73,38],3.2,1);
   blade(batch,[254,-8,32],[268,69,51],6.1,3);
   derrick(batch,216,80,5,1,.46);
@@ -112,7 +114,9 @@ export function buildBayRidge(light:SkyUniforms) {
           float mark=smoothstep(.54,.81,.47*drag.r+.26*drag.g+.27*split.r);
           float edge=pow(max(0.,1.-abs(dot(face,ray))),3.);
           ink=ink*mix(vec3(.66,.78,1.1),vec3(1.02,.82,.86),wet)*(.61+.42*drag.g);
-          ink+=uHorizon*(.036+.11*edge+.084*mark)*(.45+.55*height);
+          float seam=abs(fract(.39*point.z-.146*point.y+.13*drag.g)-.5);
+          float stria=(1.-smoothstep(.013,.11,seam))*mark;
+          ink+=uHorizon*(.021+.087*edge+.054*mark+.17*stria)*(.45+.55*height);
           ink+=vec3(.37,.56,.73)*(.18*mark+.34*incidence)*uNight;
         }
         vec3 sky=skyRadiance(max(0.,ray.y),dot(ray,uSunDir),uHorizon,uZenith,uSunColor);
@@ -122,7 +126,7 @@ export function buildBayRidge(light:SkyUniforms) {
         float distanceAir=smoothstep(12.,182.,reach);
         float air=.029+.49*distanceAir+.105*wet;
         // Keep the pencil-thin top of the tallest shard against a white rain sky.
-        air-=.105*wet*crystal*smoothstep(65.,108.,point.y);
+        air-=(.064+.116*wet)*crystal*smoothstep(46.,104.,point.y);
         air+=crystal*(.023+.059*distanceAir+.09*(1.-height));
         vec3 result=mix(ink,bank,min(.917,air));
         // Continue into the sky slightly later than the lower office blocks.

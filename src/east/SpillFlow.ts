@@ -41,7 +41,16 @@ function buildFlow() {
       const angle=Math.atan2(9.81*Math.max(.0,t),speed);
       const h=Math.sin(a)*(.56-.21*v+.26*v*v);
       const width=w*(.98+.079*v*v+.028*Math.sin(a*5+v*7.));
-      return [cx+width*Math.cos(a),fall(t)+h*Math.cos(angle),47.38-speed*t-Math.sin(angle)*h];
+      // In the throat a stream has a free upper surface and a curved
+      // underside resting on the bore. Outside, gravity draws the sheet
+      // downward. The low resolution pass samples these same vertices.
+      const dx=width*Math.cos(a);
+      const bed=spillway.bore-Math.sqrt(Math.max(.04,1.89**2-dx*dx));
+      const surface=lipHeight+.53+.04*Math.cos(5.*a+seed);
+      const mouth=T.MathUtils.lerp(bed,surface,1+Math.min(0,Math.sin(a)));
+      const arc=T.MathUtils.smoothstep(v,.203,.48);
+      return [cx+dx,T.MathUtils.lerp(mouth,fall(t)+h*Math.cos(angle),arc),
+        47.38-speed*t-arc*Math.sin(angle)*h];
     });
     for(let i=0;i<17;i++){
       const a=i*2.4+seed;
@@ -93,7 +102,7 @@ const vertex=`
       if(flow.x<.5) {
         float edge=cos(uv.x*6.283);
         p.x+=edge*mist*.081*cos(phase+f*24.+edge*7.);
-        p.y+=.126*sin(k+f*18.)*(1.-smoothstep(.23,.74,t));
+        p.y+=(.031+.093*smoothstep(.15,.3,t))*sin(k+f*18.)*(1.-smoothstep(.23,.74,t));
       }
       p.z+=weave*mist;
       p.x+=mist*(weave+.24*t*uWeather.z);
@@ -109,7 +118,7 @@ const vertex=`
       p.x+=.38*uWeather.z*f;
       p.y+=spray ? 4.905*life*life*f*(1.-f) : .12+f*(.64+1.07*strength);
       alpha=sin(f*3.14159);
-      corner*=spray ? vec2(.014,.04)*(1.+2.*strength) : vec2(1.2,.91)*(.62+.94*strength);
+      corner*=spray ? vec2(.014,.04)*(1.+2.*strength) : vec2(1.48,.82)*(.62+.94*strength);
       p+=vec3(corner,0.)*mat3(viewMatrix);
     }
     site=p;

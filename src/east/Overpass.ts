@@ -245,8 +245,8 @@ export function buildOverpass(group:THREE.Group,physics:PhysicsWorld,_mats:Proce
       const a=new THREE.Vector3(x,y,z).applyQuaternion(q);
       return [center[0]+a.x,center[1]+a.y,center[2]+a.z];
     };
-    const part=(x:number,y:number,z:number,w:number,h:number,d:number,col:number)=>
-      shell.box(p(x,y,z),[w,h,d],col,q,Paint.Steel);
+    const part=(x:number,y:number,z:number,w:number,h:number,d:number,col:number,paint=Paint.Steel)=>
+      shell.box(p(x,y,z),[w,h,d],col,q,paint);
     const hull:P=[5.25,1.32,2.44];
     part(0,-.03,0,5.25,1.26,2.44,tint);
     block(center,hull,'养护履车',q);
@@ -263,11 +263,24 @@ export function buildOverpass(group:THREE.Group,physics:PhysicsWorld,_mats:Proce
     for(let i=0;i<9;i++) detail.stone(p(-2.65,.5-.16*Math.sin(i*.51),.83-i*.19),
       [.064,.32*Math.max(.13,Math.sin(i*.55)),.35],pick(moss),q,Paint.Growth);
     for(const s of [-1,1]) {
-      part(-2.14,.98,.51*s,.14,.55,.83,0x22303c);
+      part(-2.14,.98,.51*s,.14,.55,.83,0x22303c,Paint.Enamel);
+      // Sun visor, stalled wiper and a split across the lamination. The
+      // crack is a pair of hairline triangles flush with the tilted glass.
+      shell.rod(p(-2.223,.724,.21*s),p(-2.223,.888,.65*s),.022,soot);
+      shell.rod(p(-2.226,.823,.45*s),p(-2.226,1.14,.574*s),.026,steel);
+      if(s===1){
+        shell.flake(p(-2.214,1.252,.784),p(-2.214,.988,.662),p(-2.214,1.041,.658),0x9ba6a6,Paint.Steel);
+        shell.flake(p(-2.214,1.046,.675),p(-2.214,1.039,.681),p(-2.214,.957,.874),0xd6c9ad,Paint.Steel);
+      }
+      part(-2.14,1.36,.521*s,.27,.073,1.135,plate);
       part(-2.66,.25,.88*s,.11,.19,.36,0xa79b7b);
       part(-1.93,1.36,1.48*s,.064,.064,.56,steel);
       part(-1.96,1.16,1.7*s,.15,.43,.19,soot);
-      part(-1.19,1,1.19*s,1.43,.68,.08,soot);
+      part(-1.19,1,1.19*s,1.43,.68,.08,soot,Paint.Enamel);
+      part(-1.19,1.377,1.239*s,1.68,.051,.062,plate);
+      part(-1.19,.671,1.237*s,1.68,.044,.064,plate);
+      part(-1.13,-.398,1.341*s,1.49,.09,.22,plate);
+      part(1.36,-.137,1.246*s,1.41,.054,.057,plate);
       part(-.74,1,1.26*s,.11,.78,.11,tint);
       part(-1.21,.04,1.26*s,1.6,.81,.11,tint);
       part(-.61,.21,1.34*s,.31,.064,.08,steel);

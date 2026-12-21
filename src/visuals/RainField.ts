@@ -130,13 +130,13 @@ const vertex = `
     } else {
       // The slant, trail and perspective width vary with drop velocity.
       vec3 velocity = vec3(slant.x*uWind,-1.,slant.y*uWind);
-      p -= velocity*position.y*(.148+.375*size);
+      p -= velocity*position.y*(.153+.444*size);
       view = viewMatrix * vec4(p,1.);
       vec2 axis = normalize((mat3(viewMatrix)*velocity).xy+vec2(.0001));
-      float width = .004+.004*size + .0013*max(0.,-view.z);
+      float width = .0034+.004*size + .00154*max(0.,-view.z);
       view.xy += vec2(axis.y,-axis.x)*position.x*width;
       vMark = vec3(position.xy,-1.);
-      vAlpha *= (.193+.408*size);
+      vAlpha *= (.211+.457*size);
     }
     gl_Position = projectionMatrix * view;
   }

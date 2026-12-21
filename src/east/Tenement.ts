@@ -206,6 +206,31 @@ export class Tenement {
             plaster*=mix(vec3(1.),vec3(.21,.29,.32),w.damp);
             plaster=mix(plaster,vec3(.34,.34,.293),.54*w.chalk);
             diffuseColor.rgb=mix(plaster,w.leaves,w.ivy);
+          }
+          // Both maintenance vehicles share the wall draw. Limit the rain
+          // streaks and broken reflected skyline to their two cab bays.
+          vec3 cab=vWeatherPosition;
+          if(vSurfacePaint>3.5 && cab.y<3.71 && cab.x>108.85 && cab.x<119.58 &&
+            (abs(cab.z-17.24)<2.9 || abs(cab.z-28.98)<3.1)) {
+            vec2 plate=vec2(cab.x+.72*cab.z,cab.y);
+            vec4 scum=texture2D(uPigment,plate*vec2(.46,1.25));
+            vec4 stain=texture2D(uPigment,plate*vec2(1.64,.186)+scum.r*.021);
+            float grit=smoothstep(.51,.72,.48*scum.g+.52*stain.r+.23*scum.a);
+            if(vSurfacePaint>4.5) {
+              vec3 eye=normalize(cameraPosition-cab);
+              vec3 dir=reflect(-eye,normalize(vWeatherNormal));
+              float rake=dir.y-.33*dir.x+.12*stain.g;
+              float shard=smoothstep(.03,.07,fract(1.9*rake+.14*stain.r+.24*scum.g));
+              float sky=smoothstep(-.08,.42,rake+.31*(stain.r-.5));
+              vec3 window=vec3(.124,.189,.229)*(.19+.45*sky+.27*scum.r);
+              totalEmissiveRadiance+=window*waRockSky*(.29+shard*.82)*(1.-.52*grit);
+              diffuseColor.rgb*=.52;
+            } else {
+              float paint=smoothstep(.025,.16,max(diffuseColor.r,diffuseColor.g));
+              diffuseColor.rgb*=.69+.46*stain.r+.31*scum.g;
+              diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.173,.069,.036),grit*paint*.63);
+              totalEmissiveRadiance+=waRockSky*vec3(.029,.039,.049)*(.41+.59*scum.g)*paint;
+            }
           }`);
     };
   }

@@ -99,6 +99,17 @@ export const shallowWater = `
     return falloff * (1.-smoothstep(width-blur,width+blur,lateral+.11*(grain-.5)))
                    * (1.-smoothstep(2.6,5.6,range));
   }
+  // The contact disc is on the physics floor. A film, a paving tile
+  // or the very edge of a rail can sit just above it. Recover the small
+  // patch of shade at boot level, only while the feet touch this surface.
+  float wetContact(vec3 point) {
+    if (wetActor.w<.5) return 0.;
+    vec3 d=wetActor.xyz-point;
+    float ground=1.-smoothstep(.075,.32,abs(d.y));
+    vec2 q=d.xz*vec2(1.,1.22);
+    float r2=dot(q,q);
+    return ground*(.55*exp(-8.2*r2)+.28*exp(-1.7*r2));
+  }
   float footWake(vec2 point, out vec2 normalChange) {
     normalChange = vec2(.0);
     float crest = 0.;
