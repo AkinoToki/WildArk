@@ -124,6 +124,7 @@ export class AtmosphereController {
   addTreeline(spring: THREE.BufferGeometry) { this.scene.add(this.backdrop.treeline(spring)); }
   get skyUniforms() { return this.backdrop.uniforms; }
   get optics() { return this.backdrop.optics; }
+  get windbreak() { return this.backdrop.windbreak; }
   get skyline() { return this.backdrop.skyline; }
   private starMat!: THREE.ShaderMaterial;
   private starPoints!: THREE.Points;

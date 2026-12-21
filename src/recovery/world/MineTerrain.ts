@@ -67,8 +67,18 @@ export function addCanal(group: THREE.Group, rock: THREE.Material, water: THREE.
   roof.name = '湿润凿岩拱顶';
   const header = new THREE.Mesh(new THREE.BoxGeometry(7.95, 1.09, .56), rock);
   header.position.set(53, -.55, -15.99);
-  const cover = new THREE.Mesh(new THREE.BoxGeometry(7.95, .38, 10.79), rock);
-  cover.position.set(53, -.34, -21.15);
+  // A continuous rock shell behind the sculpted surfaces closes the
+  // shoulder of the arch. It also blocks the directional light on dynamic
+  // props, even if a distant surface building is outside the camera.
+  const shell = [
+    new THREE.BoxGeometry(17.8,.38,30.6).translate(53,-.34,-30.96),
+    new THREE.BoxGeometry(17.8,8.6,.38).translate(53,-4.35,-46.07),
+    ...[44.29,61.71].map(x=>new THREE.BoxGeometry(.38,8.6,36).translate(x,-4.35,-28.14)),
+  ];
+  const cover = new THREE.Mesh(mergeGeometries(shell), rock);
+  for (const piece of shell) piece.dispose();
+  cover.name = '矿井覆岩与背墙';
+  cover.castShadow = true;
   group.add(roof, header, cover);
   for (const side of [-1, 1]) {
     const wall = new THREE.Mesh(patch(61, 8, (u, v) => {

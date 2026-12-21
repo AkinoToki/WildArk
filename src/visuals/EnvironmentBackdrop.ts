@@ -274,6 +274,8 @@ export class EnvironmentBackdrop {
   readonly reflectionScene = new THREE.Scene();
   readonly uniforms = skyUniforms(this.optics);
 
+  readonly windbreak: THREE.Group;
+
   constructor(scene: THREE.Scene, sun: THREE.DirectionalLight) {
     this.skyline = addRuinedSkyline(scene, this.uniforms);
     const sky = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 12), new THREE.ShaderMaterial({
@@ -327,7 +329,9 @@ export class EnvironmentBackdrop {
       uniforms: this.uniforms, vertexShader, fragmentShader: ridgesFragment, side: THREE.DoubleSide,
     }));
     reflectInLake(ridges);
-    scene.add(ridges, shelves, cliffSwifts(this.uniforms), createWindbreak(this.uniforms));
+    const swifts = cliffSwifts(this.uniforms);
+    this.windbreak = createWindbreak(this.uniforms);
+    scene.add(ridges, shelves, swifts, this.windbreak);
     const mist = new THREE.ShaderMaterial({
       uniforms: this.uniforms, vertexShader, fragmentShader: mistFragment,
       side: THREE.BackSide, transparent: true, depthWrite: false,

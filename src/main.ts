@@ -32,6 +32,7 @@ import { ValleyPlants } from './visuals/ValleyPlants';
 import { GrassFire } from './visuals/GrassFire';
 import * as THREE from 'three';
 import { ContactShade } from './visuals/ContactShade';
+import { MineAperture } from './visuals/MineAperture';
 import { createRuinBelt } from './visuals/RuinBelt';
 import './ui/styles.css';
 import { EnergyCircuit } from './arts/EnergyCircuit';
@@ -148,12 +149,18 @@ async function bootstrap(): Promise<void> {
     east?.streetWater.update(dt,player.group.visible ? player.group.position : null,!hud.isTitleVisible());
     rainField.update(dt,view,weather.state,highEffects);
     falls.update(dt,view,weather.state);
-    if (bloom) {
-      water.reflection.capture(renderer, scene, view);
-      bloom.render(renderer, scene, view, atmosphere.sunLight, speed);
-    } else {
-      renderer.render(scene, view);
-      if (speed >= .01) (fringe ??= new SpeedFringe()).render(renderer, speed);
+    const covered = recovery?.bridge.getCaveObjects() && aperture.enclosed(view);
+    if (covered) aperture.hide();
+    try {
+      if (bloom) {
+        water.reflection.capture(renderer, scene, view);
+        bloom.render(renderer, scene, view, atmosphere.sunLight, speed);
+      } else {
+        renderer.render(scene, view);
+        if (speed >= .01) (fringe ??= new SpeedFringe()).render(renderer, speed);
+      }
+    } finally {
+      if (covered) aperture.restore();
     }
     redraw = false;
     if (!painted) {
@@ -246,6 +253,9 @@ async function bootstrap(): Promise<void> {
     reflectInLake(light);
   }
   scene.add(foliage.group, plants.group, grassFire.mesh, belt);
+  const aperture = new MineAperture([
+    atmosphere.windbreak, falls.root, belt, foliage.group, plants.group, grassFire.mesh, water.group,
+  ]);
 
   const arena = new SandboxArena(scene, physics, mats);
   foliage.shadeStructures(addRouteVerge(scene,mats));
@@ -287,6 +297,7 @@ async function bootstrap(): Promise<void> {
     eastLoading=true;
     void import('./east/EastLine').then(({EastLine})=>{
       east=new EastLine(physics,mats,characterLoader,atmosphere.skyUniforms);
+      aperture.add(east.root);
     }).catch(error=>{
       console.error('East line unavailable',error);
       hud.pushLog('未能载入东线旧城，请刷新后重试');

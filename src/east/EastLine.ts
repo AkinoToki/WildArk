@@ -52,7 +52,7 @@ function fixedPlan(bodies:SandboxBody[]) {
 
 export class EastLine {
   readonly streetWater=streetWater;
-  private readonly root=new T.Group();
+  readonly root=new T.Group();
   private readonly windows={value:0};
   private readonly shore;
   private readonly spill;

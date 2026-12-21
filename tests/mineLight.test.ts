@@ -1,4 +1,4 @@
-import { Group, InstancedMesh, Matrix4, Mesh, ShaderMaterial, Vector3 } from 'three';
+import { Group, InstancedMesh, Matrix4, Mesh, Raycaster, ShaderMaterial, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { addMineBridge } from '../src/recovery/world/MineBridge';
 import { buildQuartz } from '../src/recovery/world/MineQuartz';
@@ -33,6 +33,26 @@ describe('pump gallery', () => {
     for (let i=0; i<p.count; i++) gap = Math.min(gap,deckY(p.getZ(i))-p.getY(i));
     expect(gap).toBeGreaterThan(.5);
     expect(gap).toBeLessThan(.65);
+    disposeYardParts(group);
+  });
+
+  it('occludes direct sun through the vault and leaves the open cut in daylight', () => {
+    const group = new Group();
+    addCanal(group, rockMaterial(false), canalMaterial());
+    const shell = group.getObjectByName('矿井覆岩与背墙') as Mesh;
+    group.updateMatrixWorld();
+    expect(shell.castShadow).toBe(true);
+    const ray=new Raycaster();
+    // Noon, evening and moonlight from the three sky presets.
+    for (const source of [[-54,39,-51],[-38,19,-68],[29,20,-72]]) {
+      const direction=new Vector3().fromArray(source).normalize();
+      for(const [x,y,z] of [[53.2,-4,-18],[54,-6,-29],[48,-6,-37],[57,-6,-41]]) {
+        ray.set(new Vector3(x,y,z),direction);
+        expect(ray.intersectObject(shell,false).length).toBeGreaterThan(0);
+      }
+    }
+    ray.set(new Vector3(53,-1.2,-9),new Vector3(0,1,0));
+    expect(ray.intersectObject(shell,false)).toHaveLength(0);
     disposeYardParts(group);
   });
 
