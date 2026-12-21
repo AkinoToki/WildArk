@@ -87,7 +87,7 @@ interface MachineMeshHandle {
  * tailBin, outBin, belts) with real status LEDs, spinning augers, and moving belt parcels.
  */
 export class FactoryYard {
-  private readonly root = new THREE.Group();
+  readonly root = new THREE.Group();
   private readonly machineGroup = new THREE.Group();
   private readonly handles = new Map<string, MachineMeshHandle>();
   private readonly cellByMesh = new Map<THREE.Object3D, FactoryCell>();

@@ -12,10 +12,15 @@ export class MineAperture {
   private readonly projection = new Matrix4();
   private readonly frustum = new Frustum();
   private readonly hidden: Object3D[] = [];
+  private fixedSurface: Object3D[] = [];
 
   constructor(private readonly outside: Object3D[]) {}
 
   add(group: Object3D) { this.outside.push(group); }
+
+  // Fixed actors are re-created on arena resets. Replace their references
+  // together, never retain the previous world or touch simulation state.
+  setFixedSurface(groups:Object3D[]) { this.fixedSurface=groups; }
 
   enclosed(view: PerspectiveCamera) {
     const { x, y, z } = view.position;
@@ -28,8 +33,13 @@ export class MineAperture {
   }
 
   // Keep the existing state of groups already hidden by their own LOD.
-  hide() {
-    for (const group of this.outside) {
+  hide(deep=false) {
+    this.hideGroups(this.outside);
+    if(deep)this.hideGroups(this.fixedSurface);
+  }
+
+  private hideGroups(groups:Object3D[]) {
+    for (const group of groups) {
       if (!group.visible) continue;
       group.visible = false;
       this.hidden.push(group);

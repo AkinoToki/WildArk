@@ -50,7 +50,7 @@ export class SandboxArena {
   private scene: THREE.Scene;
   private physics: PhysicsWorld;
   private mats: ProceduralMaterialSet;
-  private decorGroup = new THREE.Group();
+  readonly decorGroup = new THREE.Group();
 
   private turretPos = new THREE.Vector3(-26, 2.2, 26);
   private turretBody?: SandboxBody;

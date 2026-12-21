@@ -151,7 +151,7 @@ async function bootstrap(): Promise<void> {
     rainField.update(dt,view,weather.state,highEffects);
     falls.update(dt,view,weather.state);
     const covered = recovery?.bridge.getCaveObjects() && aperture.enclosed(view);
-    if (covered) aperture.hide();
+    if (covered) aperture.hide(view.position.x>70 && view.position.y< -3);
     try {
       if (bloom) {
         water.reflection.capture(renderer, scene, view);
@@ -259,7 +259,8 @@ async function bootstrap(): Promise<void> {
   ]);
 
   const arena = new SandboxArena(scene, physics, mats);
-  foliage.shadeStructures(addRouteVerge(scene,mats));
+  const verge=addRouteVerge(scene,mats);
+  foliage.shadeStructures(verge);
   const enemies = new FieldEnemies(physics);
   const loadGuard = async () => (await characterLoader.loadAsync(await modelUrl(guardUrl))).scene;
   const loadSlug = async () => (await characterLoader.loadAsync(await modelUrl(slugUrl))).scene;
@@ -365,6 +366,15 @@ async function bootstrap(): Promise<void> {
     camps?.sync(true);
     physics.world.updateSceneQueries();
     water.reset();
+    // Only the sealed 04 chamber can suppress these surface draws. Keep
+    // simulated actors, loose materials, ore and the cave itself untouched.
+    const surface:THREE.Object3D[]=[arena.decorGroup,verge,beacon.group,bridge.group];
+    if(recovery)surface.push(recovery.yard.root,recovery.factoryYard.root,recovery.garden.root,recovery.channel.view.bed);
+    for(const {body,mesh,state} of physics.bodies){
+      if(mesh.parent===scene && body.isFixed() && body.translation().y>=0 &&
+        !state.traits.has('MovableBody') && !state.traits.has('CombatUnit'))surface.push(mesh);
+    }
+    aperture.setFixedSurface(surface);
     for (const { state, mesh } of physics.bodies) {
       foliage.shadeStructures(mesh);
       if (mesh.position.x < -10 && (state.traits.has('ClimbableWall') || state.traits.has('Buoyant'))) {

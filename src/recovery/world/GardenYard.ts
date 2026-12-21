@@ -87,7 +87,7 @@ function signAtlas(): THREE.CanvasTexture | null {
 /** S3 nursery beyond the service yard. Simulation time and stocks are owned by
  * RecoveryController. Only swaying plants, bees, water and fire use frame time. */
 export class GardenYard {
-  private readonly root = new THREE.Group();
+  readonly root = new THREE.Group();
   private readonly painted = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .86 });
   private readonly soilMaterial = new THREE.MeshStandardMaterial({ color: 0x826452, roughness: 1 });
   private readonly furrowMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });

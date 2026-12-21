@@ -5,6 +5,17 @@ import { frameVista, ruinVistas } from '../src/visuals/VistaCamera';
 
 describe('shaft visibility', () => {
   const cave = new MineAperture([]);
+  it('only masks surface installations deep underground and forgets the old reset generation',()=>{
+    const old=new Group(),lamp=new Group(),alreadyHidden=new Group(),cave=new MineAperture([]);
+    alreadyHidden.visible=false;
+    cave.setFixedSurface([old]);
+    cave.hide();expect(old.visible).toBe(true);cave.restore();
+    cave.hide(true);expect(old.visible).toBe(false);cave.restore();
+    cave.setFixedSurface([lamp,alreadyHidden]);cave.hide(true);
+    expect([old.visible,lamp.visible,alreadyHidden.visible]).toEqual([true,false,false]);
+    cave.restore();
+    expect([old.visible,lamp.visible,alreadyHidden.visible]).toEqual([true,true,false]);
+  });
   it('retains the surface when looking back at the entrance or standing above it', () => {
     const view = new PerspectiveCamera(62,16/9,.1,320);
     view.position.set(52,-3.1,-18);

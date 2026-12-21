@@ -1,5 +1,7 @@
 import { buildMineAnnex } from './MineAnnex';
 import * as T from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import type { Sign } from './MineConstruction';
 import type { PhysicsWorld,SandboxBody } from '../../physics/PhysicsWorld';
 import { PaintedBatch } from './PaintedBatch';
 import { disposeYardParts } from './YardFinish';
@@ -22,10 +24,13 @@ const signs=[
   ['C2','东卷筒','BRAKE   /   02'],['E1','进水阀','INLET   /   STOP'],
   ['E2','排水口','OUTLET   /   THAW'],
 ];
-function wayfinding(root:T.Group) {
-  if (typeof document==='undefined') return ()=>{};
+// All four occupied galleries share one atlas for this mine's lifetime.
+// Batch only within the parent so portal visibility and transforms stay local.
+function wayfinding() {
+  const empty={place:(_root:T.Group):Sign=>()=>{},finish:()=>{}};
+  if (typeof document==='undefined') return empty;
   const c=document.createElement('canvas');c.width=768;c.height=128*signs.length;
-  const ctx=c.getContext('2d'); if(!ctx)return ()=>{};
+  const ctx=c.getContext('2d'); if(!ctx)return empty;
   signs.forEach(([n,title,line],i)=>{
     const y=i*128;
     ctx.fillStyle='#152831';ctx.fillRect(0,y,768,128);
@@ -37,12 +42,26 @@ function wayfinding(root:T.Group) {
   const map=new T.CanvasTexture(c);map.colorSpace=T.SRGBColorSpace;map.anisotropy=4;
   const m=new T.MeshBasicMaterial({map,fog:false,toneMapped:false});
   m.addEventListener('dispose',()=>map.dispose());
-  return (i:number,x:number,y:number,z:number,ry:number,w:number)=>{
-    const g=new T.PlaneGeometry(w,w/6),uv=g.attributes.uv;
-    for(let j=0;j<uv.count;j++)uv.setY(j,1-(i+1-uv.getY(j))/signs.length);
-    const plaque=new T.Mesh(g,m);plaque.position.set(x,y,z);plaque.rotation.y=ry;
-    root.add(plaque);
-  };
+  const groups=new Map<T.Group,T.PlaneGeometry[]>();
+  function place(root:T.Group):Sign {
+    return (i,x,y,z,ry,w)=>{
+      const g=new T.PlaneGeometry(w,w/6),uv=g.attributes.uv;
+      for(let j=0;j<uv.count;j++)uv.setY(j,1-(i+1-uv.getY(j))/signs.length);
+      if(!groups.has(root))groups.set(root,[]);
+      groups.get(root)!.push(g.rotateY(ry).translate(x,y,z));
+    };
+  }
+  function finish(){
+    for(const [root,planes] of groups){
+      const mesh=new T.Mesh(mergeGeometries(planes),m);
+      mesh.name='04 · 检修标牌';
+      mesh.matrixAutoUpdate=false;
+      root.add(mesh);
+      for(const g of planes)g.dispose();
+    }
+    groups.clear();
+  }
+  return {place,finish};
 }
 
 function sledMesh() {
@@ -64,7 +83,7 @@ function sledMesh() {
 export function buildDeepMine(w:PhysicsWorld,time:T.IUniform<number>) {
   const root=new T.Group(),approach=new T.Group(),hall=new T.Group(),rig=new T.Group();
   root.name='04 · 沉星采掘场';root.visible=false;root.add(approach,hall);w.scene.add(root);
-  const labels=wayfinding(approach),label=wayfinding(hall);
+  const atlas=wayfinding(),labels=atlas.place(approach),label=atlas.place(hall);
   const solids:SandboxBody[]=[];
   let geom=new PaintedBatch(),lamps=new PaintedBatch();
   function box(x:number,y:number,z:number,a:number,b:number,c:number,tint:number,angle=0) {
@@ -379,7 +398,8 @@ export function buildDeepMine(w:PhysicsWorld,time:T.IUniform<number>) {
     node.matrixAutoUpdate=false;
   }
   root.traverse(freeze);
-  const annex=buildMineAnnex(w,hall,solids,time,wayfinding);
+  const annex=buildMineAnnex(w,hall,solids,time,atlas.place);
+  atlas.finish();
   let disposed=false,loading:Promise<boolean>|undefined;
   function load() {
     if (typeof window==='undefined') return;

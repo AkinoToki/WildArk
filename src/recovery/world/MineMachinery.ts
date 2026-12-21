@@ -1,20 +1,39 @@
 import * as T from 'three';
 import type { PhysicsWorld } from '../../physics/PhysicsWorld';
-import { canResetMine,minePowered,type MineCircuit,basinCapacity } from '../sim/mineCircuit';
+import { minePowered,type MineCircuit,basinCapacity } from '../sim/mineCircuit';
 import type { RecoverySnapshot } from '../sim/types';
 import { batchMesh,ink,steel,plate,rust,brass,ivory,blue,teal,type Construction } from './MineConstruction';
 import { PaintedBatch } from './PaintedBatch';
 import { pitWater } from './QuarryLight';
 
 const pi=Math.PI;
-function indicator(root:T.Group,x:number,y:number,z:number,width:number,rot=0) {
-  const m=new T.MeshBasicMaterial({fog:false,toneMapped:false});
-  const lens=new T.Mesh(new T.BoxGeometry(width,.17,.12),m);
-  lens.position.set(x,y,z);lens.rotation.y=rot;root.add(lens);
-  return (active:boolean,busy=false)=>m.color.setHex(active?0x6cffe2:busy?0x85dcff:0xffa436);
+// One draw per moving reference frame. A colour upload is only needed
+// on state transitions, not on every tick of a fully stationary lamp.
+function signals(root:T.Group) {
+  const group=new T.InstancedMesh(new T.BoxGeometry(1,.17,.12),
+    new T.MeshBasicMaterial({fog:false,toneMapped:false}),12);
+  group.name='04 · 设备指示灯';
+  group.count=0;
+  group.matrixAutoUpdate=false;
+  root.add(group);
+  const tint=new T.Color();
+  return (x:number,y:number,z:number,width:number,rot=0)=>{
+    const index=group.count++;
+    const m=new T.Matrix4().makeRotationY(rot).scale(new T.Vector3(width,1,1)).setPosition(x,y,z);
+    group.setMatrixAt(index,m);
+    let last=-1;
+    return (active:boolean,busy=false)=>{
+      const hex=active?0x6cffe2:busy?0x85dcff:0xffa436;
+      if(last===hex)return;
+      group.setColorAt(index,tint.setHex(hex));
+      group.instanceColor!.needsUpdate=true;
+      last=hex;
+    };
+  };
 }
+type Signal=ReturnType<typeof signals>;
 
-function brake(a:Construction,root:T.Group,x:number,index:number) {
+function brake(indicator:Signal,a:Construction,root:T.Group,x:number,index:number) {
   const {box,pipe,placard,bar}=a;
   const y=-10.18,z=-40.25;
   box(x,-11.8,z,4.68,.41,3.93,ink);
@@ -30,7 +49,7 @@ function brake(a:Construction,root:T.Group,x:number,index:number) {
   }
   box(x,y+1.95,z,4.03,.25,1.94,ink);
   placard(17+index,x,y+2.54,z+.85,0,3.82);
-  const light=indicator(root,x,y+1.93,z+1.011,3.8);
+  const light=indicator(x,y+1.93,z+1.011,3.8);
   const reel=new PaintedBatch();
   reel.add('round',steel,0,0,0,2.08,1.44,2.08,0,pi/2);
   for(let i=0;i<7;i++)reel.add('round',i%2===0?ink:steel,0,0,-.69+i*.158,2.29,.13,2.29,0,pi/2);
@@ -51,7 +70,7 @@ function brake(a:Construction,root:T.Group,x:number,index:number) {
   };
 }
 
-function pump(a:Construction,root:T.Group,c:MineCircuit,time:T.IUniform<number>) {
+function pump(indicator:Signal,a:Construction,root:T.Group,c:MineCircuit,time:T.IUniform<number>) {
   const {box,pipe,placard}=a;
   for(const x of [141,151]){
     const fill=x===141,color=fill?blue:rust;
@@ -77,8 +96,8 @@ function pump(a:Construction,root:T.Group,c:MineCircuit,time:T.IUniform<number>)
   const gauge=new T.Mesh(new T.BoxGeometry(.44,1,.099),new T.MeshBasicMaterial({color:0x68def6,fog:false}));
   gauge.position.set(145.93,-25.3,16.24);
   root.add(gauge);
-  const inletLamp=indicator(root,141,-23.61,14.86,3.99);
-  const outletLamp=indicator(root,151,-23.61,14.86,3.99);
+  const inletLamp=indicator(141,-23.61,14.86,3.99);
+  const outletLamp=indicator(151,-23.61,14.86,3.99);
   const gate=new PaintedBatch(),disc=new PaintedBatch(),plug=new PaintedBatch();
   for(let i=0;i<8;i++){
     const t=i*pi/4;
@@ -141,7 +160,7 @@ function extension(w:PhysicsWorld,a:Construction,root:T.Group,z:number,dir:numbe
   };
 }
 
-function crossingGate(a:Construction,root:T.Group,y:number,z:number) {
+function crossingGate(indicator:Signal,a:Construction,root:T.Group,y:number,z:number) {
   const latch=a.collider(103,y+.51,z,4.13,1.02,.16,'检修桥止步栏');
   const beam=new PaintedBatch();
   beam.add('box',brass,0,0,0,4.08,.23,.15);
@@ -153,7 +172,7 @@ function crossingGate(a:Construction,root:T.Group,y:number,z:number) {
   const lenses=[-1,1].map(s=>{
     a.box(103+s*2.02,y+.59,z,.26,1.18,.28,ink);
     a.box(103+s*2.02,y+1.12,z,.31,.18,.36,brass);
-    return indicator(root,103+s*2.02,y+1.29,z,.25);
+    return indicator(103+s*2.02,y+1.29,z,.25);
   });
   return (c:MineCircuit)=>{
     if(latch.collider.isEnabled()===c.open)latch.collider.setEnabled(!c.open);
@@ -163,7 +182,7 @@ function crossingGate(a:Construction,root:T.Group,y:number,z:number) {
   };
 }
 
-function substation(a:Construction,root:T.Group) {
+function substation(indicator:Signal,a:Construction,root:T.Group,c:MineCircuit) {
   const {solid,box,pipe,placard}=a;
   solid(105.34,-21.21,-9,1.35,1.58,3.27,'井心联锁台',ink);
   box(105.27,-20.44,-9,1.5,.21,3.55,ivory);
@@ -185,19 +204,19 @@ function substation(a:Construction,root:T.Group) {
     box(105.22,-21.13,z,1.57,1.71,.133,plate);
     box(105.22,-20.78,z,1.61,.28,.153,brass);
   }
-  const lamps=[-10,-9,-8].map(z=>indicator(root,104.89,-20.05,z,.64,-pi/2));
+  const lamps=[-10,-9,-8].map(z=>indicator(104.89,-20.05,z,.64,-pi/2));
   const lever=new PaintedBatch();
   for(const z of [-.23,.23])lever.add('round',ink,0,.35,z,.084,.77,.084);
   lever.add('round',brass,0,.71,0,.18,.86,.18,0,pi/2);
   const arm=batchMesh(lever);arm.position.set(104.7,-20.5,-9);root.add(arm);
-  const strip=indicator(root,104.55,-21.63,-9,.73,-pi/2);
+  const strip=indicator(104.55,-21.63,-9,.73,-pi/2);
   return (s:RecoverySnapshot)=>{
     lamps[0](!!s.sample04);lamps[1](!!s.brake04);lamps[2](!!s.drain04);
-    arm.rotation.z=minePowered(s)?1.35:.26;strip(minePowered(s),canResetMine(s));
+    arm.rotation.z=minePowered(s)?1.35:.26;strip(minePowered(s),c.open);
   };
 }
 
-function cage(w:PhysicsWorld,a:Construction,root:T.Group) {
+function cage(indicator:Signal,w:PhysicsWorld,a:Construction,root:T.Group) {
   const {box,pipe,solid,placard,glow}=a;
   const carrier=new T.Group();carrier.name='D · 回程货梯';root.add(carrier);
   const frame=new PaintedBatch();
@@ -235,7 +254,7 @@ function cage(w:PhysicsWorld,a:Construction,root:T.Group) {
   frame.add('box',ink,2.26,1.43,0,.14,.94,1.46);
   frame.add('box',brass,2.17,1.21,0,.13,.17,.55);
   carrier.add(batchMesh(frame));
-  const panel=indicator(carrier,2.165,1.63,0,1.24,-pi/2),light=indicator(root,157.82,-16.65,-12,3.98,-pi/2);
+  const panel=signals(carrier)(2.165,1.63,0,1.24,-pi/2),light=indicator(157.82,-16.65,-12,3.98,-pi/2);
   let last=-1;
   return (s:RecoverySnapshot,rise:number)=>{
     panel(minePowered(s));light(minePowered(s));
@@ -250,11 +269,12 @@ function cage(w:PhysicsWorld,a:Construction,root:T.Group) {
 
 export function mechanismView(w:PhysicsWorld,a:Construction,b:Construction,rim:T.Group,east:T.Group,
   c:MineCircuit,time:T.IUniform<number>){
-  const left=brake(b,east,141,0),right=brake(b,east,151,1);
-  const pool=pump(b,east,c,time);
+  const westLights=signals(rim),eastLights=signals(east);
+  const left=brake(eastLights,b,east,141,0),right=brake(eastLights,b,east,151,1);
+  const pool=pump(eastLights,b,east,c,time);
   const north=extension(w,a,rim,-16,-1),south=extension(w,a,rim,-2,1);
-  const reset=substation(a,rim),lift=cage(w,b,east);
-  const gateN=crossingGate(a,rim,-12,-36.26),gateS=crossingGate(a,rim,-22,1.23);
+  const reset=substation(westLights,a,rim,c),lift=cage(eastLights,w,b,east);
+  const gateN=crossingGate(westLights,a,rim,-12,-36.26),gateS=crossingGate(westLights,a,rim,-22,1.23);
   return {
     show(s:RecoverySnapshot,rise=0) {
       left(c);right(c);pool(s);reset(s);lift(s,rise);

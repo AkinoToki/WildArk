@@ -28,7 +28,7 @@ function stdMat(
  * oxidized copper piping, and crisp cyan gauges. Zero extra point lights.
  */
 export class ServiceYard {
-  private readonly root = new THREE.Group();
+  readonly root = new THREE.Group();
   private readonly obstacles: SandboxBody[] = [];
 
   // Dynamic visual handles driven exclusively by real sim state
