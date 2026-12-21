@@ -189,6 +189,11 @@ export class ArtsCaster {
 
   private castTier2(): void {
     const player = this.player;
+    const {dir,hit,cube,vine}=aimCast(player.physics, player.camera, true, player.activePhase);
+    if (cube===null || vine===null) {
+      player.onCastEffect?.('这里净空不足，换一处开阔位置',player.activePhase);
+      return;
+    }
     if (!player.energy.trySpend(player.activePhase, 't2')) {
       player.onCastEffect?.(`技力不足　蓄力需要 ${player.energy.getCost(player.activePhase,'t2')} SP`, player.activePhase);
       return;
@@ -197,7 +202,6 @@ export class ArtsCaster {
     player.castTimer = .24;
     player.swingTimer = 0;
     player.sound.playCast(player.activePhase, true);
-    const { dir, hit } = aimCast(player.physics, player.camera, true, player.activePhase);
     const cfg = PHASE_CONFIGS[player.activePhase];
     if (!hit) return;
     player.onCastHit?.(hit.point, player.activePhase, true);
@@ -220,7 +224,7 @@ export class ArtsCaster {
           dir
         );
       } else {
-        player.physics.spawnIceCube(hit.point);
+        player.physics.spawnIceCube(hit.point,cube);
       }
     } else if (player.activePhase === 'kinetic') {
       if (hit.body && (hit.body.state.traits.has('MovableBody') || hit.body.state.traits.has('CombatUnit'))) {

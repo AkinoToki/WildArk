@@ -119,7 +119,7 @@ export class CastPreview {
     // Match spawnIceCube's initial box, before buoyancy/settling.
     const size = 1.65, half = floe ? FLOE_HALF : size*.5, height = floe ? FLOE_DEPTH/2 : half;
     const {x,z} = floe ?? hit;
-    const y = floe ? floe.y : Math.max(hit.y + size*.55, this.physics.waterBounds.surfaceY+.3);
+    const y = floe ? floe.y : hit.y;
     const v = this.corners;
     for (let i=0;i<8;i++) {
       v[i].set(x+(i&1 ? half:-half), y+(i&2 ? height:-height), z+(i&4 ? half:-half));
@@ -141,7 +141,6 @@ export class CastPreview {
 
   private ladder(hit: V, normal: V, height: number) {
     const base = this.c.copy(hit);
-    base.y = Math.max(.1, hit.y - 1.2);
     const step = this.d.crossVectors(up,normal).normalize();
     base.addScaledVector(normal,.17);
     for (const offset of [-.45,.45]) {
@@ -174,7 +173,7 @@ export class CastPreview {
     const phase = player.activePhase;
     const heavy = player.chargeRatio >= HIGH_ART_THRESHOLD;
     if (!player.energy.canAfford(phase,heavy ? 't2':'t1')) return;
-    const {dir,hit,water,floe} = aimCast(this.physics,camera,heavy,phase);
+    const {dir,hit,water,floe,cube,vine} = aimCast(this.physics,camera,heavy,phase);
     const brace = !heavy && phase === 'bio'
       ? this.physics.planGroundBrace?.(player.position, hit, player.locomotion === 'dodging') : undefined;
     const pending = phase === 'bio' ? this.physics.pendingTetherTarget : null;
@@ -196,7 +195,11 @@ export class CastPreview {
       const wet = this.physics.isInWater(point);
       const center = point.clone().addScaledVector(normal,.115);
       if (wet) center.y = Math.max(center.y,this.physics.waterBounds.surfaceY+.12);
-      if (phase === 'thermal') {
+      if (cube===null || vine===null) {
+        this.label='空间不足';
+        this.blocked=true;
+        this.ring(center,normal,.4);
+      } else if (phase === 'thermal') {
         this.label = heavy ? '炎爆' : traits?.has('Meltable') ? '融冰' :
           !traits?.has('Flammable') && !unit && this.physics.climate.canSteam(point) ? '蒸汽升流' : '引燃';
         this.ring(center,normal,heavy ? PHASE_CONFIGS.thermal.t2.explosionRadius ?? 5.5 : 1.65);
@@ -212,7 +215,7 @@ export class CastPreview {
           this.label = body?.isIceFloe ? '已结冰' : '空间不足';
         } else if ((heavy && !unit) || floe) {
           this.label = !heavy && water ? '浮冰' : '造冰';
-          this.iceBox(point, floe ?? undefined);
+          this.iceBox(cube ?? point, floe ?? undefined);
         } else if (body && unit) {
           this.label = heavy ? '冻结' : '寒冷';
           this.anchor(body);
@@ -238,7 +241,7 @@ export class CastPreview {
         this.line(this.a,center,1.2,.9);
       } else if (heavy && wall && traits?.has('ClimbableWall')) {
         this.label = '藤梯';
-        this.ladder(point,normal,10);
+        if (vine) this.ladder(vine.base,normal,vine.height);
       } else if (body && traits?.has('Mechanical')) {
         this.label = '卡停';
         this.anchor(body);
@@ -255,7 +258,7 @@ export class CastPreview {
         }
       } else if (heavy && wall) {
         this.label = '藤梯';
-        this.ladder(point,normal,8.5);
+        if (vine) this.ladder(vine.base,normal,vine.height);
       } else {
         this.label = unit ? '束缚' : '复绿';
         this.ring(center,normal,heavy ? 4.8:3);

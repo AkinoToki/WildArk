@@ -11,7 +11,8 @@ import { createArcPulse, releaseArcPulse, updateArcPulse } from '../visuals/ArcP
 import type { ImpactEvent } from '../core/ImpactEvent';
 import { buildIceFloe } from '../visuals/IceFloe';
 import { ICE_SIZE, solidFrost } from '../visuals/IceCube';
-import { FLOE_HALF, FLOE_DEPTH } from './IcePlacement';
+import { inMine } from './MineVolume';
+import { FLOE_HALF, FLOE_DEPTH, raisedCenter, vineSite } from './IcePlacement';
 import type { WeatherState } from '../core/Weather';
 import { FieldClimate } from './FieldClimate';
 import { MeadowReactions } from './MeadowReactions';
@@ -367,7 +368,7 @@ export class PhysicsWorld {
 
   public isInWater(pos: THREE.Vector3): boolean {
     const w = this.waterBounds;
-    return pos.x >= w.minX && pos.x <= w.maxX && pos.z >= w.minZ && pos.z <= w.maxZ && pos.y <= w.surfaceY + 0.35;
+    return pos.y >= w.surfaceY - 2.2 && pos.x >= w.minX && pos.x <= w.maxX && pos.z >= w.minZ && pos.z <= w.maxZ && pos.y <= w.surfaceY + 0.35;
   }
 
   public reactMeadow(phase: PhaseId, point: THREE.Vector3, radius: number): number {
@@ -468,10 +469,8 @@ export class PhysicsWorld {
     return floe;
   }
 
-  public spawnIceCube(pos: THREE.Vector3): SandboxBody {
+  public spawnIceCube(pos: THREE.Vector3, spawnPos=raisedCenter(pos)): SandboxBody {
     const size = ICE_SIZE;
-    const spawnPos = pos.clone();
-    spawnPos.y = Math.max(spawnPos.y + size * 0.55, this.waterBounds.surfaceY + 0.3);
 
     const sb = this.addDynamicBox(
       spawnPos,
@@ -494,9 +493,11 @@ export class PhysicsWorld {
   }
 
   public spawnVineLadder(hitPoint: THREE.Vector3, normal: THREE.Vector3, height = 9.5): void {
+    const site=vineSite(this,hitPoint,normal,height);
+    if (!site) return;
+    const basePos=site.base;
+    height=site.height;
     const group = new VineLadderView(height);
-    const basePos = hitPoint.clone();
-    basePos.y = Math.max(0.1, hitPoint.y - 1.2);
     const flatNormal = new THREE.Vector3(normal.x, 0, normal.z).normalize();
     const yaw = Math.atan2(flatNormal.x, flatNormal.z);
     group.position.copy(basePos);
@@ -1271,7 +1272,7 @@ export class PhysicsWorld {
         }
       }
 
-      if (ep.life <= 0 || ep.position.y < -2) {
+      if (ep.life <= 0 || (ep.position.y < -2 && !inMine(ep.position))) {
         releaseArcPulse(ep.mesh);
         this.enemyProjectiles.splice(i, 1);
       } else {

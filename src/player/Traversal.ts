@@ -1,3 +1,4 @@
+import { inMine } from '../physics/MineVolume';
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import type { PhysicsWorld, SandboxBody, VineLadder } from '../physics/PhysicsWorld';
@@ -156,6 +157,13 @@ export class Traversal {
     }
     feet.y -= drop;
     if (feet.y > 0) return false;
+    if (inMine(feet)) {
+      // Keep falling across decks. The sump returns the player to dry ground.
+      if (feet.y > -36.6) return false;
+      feet.set(82,-12,-14);
+      velocity.set(0,0,0);
+      return true;
+    }
     // Allow genuine gravity/jumps in underground spaces that have a real static floor beneath.
     const undergroundFloor = world.castRayAndGetNormal(
       new RAPIER.Ray({ x: feet.x, y: feet.y + STEP, z: feet.z }, DOWN),

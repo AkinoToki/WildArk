@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { PhaseId } from '../arts/types';
 import type { PhysicsWorld, SandboxBody } from '../physics/PhysicsWorld';
-import { floeSite } from '../physics/IcePlacement';
+import { floeSite, cubeSite, vineSite } from '../physics/IcePlacement';
 
 export const HIGH_ART_THRESHOLD = .92;
 
@@ -34,5 +34,12 @@ export function aimCast(physics: PhysicsWorld, camera: THREE.Camera, heavy: bool
     }
   }
   const floe = phase === 'cryo' && water && hit && !heavy ? floeSite(physics,hit.point) : undefined;
-  return { dir, hit, water, floe };
+  const cube = phase==='cryo' && heavy && hit && !(hit.body && takesFrostHit(hit.body))
+    ? cubeSite(physics,hit.point,hit.normal) : undefined;
+  const traits=hit?.body?.state.traits;
+  const wall=traits?.has('ClimbableWall');
+  const vine = phase==='bio' && heavy && hit && Math.abs(hit.normal.y)<.35
+    && (wall || (!traits?.has('MovableBody') && !traits?.has('Mechanical') && !traits?.has('CombatUnit')))
+    ? vineSite(physics,hit.point,hit.normal,wall?10:8.5) : undefined;
+  return { dir, hit, water, floe, cube, vine };
 }

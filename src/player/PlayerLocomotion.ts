@@ -1,3 +1,4 @@
+import { inMine } from '../physics/MineVolume';
 import { southLimit } from '../east/SpillwayPlan';
 import { EAST_WALL, EAST_SEAM } from '../east/Bounds';
 import * as THREE from 'three';
@@ -144,7 +145,7 @@ export class PlayerLocomotion {
       player.velocity.y = THREE.MathUtils.lerp(player.velocity.y, targetVy, 5 * dt);
 
       if (this.traversal.move(player.position, player.velocity, dt, false)) player.flight.refill();
-      player.position.y = Math.max(1.2, Math.min(ceiling+above, player.position.y));
+      if (!inMine(player.position)) player.position.y = Math.max(1.2, Math.min(ceiling+above, player.position.y));
       if (Math.random() < 0.35) {
         const cfg = PHASE_CONFIGS[player.activePhase];
         player.physics.spawnBurst(
