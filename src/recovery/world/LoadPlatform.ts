@@ -3,12 +3,13 @@ import type { PhysicsWorld, SandboxBody } from '../../physics/PhysicsWorld';
 import type { RecoverySnapshot } from '../sim/types';
 
 const origin = new V(81.8,-11.19,-35);
-export const plateCenter = new V(88,-12,-35);
+const plateCenter = new V(88,-12,-35);
 
 /** One reusable rail weight. The operator is a swept capsule, so transfer
  * walking speed to the sled on contact, never to the pressure switch. */
 export class LoadPlatform {
   private sled!:SandboxBody;
+  private readonly counted=new Set<SandboxBody>();
   load=0;
   held=0;
   unlocked=false;
@@ -55,13 +56,14 @@ export class LoadPlatform {
     if (this.unlocked || dt<=0) return false;
     const w=this.physics;
     let load=0;
-    const included=new Set<SandboxBody>();
+    const included=this.counted;
+    included.clear();
     w.world.contactPairsWith(this.plate.collider,col=>{
       const b=w.bodyByHandle.get(col.handle);
       if (!b || included.has(b) || col.isSensor() || b.state.destroyed || b.state.isStasis ||
           !b.body.isDynamic() || !b.state.traits.has('MovableBody') || b.state.traits.has('CombatUnit')) return;
       const pos=b.body.translation(),v=b.body.linvel(),a=b.body.angvel();
-      if (Math.abs(pos.x-88)>2.77 || Math.abs(pos.z+35)>2.46 || pos.y<=-12 ||
+      if (Math.abs(pos.x-plateCenter.x)>2.77 || Math.abs(pos.z-plateCenter.z)>2.46 || pos.y<=plateCenter.y ||
           Math.hypot(v.x,v.y,v.z)>.28 || Math.hypot(a.x,a.y,a.z)>.45) return;
       w.world.contactPair(this.plate.collider,col,(m,flipped)=>{
         if (!m.numSolverContacts() || m.normal().y*(flipped?-1:1)<.86 || included.has(b)) return;

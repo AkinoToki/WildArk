@@ -1057,9 +1057,11 @@ async function bootstrap(): Promise<void> {
     }
     const nearYard = player.position.x >= 36 && player.position.x <= 64 &&
       player.position.z >= -46 && player.position.z <= 22;
+    const downShaft=player.position.x>60 && player.position.y< -3;
+    if (player.position.x>50 && player.position.y< -4) void recovery!.bridge.deep?.load();
     const showRecMonitor = nearYard || codex.tracking === 'recovery' || codex.tracking === 'garden' ||
       !!recovery!.state.bench.activeJob || recovery!.state.pump.lastReason === 'RUNNING';
-    recoveryHud.update(recCandidate, showRecMonitor && !cutaway && !wheelOpen && alive, !hud.isTitleVisible());
+    recoveryHud.update(recCandidate, showRecMonitor && !downShaft && !cutaway && !wheelOpen && alive, !hud.isTitleVisible());
 
     const route = routeState();
     const pin = codex.tracking;
@@ -1081,7 +1083,7 @@ async function bootstrap(): Promise<void> {
     if (astral) astralHud?.update(player,astral,wheelOpen);
     const localLake = !tracking || tracking.id==='lake' || (trial.online && trial.restored<1);
     lakeHud.update(trial, player.position, camera, (localLake || !!cutaway) && !wheelOpen && player.locomotion !== 'defeated', !!cutaway, hudState.yawDeg);
-    contextHint.update(player,!cutaway && !wheelOpen && !snap.aimHeld,astral?.placing && astral.placementValid);
+    contextHint.update(player,!recCandidate && !cutaway && !wheelOpen && !snap.aimHeld,astral?.placing && astral.placementValid);
     draw(elapsed, cutaway, cutaway ? 0 : feedback.speedFeel);
     feedback.restoreCamera(camera);
     queueFrame();

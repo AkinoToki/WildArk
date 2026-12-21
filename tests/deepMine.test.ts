@@ -166,3 +166,27 @@ it('falls across deep decks without snapping to the surface and recovers at the 
   for(let i=0;i<140;i++)if(t.move(feet,v,dt,false))break;
   expect(feet.toArray()).toEqual([82,-12,-14]);
 });
+it('keeps batched architecture in query space and retires its colliders each time the mine is rebuilt',()=>{
+  const find=()=>{
+    w.world.updateSceneQueries();
+    return w.raycast(new V(88,-9,-35),new V(0,-1,0),4)?.body;
+  };
+  const plate=find()!;
+  expect(plate.state.label).toBe('04 号称重台');
+  expect(w.bodies).toContain(plate);
+  expect(plate.staticShell).toBe(true);
+  expect(plate.mesh.parent).toBeNull();
+  const total=w.bodyByHandle.size;
+  bridge.mount(state,true);
+  expect(find()).not.toBe(plate);
+  expect(w.bodyByHandle.size).toBe(total);
+  bridge.dispose();
+  expect(find()).toBeUndefined();
+});
+it('does not charge for a short vine between a low roof and the floor',()=>{
+  w.addStaticBox(new V(46.55,-5.5,-34),new V(.97,.1,.91),new Group(),'薄檐');
+  const prev=cast('bio',new V(49,-6.3,-34),new V(45,-6.3,-34));
+  expect(prev.blocked).toBe(true);
+  expect(w.ladders).toHaveLength(0);
+  expect(p.energy.getSp('bio')).toBe(100);
+});

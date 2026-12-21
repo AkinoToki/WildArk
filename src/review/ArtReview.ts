@@ -60,6 +60,7 @@ const fieldViews:Record<string,readonly [number,number,number,number]>={
 const extra:Record<string,Frame>={
   // District studies. These are actual world positions; keep the virtual
   // visitor at deck height while surveying a street, bridge or cave.
+  sorterLine:{position:[41.39,2.93,-3.92],target:[42.62,.863,-6.39],fov:61,traveller:[40.91,-5.17,-.7],surfaceY:.035},
   drive:{position:[42.32,1.68,-9.94],target:[43.50,.53,-8.51],fov:46,traveller:[42.48,-8.87,-2.43],surfaceY:.035},
   closeLine:{position:[42.63,2.23,-4.07],target:[42.48,.88,-6.53],fov:55,traveller:[41.77,-5.17,-.44],surfaceY:.035},
   followLine:{position:[39.32,2.92,-1.08],target:[43.61,1.12,-6.17],fov:61,traveller:[41.53,-5.1,-.76],surfaceY:.035},
@@ -67,6 +68,8 @@ const extra:Record<string,Frame>={
   twinLine:{position:[46.15,8.47,2.11],target:[43.27,.42,-6.22],fov:49,traveller:[40.94,-3.94,-1],surfaceY:.035},
   service0:{position:[53.98,1.96,8.3],target:[52.5,.88,5.8],fov:52,traveller:[52.02,7.24,-.32],surfaceY:.02},
   adit:{position:[52.5,-5.56,-34.68],target:[60.3,-5.25,-35.1],fov:68,traveller:[55.2,-34.93,-1.57],surfaceY:-7.2},
+  steps04:{position:[92.87,-11.07,-20.54],target:[113,-19.85,-13.67],fov:79,traveller:[95.32,-18.84,-1.74],surfaceY:-15.03},
+  wheelhouse:{position:[88.3,-8.23,-14.42],target:[113.5,-18.12,-10.8],fov:74,traveller:[94.31,-11.83,-1.57],surfaceY:-12},
   quarry:{position:[90.32,-7.56,-11.85],target:[113,-18.1,-12.7],fov:75,traveller:[94.53,-10.84,-1.32],surfaceY:-12},
   underwheel:{position:[96.31,-20.2,9.01],target:[112.6,-17.12,-9],fov:72,traveller:[97.39,6.39,-.84],surfaceY:-22},
   sample04:{position:[80.73,-9.64,-29.52],target:[87.5,-11.14,-35.75],fov:67,traveller:[82,-32.13,-.99],surfaceY:-12},
@@ -276,6 +279,20 @@ export function mountReview(ctx:Context) {
       sample();
       if(gi){ settings.gi=true; ctx.applyGraphics(); }
       return [canvas.width,canvas.height];
+    },
+    // Read-only telemetry and fixed clock for real keyboard/mouse runs.
+    // Kept in Vite review mode, never exposed by a production build.
+    advance(ticks:number,paint=false) {
+      pass(ticks);
+      if(paint)sample();
+      const deep=ctx.recovery.bridge.deep;
+      const point=player.position;
+      return {position:point.toArray(),yaw:player.yaw,pitch:player.pitch,mode:player.locomotion,
+        current:ctx.recovery.findInteractable(point,true)?.id,load:deep?.scale.load,
+        solved:ctx.recovery.state.sample04===true,
+        ledgers:ctx.recovery.state.veins.map(v=>[v.position.x,v.position.z,v.remainingUnits]),
+        ice:player.physics.bodies.filter(b=>b.isIceConstruct).map(b=>player.physics.getBodyPos(b).toArray()),
+        pending:ctx.recovery.state.pendingDrops.filter(v=>v.qty>0).length};
     },
     // The real controller resolves the boom and stair obstructions on every tick.
     walk() {

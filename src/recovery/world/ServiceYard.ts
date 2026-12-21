@@ -1,3 +1,5 @@
+import { centrifugalPump,indicator,painted,type Drive } from './ProcessMachines';
+import { PaintedBatch } from './PaintedBatch';
 import * as THREE from 'three';
 import type { PhysicsWorld, SandboxBody } from '../../physics/PhysicsWorld';
 import { finishSurface } from '../../visuals/SurfaceFinish';
@@ -42,8 +44,8 @@ export class ServiceYard {
   private tankWaterMesh!: THREE.Mesh;
 
   private kitSlots: THREE.Mesh[] = [];
-  private pumpImpeller!: THREE.Group;
-  private pumpValveHandle!: THREE.Mesh;
+  private pumpDrive!:Drive;
+  private pumpValveHandle!: THREE.Group;
   private pumpLedMat!: THREE.MeshStandardMaterial;
 
   private pipeCouplingA!: THREE.Mesh;
@@ -212,47 +214,31 @@ export class ServiceYard {
     const pumpPlinth = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.4, 1.2), baseMat);
     pumpPlinth.position.y = 0.2;
     pumpPlinth.castShadow = pumpPlinth.receiveShadow = true;
-    const pumpBody = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.85, 0.9), panelMat);
-    pumpBody.position.y = 0.82;
-    pumpBody.castShadow = true;
-
-    // Two visible pump-kit mounting slots
-    for (const sx of [-0.32, 0.32]) {
-      const recess = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 0.18), baseMat);
-      recess.position.set(sx, 0.88, 0.44);
-      const kitMesh = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.36, 0.24), hazardMat);
-      kitMesh.position.set(sx, 0.88, 0.48);
-      kitMesh.visible = false;
-      this.kitSlots.push(kitMesh);
-      pumpGroup.add(recess, kitMesh);
-    }
-
-    // Rotating impeller wheel on top
-    this.pumpImpeller = new THREE.Group();
-    this.pumpImpeller.position.set(0, 1.38, 0);
-    const hubCyl = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.2, 12), copperMat);
-    const bladeA = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.08, 0.12), panelMat);
-    const bladeB = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.08, 0.64), panelMat);
-    this.pumpImpeller.add(hubCyl, bladeA, bladeB);
-
-    // Valve wheel on west side facing water intake
-    this.pumpValveHandle = new THREE.Mesh(
-      new THREE.TorusGeometry(0.22, 0.045, 8, 16),
-      stdMat(0xef4444, 0.35, 0.35)
-    );
-    this.pumpValveHandle.position.set(-0.68, 0.95, 0);
-    this.pumpValveHandle.rotation.y = Math.PI / 2;
-
-    this.pumpLedMat = stdMat(0xf59e0b, 0.2, 0.1, 0xf59e0b, 0.8);
-    const pumpLed = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.12, 0.12), this.pumpLedMat);
-    pumpLed.position.set(0, 1.32, 0.44);
-
-    // Intake pipe from tank to pump
-    const intakePipe = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 1.6, 12), copperMat);
-    intakePipe.rotation.z = Math.PI / 2;
-    intakePipe.position.set(-1.15, 0.62, 0);
-
-    pumpGroup.add(pumpPlinth, pumpBody, this.pumpImpeller, this.pumpValveHandle, pumpLed, intakePipe);
+    const pump=new THREE.Group(),shell=new PaintedBatch();
+    const drive=centrifugalPump(pump,shell,true);
+    this.pumpDrive=drive.drive;
+    this.kitSlots=drive.kits;
+    this.pumpLedMat=indicator(pump,shell,'waterPump');
+    painted(pump,shell,'chassis').castShadow=true;
+    pump.position.y=.4;
+    pump.scale.set(1.53,1.22,1.31);
+    const pipes=new PaintedBatch();
+    pipes.add('round',0x4c8a7d,-1.25,.96,0,.275,1.19,.275,0,0,Math.PI/2);
+    for(const x of [-.83,-1.48])pipes.add('round',0x394850,x,.96,0,.39,.094,.39,0,0,Math.PI/2);
+    pipes.add('round',0x89999c,-1.09,1.13,0,.114,.35,.114);
+    pipes.add('round',0x4c8a7d,-.308,.581,.105,.185,1.23,.185,0,Math.PI/2);
+    pipes.add('round',0x4c8a7d,-.152,.58,.697,.19,.465,.19,0,0,Math.PI/2);
+    this.pumpValveHandle=new THREE.Group();
+    this.pumpValveHandle.position.set(-1.09,1.345,0);
+    const valve=new THREE.Mesh(new THREE.TorusGeometry(.183,.031,6,14),stdMat(0xb6422c,.35,.35));
+    valve.rotation.x=Math.PI/2;
+    this.pumpValveHandle.add(valve);
+    const spoke=new PaintedBatch();
+    spoke.add('box',0xffbd33,0,0,0,.377,.05,.04);
+    spoke.add('hex',0x859497,0,0,0,.088,.086,.088);
+    painted(this.pumpValveHandle,spoke,'valve');
+    painted(pumpGroup,pipes,'manifold').castShadow=true;
+    pumpGroup.add(pumpPlinth,pump,this.pumpValveHandle);
     pumpGroup.position.set(yCfg.pump.x, 0, yCfg.pump.z);
     this.root.add(pumpGroup);
     this.addObstacle(
@@ -459,17 +445,16 @@ export class ServiceYard {
     this.kitSlots.forEach((slot, i) => {
       slot.visible = i < state.pump.installedKits;
     });
-    this.pumpValveHandle.rotation.x = state.pump.valveOpen ? Math.PI / 2 : 0;
-    const pumping = lastPumpedMl > 0 || state.pump.lastReason === 'RUNNING';
-    if (pumping && state.seedbed.waterMl < state.seedbed.capacityMl) {
-      this.pumpImpeller.rotation.y += dt * 7.5;
-    }
-    const pumpHex =
-      state.rewards.firstIrrigation || state.pump.lastReason === 'RUNNING'
-        ? 0x4ade80
-        : state.pump.installedKits < state.pump.requiredKits
-        ? 0xf59e0b
-        : 0xf43f5e;
+    this.pumpValveHandle.rotation.y=state.pump.valveOpen ? Math.PI/2 : 0;
+    const p=state.pump;
+    const mounted=p.installedKits>=p.requiredKits;
+    const pumping=mounted && p.pipeConnected && p.valveOpen && p.powerOn && state.battery.switchOn &&
+      (lastPumpedMl>0 || p.lastReason==='RUNNING' && state.tank.waterMl>0) &&
+      state.seedbed.waterMl<state.seedbed.capacityMl;
+    const full=p.lastReason==='SEEDBED_FULL';
+    this.pumpDrive(pumping?'RUNNING':full?'IDLE':'DISABLED',dt,full?1:0);
+    const pumpHex=pumping?0x43e4c5:!mounted?0xf59e0b:full?0x7eb6c1:
+      p.lastReason==='SOURCE_DRY'?0x4094ff:0xf43f5e;
     this.pumpLedMat.color.setHex(pumpHex);
     this.pumpLedMat.emissive.setHex(pumpHex);
 
@@ -478,9 +463,8 @@ export class ServiceYard {
     const sep = state.pump.pipeConnected ? 0.16 : 0.56;
     this.pipeCouplingA.position.z = yCfg.pipeUnion.z - sep;
     this.pipeCouplingB.position.z = yCfg.pipeUnion.z + sep;
-    const realFlow = state.pump.pipeConnected && (lastPumpedMl > 0 || (state.pump.lastReason === 'RUNNING' && state.tank.waterMl > 0));
-    this.pipeWaterMesh.visible = realFlow;
-    if (realFlow) {
+    this.pipeWaterMesh.visible=pumping;
+    if (pumping) {
       this.pipeWaterMat.emissiveIntensity = 0.65 + 0.25 * Math.sin(time * 10);
     }
 

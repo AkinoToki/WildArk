@@ -1,3 +1,4 @@
+import { PaintedBatch } from './PaintedBatch';
 import * as THREE from 'three';
 import type { PhysicsWorld, SandboxBody } from '../../physics/PhysicsWorld';
 import { addMineBridge } from './MineBridge';
@@ -183,23 +184,33 @@ export function buildDropPileMesh(itemId: ItemId, qty: number): THREE.Group {
   const group = new THREE.Group();
   const isCopper = itemId === 'cuOre';
   const isSeed = itemId === 'flowerSeedBag';
-  const primaryHex = isSeed ? 0x4ade80 : isCopper ? 0x2f9e8f : 0xb4533c;
-  const accentHex = isSeed ? 0xfef08a : isCopper ? 0xd97745 : 0x94a3b8;
-
-  const primaryMat = makeMat(primaryHex, 0.45, 0.45, primaryHex, 0.45);
-  const accentMat = makeMat(accentHex, 0.35, 0.65, accentHex, 0.35);
-
-  const count = Math.min(5, Math.max(2, qty));
-  const geo = isSeed ? new THREE.BoxGeometry(0.32, 0.22, 0.26) : new THREE.OctahedronGeometry(0.24, 0);
-  for (let i = 0; i < count; i++) {
-    const angle = (i / count) * Math.PI * 2;
-    const r = i === 0 ? 0 : 0.28;
-    const piece = new THREE.Mesh(geo, i % 2 === 0 ? primaryMat : accentMat);
-    piece.position.set(Math.cos(angle) * r, i === 0 ? 0.24 : 0.16, Math.sin(angle) * r);
-    piece.rotation.set(i * 0.7, angle, i * 0.4);
-    piece.castShadow = true;
-    group.add(piece);
+  const pieces=new PaintedBatch();
+  const count=Math.min(5, Math.max(2,qty));
+  for(let i=0;i<count;i++){
+    const angle=i/count*Math.PI*2;
+    const r=i===0?0:.273,x=Math.cos(angle)*r,z=Math.sin(angle)*r;
+    if(isSeed) {
+      pieces.add('box',i%2?0xfef08a:0x4ade80,x,i===0?.24:.16,z,.32,.22,.26,angle,i*.7,i*.4);
+    }else if(isCopper){
+      const height=i===0?.59:.31+.127*(i%2),tilt=i===0?.09:.42;
+      pieces.add('hex',i%2?0x217573:0x28b9a1,x,height*.47,z,.231,height,.21,-angle,0,-tilt);
+      const d=Math.sin(tilt)*height*.5;
+      pieces.add('spire',0xda8e49,x+Math.cos(angle)*d,height*.97,z+Math.sin(angle)*d,
+        .218,.14,.201,-angle,0,-tilt);
+    }else{
+      for(let layer=0;layer<(i===0?4:2);layer++){
+        pieces.add('hex',layer%2?0xc05433:0x7b362d,x+.021*layer,.073+.088*layer,z,
+          .434-.027*layer,.106,.297,angle+.44*layer,.124,-.135);
+      }
+    }
   }
+  const pile=new THREE.Mesh(pieces.bake(),new THREE.MeshStandardMaterial({
+    vertexColors:true,metalness:.35,roughness:.54,
+    emissive:isSeed?0x125013:isCopper?0x0e3c37:0x410e07,
+  }));
+  pile.name=isSeed?'seed':isCopper?'bronze-cluster':'hematite';
+  pile.castShadow=true;
+  group.add(pile);
 
   const ring = new THREE.Mesh(
     new THREE.RingGeometry(0.45, 0.62, 24),

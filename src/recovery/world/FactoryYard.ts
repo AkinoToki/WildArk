@@ -8,6 +8,8 @@ import {
   type MachineKind,
   type RotationStep,
 } from '../sim/factory';
+import { PaintedBatch } from './PaintedBatch';
+import { centrifugalPump,classifier,indicator,jawMill,painted,type Drive } from './ProcessMachines';
 import { traceFactory } from '../sim/factoryNetwork';
 import { addFactorySign } from './YardFinish';
 import { WORLD_CONFIG } from '../sim/types';
@@ -72,6 +74,8 @@ function mat(
 interface MachineMeshHandle {
   group: THREE.Group;
   ledMat: THREE.MeshStandardMaterial;
+  drive?:Drive;
+  bufferId?:string;
   rotor?: THREE.Object3D;
   parcel?: THREE.Object3D;
   fillBar?: THREE.Mesh;
@@ -230,6 +234,7 @@ export class FactoryYard {
         this.machineGroup.add(handle.group);
         this.handles.set(m.id, handle);
       }
+      handle.bufferId = m.kind==='waterPump' ? network.water.get(m)?.id : undefined;
       const { group } = handle;
       group.position.set(ORIGIN.x + m.gx + 0.5, ORIGIN.y, ORIGIN.z + m.gz + 0.5);
       group.rotation.y = -THREE.MathUtils.degToRad(m.rot);
@@ -284,9 +289,10 @@ export class FactoryYard {
   public pickEditorCell(raycaster: THREE.Raycaster, pickMesh: boolean): FactoryCell | null {
     if (pickMesh) {
       const hit = raycaster.intersectObjects(this.machineGroup.children, true)[0];
-      const parent = hit?.object.parent;
-      const cell = parent && this.cellByMesh.get(parent);
-      if (cell) return cell;
+      for(let parent=hit?.object.parent;parent && parent!==this.machineGroup;parent=parent.parent){
+        const cell=this.cellByMesh.get(parent);
+        if(cell)return cell;
+      }
     }
     const hit = raycaster.ray.intersectPlane(GRID_PLANE, this.intersection);
     if (!hit) return null;
@@ -330,99 +336,50 @@ export class FactoryYard {
   private buildMachineMesh(kind: MachineKind): MachineMeshHandle {
     const group = new THREE.Group();
     group.name = kind;
-    const baseMat = mat(0x283038, 0.7, 0.45);
-    const panelMat = mat(0xd3dadf, 0.55, 0.25);
-    const hazardMat = mat(0xeab308, 0.42, 0.2);
-    const ledMat = mat(0x38bdf8, 0.2, 0.1, 0x38bdf8, 0.85);
-
+    const base=0x283038,panel=0xd3dadf,hazard=0xeab308;
+    const a=new PaintedBatch();
+    let drive:Drive | undefined;
     let rotor: THREE.Object3D | undefined;
     let parcel: THREE.Object3D | undefined;
     let fillBar: THREE.Mesh | undefined;
 
-    if (kind === 'belt') {
-      const bed = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.24, 0.98), baseMat);
-      bed.position.y = 0.28;
-      const track = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.05, 0.96), mat(0x1f2937, 0.85, 0.15));
-      track.position.y = 0.42;
-      parcel = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.16, 0.24), mat(0xb4533c, 0.55, 0.3));
-      parcel.position.set(0, 0.52, 0);
-      group.add(bed, track, parcel);
-    } else if (kind === 'drill') {
-      const frame = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.34, 0.92), hazardMat);
-      frame.position.y = 1.33;
-      for (const x of [-0.38, 0.38]) {
-        const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.2, 0.4), baseMat);
-        post.position.set(x, 0.6, 0);
-        group.add(post);
-      }
-      rotor = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.95, 6), panelMat);
-      rotor.rotation.x = Math.PI;
-      rotor.position.y = 0.55;
-      group.add(frame, rotor);
-    } else if (kind === 'mill') {
-      const body = new THREE.Mesh(new THREE.BoxGeometry(0.94, 1.15, 0.94), baseMat);
-      body.position.y = 0.575;
-      const hopper = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.36, 0.78), panelMat);
-      hopper.position.y = 1.3;
-      rotor = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.7, 8), hazardMat);
-      rotor.rotation.z = Math.PI / 2;
-      rotor.position.y = 1.05;
-      group.add(body, hopper, rotor);
-    } else if (kind === 'wash') {
-      const body = new THREE.Mesh(new THREE.BoxGeometry(0.94, 1.15, 0.94), mat(0x2d4e5e, 0.52, 0.35));
-      body.position.y = 0.575;
-      const tank = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.36, 0.36, 0.65, 12),
-        mat(0x38bdf8, 0.2, 0.15, 0x0284c7, 0.45)
-      );
-      tank.position.y = 1.45;
-      group.add(body, tank);
-    } else if (kind === 'furnace') {
-      const body = new THREE.Mesh(new THREE.BoxGeometry(0.94, 1.35, 0.94), baseMat);
-      body.position.y = 0.675;
-      const core = new THREE.Mesh(
-        new THREE.BoxGeometry(0.54, 0.48, 0.98),
-        mat(0xf97316, 0.3, 0.1, 0xf97316, 0.85)
-      );
-      core.position.y = 0.75;
-      const stack = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 0.65, 10), panelMat);
-      stack.position.y = 1.65;
-      group.add(body, core, stack);
-    } else if (kind === 'waterPump') {
-      const body = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.85, 0.86), panelMat);
-      body.position.y = 0.425;
-      rotor = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.1, 0.14), mat(0x0ea5e9, 0.3, 0.4));
-      rotor.position.y = 0.95;
-      group.add(body, rotor);
-    } else if (kind === 'brickPress') {
-      const body = new THREE.Mesh(new THREE.BoxGeometry(0.92, 1.1, 0.92), baseMat);
-      body.position.y = 0.55;
-      const head = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.32, 0.76), hazardMat);
-      head.position.y = 1.26;
-      group.add(body, head);
-    } else if (kind === 'tailBin') {
-      const body = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.0, 0.9), mat(0x57534e, 0.85, 0.15));
-      body.position.y = 0.5;
-      fillBar = new THREE.Mesh(
-        new THREE.BoxGeometry(0.24, 0.88, 0.12),
-        mat(0xf43f5e, 0.3, 0.1, 0xf43f5e, 0.6)
-      );
-      fillBar.position.set(0, 0.5, 0.46);
-      group.add(body, fillBar);
-    } else {
-      const body = new THREE.Mesh(new THREE.BoxGeometry(0.92, 1.05, 0.92), panelMat);
-      body.position.y = 0.525;
-      const band = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.18, 0.96), hazardMat);
-      band.position.y = 0.9;
-      group.add(body, band);
+    if(kind==='mill')drive=jawMill(group,a);
+    else if(kind==='wash')drive=classifier(group,a);
+    else if(kind==='waterPump')drive=centrifugalPump(group,a).drive;
+    else if(kind==='belt'){
+      a.add('box',base,0,.28,0,.76,.24,.98);
+      a.add('box',0x1f2937,0,.42,0,.56,.05,.96);
+      for(const s of [-1,1])a.add('box',base,0,.095,.34*s,.67,.19,.1);
+      parcel=new THREE.Mesh(new THREE.BoxGeometry(.24,.16,.24),mat(0xb4533c,.55,.3));
+      parcel.position.set(0,.52,0);
+      group.add(parcel);
+    }else if(kind==='drill'){
+      a.add('box',hazard,0,1.33,0,.92,.34,.92);
+      for(const x of [-.38,.38])a.add('box',base,x,.6,0,.12,1.2,.4);
+      rotor=new THREE.Mesh(new THREE.ConeGeometry(.28,.95,6),mat(panel,.55,.25));
+      rotor.rotation.x=Math.PI;
+      rotor.position.y=.55;
+      group.add(rotor);
+    }else if(kind==='furnace'){
+      a.add('box',base,0,.675,0,.94,1.35,.94);
+      a.add('round',panel,0,1.65,0,.409,.65,.409);
+      const core=new THREE.Mesh(new THREE.BoxGeometry(.54,.48,.98),mat(0xf97316,.3,.1,0xf97316,.85));
+      core.position.y=.75;group.add(core);
+    }else if(kind==='brickPress'){
+      a.add('box',base,0,.55,0,.92,1.1,.92);
+      a.add('box',hazard,0,1.26,0,.76,.32,.76);
+    }else if(kind==='tailBin'){
+      a.add('box',0x57534e,0,.5,0,.9,1,.9);
+      fillBar=new THREE.Mesh(new THREE.BoxGeometry(.24,.88,.081),mat(0xf43f5e,.3,.1,0xf43f5e,.6));
+      fillBar.position.set(0,.5,.451);
+      group.add(fillBar);
+    }else{
+      a.add('box',panel,0,.525,0,.92,1.05,.92);
+      a.add('box',hazard,0,.9,0,.96,.18,.96);
     }
-
-    const size = kind === 'belt' ? 0.11 : 0.22;
-    const led = new THREE.Mesh(new THREE.BoxGeometry(size, 0.12, size), ledMat);
-    led.position.set(kind === 'belt' ? 0.31 : 0, kind === 'belt' ? 0.43 : 1.78, 0);
-    group.add(led);
-
-    return { group, ledMat, rotor, parcel, fillBar };
+    const ledMat=indicator(group,a,kind);
+    painted(group,a,'chassis');
+    return {group,ledMat,drive,rotor,parcel,fillBar};
   }
 
   public update(factory: FactoryState, dt: number, time: number): void {
@@ -432,14 +389,17 @@ export class FactoryYard {
       const h = this.handles.get(m.id);
       if (!h) continue;
 
-      const fault =
-        m.status === 'TAILINGS_FULL' ||
-        m.status === 'POWER_SHED' ||
-        m.status === 'NO_WATER' ||
-        m.status === 'DISCONNECTED' ||
-        m.status === 'SEAM_DEPLETED' ||
-        m.status === 'OUTPUT_FULL';
-      const hex = m.status === 'DISABLED' ? 0x8697ac : fault ? 0xf43f5e : m.status === 'RUNNING' ? 0x4ade80 : 0xfacc15;
+      const hex=m.status==='RUNNING'?0x43e4c5
+        : m.status==='DISABLED'?0x79828a : m.status==='POWER_SHED'?0xff4343
+        : m.status==='NO_WATER'?0x4094ff : m.status==='TAILINGS_FULL'?0xff6f23
+        : m.status==='STARVED' || m.status==='IDLE'?0xfacc47:0xf43f5e;
+      if(h.drive){
+        // Match by stable ID. A save import can replace all state objects
+        // while preserving the exact layout and the cached mesh handles.
+        const inlet=h.bufferId ? factory.machines.find(v=>v.id===h.bufferId) : m;
+        h.drive(m.status,dt,THREE.MathUtils.clamp((inlet?.waterMl??0)/factory.waterBufferCapMl,0,1));
+      }
+      h.ledMat.emissiveIntensity=m.status==='DISABLED'?.05:.85;
       h.ledMat.color.setHex(hex);
       h.ledMat.emissive.setHex(hex);
 

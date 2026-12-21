@@ -26,6 +26,8 @@ export interface SandboxBody {
   collider: RAPIER.Collider;
   state: SandboxEntityState;
   isDynamic: boolean;
+  /** An inert, fixed collider drawn by its parent batch. */
+  staticShell?: boolean;
   baseColor: THREE.Color;
   // Stasis fields
   stasisStoredDir: THREE.Vector3;
@@ -194,10 +196,13 @@ export class PhysicsWorld {
     this.world = new RAPIER.World({ x: 0, y: -22.0, z: 0 });
   }
 
+  /** A null mesh is a query-only part of an already batched, inert building.
+   * Keep its Rapier handle for movement, climbing, ray casts and contact
+   * tests, without an empty render node or per-frame chemistry/pose work. */
   public addStaticBox(
     pos: THREE.Vector3,
     halfExtents: THREE.Vector3,
-    mesh: THREE.Object3D,
+    mesh: THREE.Object3D | null,
     label: string,
     traits: WorldTrait[] = [],
     rotation?: THREE.Quaternion
@@ -212,12 +217,11 @@ export class PhysicsWorld {
       .setRestitution(0.08);
     const collider = this.world.createCollider(colDesc, body);
 
-    mesh.position.copy(pos);
-    if (rotation) mesh.quaternion.copy(rotation);
-    this.scene.add(mesh);
-
-    const sb = this.registerBody(body, collider, mesh, label, traits, false, 0, 5);
-    return sb;
+    const proxy=mesh??new THREE.Group();
+    proxy.position.copy(pos);
+    if (rotation) proxy.quaternion.copy(rotation);
+    if (mesh) this.scene.add(mesh);
+    return this.registerBody(body,collider,proxy,label,traits,false,0,5,!!mesh || traits.length>0);
   }
 
   /** A scripted combatant still has a real hit shape for casts, cover and lock-on. */
@@ -296,7 +300,8 @@ export class PhysicsWorld {
     traits: WorldTrait[],
     isDynamic: boolean,
     mass: number,
-    weightTier: number
+    weightTier: number,
+    simulate = true
   ): SandboxBody {
     const id = `sb_${this.nextId++}`;
     let baseColor = new THREE.Color('#cbd5e1');
@@ -338,6 +343,7 @@ export class PhysicsWorld {
         destroyed: false,
       },
     };
+    if (!simulate) sb.staticShell=true;
     this.bodies.push(sb);
     this.bodyByHandle.set(collider.handle, sb);
     return sb;
@@ -957,7 +963,7 @@ export class PhysicsWorld {
 
     // 2. Per-body physics forces (buoyancy, ice friction, repulsion pads, volatile timers, stasis)
     for (const sb of [...this.bodies]) {
-      if (sb.state.destroyed) continue;
+      if (sb.state.destroyed || sb.staticShell) continue;
       const pos = this.getBodyPos(sb);
 
       // Terrain heat uses the ordinary chemistry rules, with no knockback or
@@ -1106,7 +1112,7 @@ export class PhysicsWorld {
 
     // 4. Sync Three.js transforms & detect high-speed physical collisions (Golf / Bowling / Brittle smash!)
     for (const sb of [...this.bodies]) {
-      if (sb.state.destroyed) continue;
+      if (sb.state.destroyed || sb.staticShell) continue;
       const t = sb.body.translation();
       const r = sb.body.rotation();
       sb.mesh.position.set(t.x, t.y, t.z);

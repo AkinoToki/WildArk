@@ -44,7 +44,7 @@ const vertexShader = `
   }
 `;
 
-const noise = `
+export const noise = `
   float hash(vec3 p) {
     p = fract(p * vec3(.1031,.11369,.13787));
     p += dot(p, p.yzx + 19.19);

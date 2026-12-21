@@ -69,6 +69,7 @@ export function waypoint(stop:Stop, state:RouteState, feet:Point): Waypoint {
     case 'recovery': {
       const rec = state.recovery;
       if (!rec) return target({ x: 52.8, y: 0, z: 5.8 }, '前往 07 号站检修院与短矿硐');
+      if(feet.x>60 && feet.y< -3) return {...target(rec.point,rec.tip,rec.done,'04'),name:rec.stageLabel};
       return target(rec.point, rec.tip, rec.done);
     }
     case 'lake': {

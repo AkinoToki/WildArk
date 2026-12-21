@@ -2,6 +2,7 @@ import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { modelUrl } from '../../core/ModelAsset';
+import {noise} from './MineMaterials';
 import excavator from '../../assets/environment/deep-mine/Excavator.glb?url';
 
 // Light from the ceiling fracture and scattered blue light from the sump.
@@ -17,7 +18,7 @@ const rockLight = `
   float pool = 1.-smoothstep(-34.,-16.,qp.y);
   vec2 shaft = qp.xz - vec2(104.-.38*qp.y,-22.-.41*qp.y);
   float hole = exp(-dot(shaft,shaft)*.0035);
-  float band = .55+.45*sin(.34*qp.z+.42*qp.x+.12*qp.y);
+
   float tungsten = 0.;
   // Warm work lights run at deck height, away from the open water.
   vec3 ql = vec3(qp.x < 76. ? 71. : qp.x<90.? 84.:96.,qp.y< -17.? -20. : -10.,floor((qp.z+5.)/9.)*9.-1.);
@@ -26,20 +27,26 @@ const rockLight = `
   vec3 base = diffuseColor.rgb;
   float grain = fract(sin(dot(floor(qp*61.),vec3(14.37,73.1,9.13)))*4024.1);
   float wash = sin(qp.x*.98-qp.z*.53+sin(qp.y*.6))*sin(qp.y*2.7+qp.z*.4+qp.x*.31);
-  float stratum = qp.y*1.27-qp.z*.04+sin(qp.x*.38+qp.y*.7)*.36;
+  float farRock=max(smoothstep(119.,125.,qp.x),smoothstep(24.,28.,abs(qp.z+12.)));
+  float strata = field(qp*vec3(.69,1.17,.52));
+  float grit = field(qp*4.1+strata);
+  float stratum = qp.y*1.27-qp.z*.04+sin(qp.x*.38+qp.y*.7)*.36 + strata*.74 + grit*.25;
   float ledge = smoothstep(.07,.18,fract(stratum+wash*.08));
-  float mottled = sin(qp.y*6.+qp.z+sin(3.*qp.y+qp.x))*.05+wash*.14;
-  base *= (.93+.11*grain+.048*wash)*mix(1.,.85+.18*ledge+mottled,smoothstep(119.,125.,qp.x));
+  float mottled = (strata-.5)*.77+(grit-.5)*.46;
+  float weathered = .76+.23*ledge+mottled;
+  float lightLeak = (.65+strata*.56)*(.88+.13*sin(qp.z*.25+qp.y*.26));
+  base *= (.93+.11*grain+.048*wash)*mix(1.,weathered*lightLeak,farRock);
   float seams = min(abs(fract(.44*qp.x)-.5),abs(fract(.44*qp.z)-.5));
   float deck = step(.93,qn.y)*(1.-smoothstep(98.,102.,qp.x));
   base *= mix(1.,.54+.36*smoothstep(.0,.009+fwidth(seams),seams),deck);
   vec3 ambientQ = vec3(.116,.185,.25) + vec3(.09,.16,.2)*pool*(1.-qn.y);
+  ambientQ*=mix(1.,.49+.71*strata,farRock);
   vec3 keyQ = vec3(1.15,1.28,1.35)*up*(.34+sky*(.34+1.77*hole));
   vec3 specQ = vec3(.22,.42,.48)*rim*(.35+edge)*sky;
   vec3 litQ = base*(ambientQ+keyQ+.6*rim+vec3(1.,.45,.14)*tungsten);
   litQ += specQ*.14 + edge*.014 + vec3(.22,.12,.035)*tungsten*.16;
   float dQ = max(0.,distance(cameraPosition,qp)-3.);
-  vec3 haze = mix(vec3(.025,.072,.095),vec3(.21,.33,.37),hole*.72+.26*pool);
+  vec3 haze = mix(vec3(.021,.058,.083),vec3(.196,.317,.362),hole*.72+.26*pool);
   float fogQ = 1.-exp(-dQ*dQ*.00037);
   outgoingLight = mix(litQ,haze,fogQ*.87);
 `;
@@ -50,7 +57,7 @@ export function quarryLight(m=new T.MeshStandardMaterial({vertexColors:true}),ma
   m.onBeforeCompile=s=>{
     s.vertexShader='varying vec3 vQuarry;\n'+s.vertexShader.replace('#include <project_vertex>',
       '#include <project_vertex>\n vQuarry=(modelMatrix*vec4(transformed,1.)).xyz;');
-    s.fragmentShader='varying vec3 vQuarry;\n'+s.fragmentShader.replace('#include <opaque_fragment>',
+    s.fragmentShader='varying vec3 vQuarry;\n'+noise+s.fragmentShader.replace('#include <opaque_fragment>',
       rockLight.replace('vec3 base = diffuseColor.rgb;',machine ?
         'vec3 base=diffuseColor.rgb*1.24;':'vec3 base=diffuseColor.rgb;')
         .replace('fogQ*.87',machine?'fogQ*.43':'fogQ*.87')+'\n#include <opaque_fragment>');

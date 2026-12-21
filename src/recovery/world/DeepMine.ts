@@ -64,7 +64,7 @@ export function buildDeepMine(w:PhysicsWorld,time:T.IUniform<number>) {
   }
   function solid(x:number,y:number,z:number,a:number,b:number,c:number,label:string,tint?:number,angle=0) {
     if(tint!==undefined)box(x,y,z,a,b,c,tint,angle);
-    const sb=w.addStaticBox(new V(x,y,z),new V(a/2,b/2,c/2),new T.Group(),label,[],
+    const sb=w.addStaticBox(new V(x,y,z),new V(a/2,b/2,c/2),null,label,[],
       angle ? new T.Quaternion().setFromAxisAngle(pivot,angle):undefined);
     solids.push(sb);return sb;
   }
@@ -172,7 +172,6 @@ export function buildDeepMine(w:PhysicsWorld,time:T.IUniform<number>) {
   }
   label(1,80.5,-7.57,-27.63,0,4.05);label(6,94,-7.57,-28.43,Math.PI,4.3);
   label(4,88,-9.63,-28.41,Math.PI,4.1);
-
   for(let i=0;i<5;i++){
     const x=78+i*4.6;
     box(x,-6,-35.5,.28,.72,15.12,steel);
@@ -197,7 +196,13 @@ export function buildDeepMine(w:PhysicsWorld,time:T.IUniform<number>) {
   }
   const shutter=new T.Mesh(new T.BoxGeometry(4.28,3.7,.22),quarryLight(new T.MeshStandardMaterial({color:bone})));
   shutter.position.set(88,-10.03,-41.02);hall.add(shutter);
-  label(5,88,-7.4,-41,0,4.18);
+  label(5,88,-7.4,-40.73,0,4.18);
+  box(88,-7.4,-40.83,4.32,.75,.17,dark);
+  for(const s of [-1,1]) {
+    box(88+s*2.18,-10.03,-40.81,.13,4.01,.32,steel);
+    box(88+s*2.18,-10.03,-40.61,.085,1.41,.065,ochre);
+    box(88+s*.86,-11.46,-41.12,.68,.09,.36,ochre);
+  }
   const power=new T.MeshBasicMaterial({color:0xe88a39,fog:false});
   for(const [x,y,z,width] of [[88,-8.06,-40.84,4.34],[88,-11.94,-37.75,5.55],[112,-22.8,-6.9,.32]]) {
     const strip=new T.Mesh(new T.BoxGeometry(width,.12,width<1?10:.11),power);
@@ -221,7 +226,7 @@ export function buildDeepMine(w:PhysicsWorld,time:T.IUniform<number>) {
     geom.limb([85.7,-17,z],[90.9,-12.45,z],.34,steel,'box');
     box(85.7,-17,z,.38,10,.56,dark);
   }
-  solid(95.11,-11.51,-12.75,.092,.98,5.5,'观景台夹胶玻璃');
+  solid(95.11,-11.54,-12.75,.092,.92,5.5,'观景台夹胶玻璃');
   for(const z of [-15.47,-13.66,-11.84,-10.03])box(95.11,-11.81,z,.12,.4,.11,dark);
   box(95.11,-11.89,-12.75,.176,.18,5.5,dark);
   box(95.11,-11.02,-12.75,.045,.044,5.5,steel);
@@ -237,6 +242,17 @@ export function buildDeepMine(w:PhysicsWorld,time:T.IUniform<number>) {
   solid(76.81,-19.5,13.6,.38,9,7.2,'旧轨边墙',steel);
   solid(88,-18.3,17.24,22,.48*16,.48,'废矿隧道尽头',stone);
   label(2,81.5,-18.77,16.94,Math.PI,4.55);
+  for(const x of [78.6,84.4,91.3,96.4]){
+    box(x,-18.28,16.88,.29,7.5,.36,steel);
+    box(x,-20.45,16.71,.27,1.45,.12,ochre);
+    lamp(x,-18.01,16.47,.78,true);
+  }
+  box(88,-18.06,16.75,21.7,.21,.18,dark);
+  for(let i=0;i<3;i++){
+    const x=92.8+.47*i;
+    geom.add('round',i===1?rust:steel,x,-19.8,16.45,.33,5.3,.33);
+    for(const y of [-21.6,-19.54,-17.6])geom.add('round',dark,x,y,16.45,.44,.16,.44);
+  }
   for(const x of [81.5,88.6]) {
     for(const s of [-1,1])box(x+s*.86,-21.93,11.42,.14,.14,10.82,rust);
     for(let i=0;i<15;i++)box(x,-21.98,6.35+i*.73,2.85,.06,.22,0x694b38);
@@ -248,6 +264,11 @@ export function buildDeepMine(w:PhysicsWorld,time:T.IUniform<number>) {
     box(88.6,-20.22,12.9+s*2.12,2.72,1.84,.21,steel);
     for(const q of [-1,1])geom.add('round',black,88.6+s*.93,-21.5,12.9+q*1.31,.85,.21,.85,0,0,Math.PI/2);
     for(let j=0;j<4;j++)box(88.6+s*1.48,-20.26,11.1+1.22*j,.09,1.94,.11,dark);
+    box(88.6+s*1.426,-19.32,12.9,.205,.13,4.6,dark);
+    box(88.6+s*1.247,-20.23,10.65,.13,1.87,.13,black);
+    for(const y of [-20.77,-19.65])box(88.6+s*1.46,y,12.9,.11,.11,4.48,0x673c2a);
+    for(let i=0;i<3;i++)box(88.6+s*1.19,-19.76-i*.21,10.55,.19,.09,.07,ochre);
+    geom.limb([88.6,-20.95,10.65],[88.6+s*1.2,-19.45,10.65],.13,dark,'box');
   }
   box(88.6,-21.52,10.48,1.05,.07,.6,bone);
   label(7,88.6,-21.23,10.58,Math.PI,1.86);
@@ -323,11 +344,23 @@ export function buildDeepMine(w:PhysicsWorld,time:T.IUniform<number>) {
   }
   finish(hall);
   hall.add(rig,pitWater(time),lightShafts(time));
+  // Geometry is static apart from the sample shutter. Bake local matrices
+  // once, including for frames when the underground gallery is culled.
+  function freeze(node:T.Object3D){
+    if(node===shutter)return;
+    node.updateMatrix();
+    node.matrixAutoUpdate=false;
+  }
+  root.traverse(freeze);
   let disposed=false,loading:Promise<boolean>|undefined;
   function load() {
     if (typeof window==='undefined') return;
     return loading??=prepareExcavator().then(model=>{
-      if(!disposed)rig.add(model.clone());
+      if(!disposed){
+        const instance=model.clone();
+        instance.traverse(freeze);
+        rig.add(instance);
+      }
       return !disposed;
     }).catch(error=>{
       console.warn('04 号采掘机载入失败',error);
@@ -349,7 +382,7 @@ export function buildDeepMine(w:PhysicsWorld,time:T.IUniform<number>) {
     },
     dispose(){
       disposed=true;scale.dispose();rig.clear();root.removeFromParent();
-      for(const b of solids)if(w.bodies.includes(b))w.retireBody(b);
+      for(const b of solids)w.retireBody(b);
       disposeYardParts(root,weight);
     }
   };
