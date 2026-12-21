@@ -2,6 +2,7 @@ import { ActionTimeline, track } from '../combat/ActionTimeline';
 import { LAKE } from './LakePlan';
 import { buildSpurWalls } from './SpurWalls';
 import { buildBrittleWall, buildRangeStone } from '../visuals/RangeStone';
+import { inLiveRange } from './LiveRange';
 import { buildCrossing, buildLineLights } from './Crossing';
 import { buildFieldMarkings } from '../visuals/FieldMarkings';
 import { buildLandingPad } from '../visuals/LandingPad';
@@ -490,8 +491,7 @@ export class SandboxArena {
     }
 
     const distToTurret = this.turretPos.distanceTo(playerPos);
-    // The ferry starts immediately north of the live-fire range.
-    if (playerPos.x < -10 && playerPos.z < 18) this.turretClock.clearWindows();
+    if (!inLiveRange(playerPos)) this.turretClock.clearWindows();
     else if (distToTurret < 26 && distToTurret > 4) {
       if (!this.turretClock.playing) this.turretClock.play(turretCycle);
       this.turretClock.advance(dt);

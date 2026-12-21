@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { bankGrowth } from './ChannelCourse';
 import { PlantRange, plantDetail } from './PlantRange';
 import { isGrass, meadowHeight, roadX } from '../physics/MeadowReactions';
 import { cloudUniforms } from './CloudLight';
@@ -284,7 +285,7 @@ export class ValleyPlants {
           const size = (1.08 - .14*i + .17*rand()) * (type==='plume' ? .91 : 1);
           pose.rotation.y = rand()*Math.PI*2;
           pose.position.set(x,meadowHeight(x,z)-.024,z);
-          pose.scale.set(size,size*(.83 + .21*rand()),size);
+          pose.scale.set(size,size*(.83 + .21*rand()),size).multiplyScalar(bankGrowth(x,z));
           this.range.add(pose.position);
           pose.updateMatrix();
           plants.setMatrixAt(plants.count++,pose.matrix);

@@ -33,6 +33,17 @@ function lockRock(z: number) {
 }
 
 describe('Context-sensitive field controls', () => {
+  it('distinguishes a chilled fracture face without changing the rock or looking through cover', () => {
+    const stone = world.addStaticBox(new V(0,1,-2.95),new V(1,1,.74),new THREE.Group(),'shale',['BrittleRock']);
+    expect(hint()).toBe('fissure');
+    expect(stone.state.temperature).toBe(0);
+    world.applyStimulusToBody(stone,{phase:'cryo',tier:'t0',thermalDelta:-35,kineticImpulse:5,baseDamage:16},
+      new V(0,0,-1));
+    expect(hint()).toBe('chilled');
+    expect(stone.fractured).toBeFalsy();
+    world.addDynamicBox(new V(0,1,-1.3),new V(.4,.5,.4),new THREE.Group(),'箱',[],2,1);
+    expect(hint()).toBeNull();
+  });
   it('uses the first wall in the actual W direction with a 1.6 m limit, without grabbing', () => {
     buildClimbingRuins(world, surfaces);
     player.position.set(10.8, 0, 13.61);

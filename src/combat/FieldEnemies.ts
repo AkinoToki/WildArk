@@ -1,6 +1,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { canCombatUnitAct } from '../arts/ChemistryEngine';
+import { inLiveRange } from '../sandbox/LiveRange';
 import { meadowHeight } from '../physics/MeadowReactions';
 import type { PhysicsWorld, SandboxBody } from '../physics/PhysicsWorld';
 import type { PlayerController } from '../player/PlayerController';
@@ -127,7 +128,7 @@ export class FieldEnemies {
       sb.selfPropelled = !f.thrown;
       const active = !f.thrown && player.hp > 0 && player.locomotion !== 'defeated' &&
         !(south && bossPending);
-      const canSee = active && (!south || player.position.z >= 18) &&
+      const canSee = active && (!south || inLiveRange(player.position)) &&
         start.distanceToSquared(player.position) < 13**2 && Math.abs(start.y-player.position.y) < 3 &&
         this.clearPath(f,player.position);
       const previous = ai.action;

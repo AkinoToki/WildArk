@@ -28,6 +28,7 @@ import {
   type HomesteadState,
   within,
 } from '../sim/homestead';
+import { onSilt } from '../sim/lakeChannel';
 import type { PlayerController } from '../../player/PlayerController';
 import type { RecoveryController } from '../world/RecoveryController';
 import { HomesteadScene, snap } from '../world/HomesteadScene';
@@ -525,7 +526,12 @@ export class FieldDesk {
     if (!issue && k === 'plot') {
       const near = (support: keyof typeof coverage) =>
         this.h.pieces.some((p) => p.kind === support && p.at && within(p.at, at, coverage[support]));
-      const supply = fedByLake(this.h, { at }) ? '寒湖水渠' : near('cistern') ? '集水桶覆盖' : '手浇或等雨';
+      const channel = onSilt(at);
+      const supply = fedByLake(this.h, { at }) ? (channel ? '桥下引渠供水' : '寒湖水渠')
+        : near('cistern') ? '集水桶覆盖'
+        : channel ? (this.h.stops[0].restored ? '干渠 · 上游有堵石'
+          : this.h.channelCleared ? '干渠 · 种子库待修' : '干渠 · 需修站和清障')
+        : '手浇或等雨';
       sub.textContent =
         supply +
         '　·　' +

@@ -1,6 +1,7 @@
 import plan from '../../../data/recovery/homestead.json';
 import rules from '../../../data/recovery/succession.json';
 import { hasGear } from './gear';
+import { lakeIrrigates } from './lakeChannel';
 import type { HomesteadState, Location, Piece } from './homestead';
 import type { Vec3Like } from './types';
 
@@ -83,7 +84,7 @@ function neighborhoods(h: HomesteadState, raining: boolean) {
 
   return sites.map((site) => {
     const active = rooted.has(site);
-    let watered = raining || (h.stops[0].restored && near(site.at, plan.stations[0], 12));
+    let watered = raining || lakeIrrigates(h, site.at);
     let plot = false,
       maple = false,
       flowers = false;

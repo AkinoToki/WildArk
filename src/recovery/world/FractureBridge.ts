@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { StimulusPayload } from '../../arts/types';
 import type { PhysicsWorld, SandboxBody } from '../../physics/PhysicsWorld';
+import type { ShoreChannel } from './ShoreChannel';
 import { advanceEpochForReset, observeFracture } from '../sim/engine';
 import {
   WORLD_CONFIG,
@@ -40,7 +41,7 @@ export class FractureBridge {
   private cave?: CaveBuildResult;
   private receiptSeq = 1;
 
-  constructor(private readonly physics: PhysicsWorld) {
+  constructor(private readonly physics: PhysicsWorld, private readonly channel?: ShoreChannel) {
     this.dropRoot.name = 'recovery_pending_drops';
     this.physics.scene.add(this.dropRoot);
   }
@@ -54,6 +55,7 @@ export class FractureBridge {
     stimulus: StimulusPayload,
     position: THREE.Vector3
   ): void => {
+    this.channel?.record(body);
     const ref = this.bodyToVein.get(body);
     if (!ref) return;
     if (!body.fractured || body.removedSilently) return;

@@ -1,4 +1,6 @@
 import { bottleCapacity } from '../sim/homestead';
+import { ShoreChannel } from './ShoreChannel';
+import chemistry from '../../../data/chemistry_rules.json';
 import type { PhysicsWorld } from '../../physics/PhysicsWorld';
 import {
   advanceRecovery,
@@ -100,6 +102,7 @@ export class RecoveryController {
   public state: RecoverySnapshot;
   public readonly store: RecoveryStore;
   public readonly bridge: FractureBridge;
+  public readonly channel: ShoreChannel;
   public readonly yard: ServiceYard;
   public readonly factoryYard: FactoryYard;
   public readonly garden: GardenYard;
@@ -127,7 +130,8 @@ export class RecoveryController {
     this.state.factory ??= createFactoryState(this.state.rewards.firstIrrigation);
     if (this.state.rewards.firstIrrigation) this.state.factory.unlocked = true;
     this.loadWarning = loaded.warning ?? '';
-    this.bridge = new FractureBridge(physics);
+    this.channel = new ShoreChannel(physics);
+    this.bridge = new FractureBridge(physics, this.channel);
     this.yard = new ServiceYard(physics);
     this.factoryYard = new FactoryYard(physics);
     this.garden = new GardenYard(physics);
@@ -136,6 +140,7 @@ export class RecoveryController {
   public mount(isReset = false): void {
     this.state.factory ??= createFactoryState(this.state.rewards.firstIrrigation);
     this.bridge.mount(this.state, isReset);
+    this.channel.mount(this.state.homestead);
     this.yard.mount();
     this.factoryYard.mount(this.state.factory);
     this.garden.mount();
@@ -155,6 +160,11 @@ export class RecoveryController {
 
     // 1. Always drain real physics fracture receipts on active frames
     const newDrops = activeGameplay ? this.bridge.flushFractures(this.state) : [];
+    if (activeGameplay && this.channel.flush(this.state)) {
+      this.sink.onLog?.(this.state.homestead!.stops[0].restored
+        ? '冰岩破开，湖水正流向桥下的田地' : '引渠已清 · 修好湖边种子库，打开进水口', 'cryo');
+      this.saveNow();
+    }
     for (const drop of newDrops) {
       const def = ITEM_BY_ID.get(drop.itemId);
       this.sink.onLog?.(`矿脉破裂！掉落 ${def?.name ?? drop.itemId} ×${drop.qty}（靠近按 F 拾取）`, 'kinetic');
@@ -232,6 +242,9 @@ export class RecoveryController {
     // 3. Refresh 3D visuals strictly from real sim state
     this.syncGarden(Math.max(0, rawDt));
     this.bridge.updateVisuals(this.clockTime);
+    this.channel.view.update(this.state.homestead,
+      (this.channel.gate?.state.temperature ?? 0) <= chemistry.thermal.chillThreshold,
+      activeGameplay ? Math.max(0,scaledDt) : 0);
     this.yard.update(this.state, Math.max(0, rawDt), this.clockTime, this.lastPumpedMl);
     if (this.state.factory) {
       this.factoryYard.update(this.state.factory, Math.max(0, rawDt), this.clockTime);
@@ -842,6 +855,7 @@ export class RecoveryController {
     this.dirty = false;
     this.lastPumpedMl = 0;
     this.bridge.mount(state, false);
+    this.channel.mount(state.homestead);
     this.syncGarden(0);
     this.yard.update(state, 0, this.clockTime, 0);
     this.factoryYard.update(state.factory, 0, this.clockTime);

@@ -1,4 +1,5 @@
 import { bladeMask, bladeInk, tuft, wildflowers } from './MeadowPlants';
+import { bankGrowth } from './ChannelCourse';
 import { PlantRange, plantDetail } from './PlantRange';
 import { cloudUniforms, StructureLight } from './CloudLight';
 import { highlandWind } from './HighlandWind';
@@ -242,7 +243,7 @@ export class FoliageField {
         dummy.position.set(x, y - 0.038, z);
         dummy.rotation.y = rand() * Math.PI * 2;
         const width = flower ? size * .75 : taper * (.77 + rand() * .35);
-        dummy.scale.set(width, size, width);
+        dummy.scale.set(width, size, width).multiplyScalar(bankGrowth(x,z));
         dummy.updateMatrix();
         if (!flower && y > 0) {
           // Follow the slope at both ends of each wide card. Keep its vertical

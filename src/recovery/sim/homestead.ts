@@ -1,4 +1,5 @@
 import { hasGear, validateGear, type GearState } from './gear';
+import { lakeIrrigates } from './lakeChannel';
 import type { DistributionState } from './distributionTypes';
 import { occupiedPort, validateDistribution } from './distribution';
 import { campPorts, stairConflict, tileLimit, validateArchitecture, type Tile } from './architecture';
@@ -60,6 +61,8 @@ export interface HomesteadState {
   freight?: FreightState;
   distribution?: DistributionState;
   succession?: SuccessionState;
+  /** Absent on S6 saves. Independent of repairing or drawing from the spring. */
+  channelCleared?: boolean;
   stops: Stop[];
   cargo: Cargo;
   flaskMl: number;
@@ -235,7 +238,7 @@ function adjacent(h: HomesteadState, at: Location, kind: Structure, r: number) {
   return h.pieces.some((p) => p.kind === kind && p.at && within(p.at, at, r));
 }
 export function fedByLake(h: HomesteadState, p: Pick<Piece, 'at'>) {
-  return h.stops[0].restored && !!p.at && within(p.at, stations[0], 12);
+  return !!p.at && lakeIrrigates(h, p.at);
 }
 
 // One 100 ms step. The transfer out of a barrel equals the transfer into the soil.
@@ -409,6 +412,7 @@ export function validateHomestead(state: RecoverySnapshot): boolean {
   if (
     !record(h) ||
     h.version !== 1 ||
+    (h.channelCleared !== undefined && typeof h.channelCleared !== 'boolean') ||
     !record(h.cargo) ||
     !integer(h.flaskMl, bottleCapacity) ||
     !Array.isArray(h.pieces) ||

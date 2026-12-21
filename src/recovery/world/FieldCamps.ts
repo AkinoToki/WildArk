@@ -3,7 +3,8 @@ import type { Object3D } from 'three';
 import { FreightFlight } from './FreightFlight';
 import { SuccessionField } from './SuccessionField';
 import { campPorts } from '../sim/architecture';
-import { nearestSuccession } from '../sim/succession';
+import { nearestSuccession, successionPollinates } from '../sim/succession';
+import { onSilt } from '../sim/lakeChannel';
 import type { PlayerController } from '../../player/PlayerController';
 import type { CompassLandmark } from '../../sandbox/SandboxArena';
 import { routeReading } from '../../ui/FieldRoute';
@@ -11,6 +12,8 @@ import {
   describe,
   goods,
   encourage,
+  coverage,
+  fedByLake,
   flat,
   harvestTicks,
   pruneTicks,
@@ -23,24 +26,31 @@ import {
   useStation,
   within,
   type Piece,
+  type HomesteadState,
 } from '../sim/homestead';
 import type { Vec3Like } from '../sim/types';
 import { FieldDesk } from '../view/FieldDesk';
 import { HomesteadScene } from './HomesteadScene';
 import type { RecoveryController } from './RecoveryController';
 
-function fieldHint(p: Piece) {
+function fieldHint(p: Piece, h: HomesteadState) {
   const label = recipes[p.kind].name;
   const growth = stage(p);
   switch (p.kind) {
-    case 'plot':
+    case 'plot': {
+      const at = p.at!;
+      const irrigated = fedByLake(h,p);
+      const pollinating = successionPollinates(h,at) ||
+        h.pieces.some(f => f.kind==='flowers' && f.at && within(f.at,at,coverage.flowers));
+      const source = p.waterMl ? '土壤储水 ' + p.waterMl + ' mL'
+        : irrigated ? (onSilt(at) ? '桥下引渠供水' : '寒湖供水') : '可手浇、集水或等雨';
       return growth === 2
-        ? ['F　收割谷物', p.pollinated >= 120 ? '花带授粉 · 双倍收成' : '收割后留根再生']
+        ? ['F　收割谷物', p.pollinated >= harvestTicks/2 ? '授粉丰收 · 谷物 ×4' : '谷物 ×2 · 留根再生']
         : [
-            `F　浇水　·　生长 ${Math.floor((100 * p.growth) / harvestTicks)}%`,
-            (p.waterMl ? '土壤储水 ' + p.waterMl + ' mL' : '可用集水桶或雨水') +
-              (p.boost ? '　生息催长中' : '　4 生息催长'),
+            (irrigated ? '高畦农田' : 'F　浇水') + '　·　生长 ' + Math.floor(100*p.growth/harvestTicks) + '%',
+            source + (pollinating ? '　·　授粉中' : '　·　五米内种花') + (p.boost ? '　催长中' : ''),
           ];
+    }
     case 'maple':
       return growth === 2
         ? ['F　修剪糖枫', '获得木料和种子，树根保留']
@@ -85,6 +95,7 @@ export class FieldCamps {
     shade: (root: Object3D) => void,
   ) {
     this.scene = new HomesteadScene(player.physics, shade);
+    shade(controller.channel.view.bed);
     this.traffic = new NetworkTraffic(player.physics);
     this.drones = new FreightFlight(player.physics);
     this.ecosystem = new SuccessionField(player.physics);
@@ -209,7 +220,7 @@ export class FieldCamps {
           this.prompt('F　' + camp.name + ' · 营地路网', 'Shift + L 营地仓储　·　可前往另一座营地');
           if (pressed) this.desk.open('atlas');
         } else if (candidate) {
-          const [title, detail] = fieldHint(candidate);
+          const [title, detail] = fieldHint(candidate,h);
           this.prompt(title, detail);
           if (pressed) {
             if (candidate.kind === 'shelter') this.desk.open('atlas');

@@ -119,6 +119,7 @@ async function bootstrap(): Promise<void> {
   let painted = false;
   let redraw = false;
   const reviewing = import.meta.env.DEV && import.meta.env.MODE === 'review';
+  let frameSurvey: (() => void) | undefined;
   let renderStep = true;
   function draw(dt: number, view = camera, speed = 0): void {
     if (reviewing && !renderStep) return;
@@ -834,6 +835,7 @@ async function bootstrap(): Promise<void> {
     player.trailBoots = !astra.engaged && hasGear(recovery!.state.homestead,'boots');
     player.fieldRation = !astra.engaged && (recovery!.state.ecology?.buffTicks ?? 0) > 0;
     player.update(rawDt, snap, wheelOpen, poseDt);
+    if (reviewing) frameSurvey?.();
     astral?.prepare(scaledDt,snap);
     operators.update(poseDt, feedback.operatorLight(atmosphere.liveSunColor, player.position), rig);
 
@@ -1032,8 +1034,9 @@ async function bootstrap(): Promise<void> {
       renderer, settings, atmosphere, weather, hud, player, camera, applyGraphics, supportsGi,
       ready: () => !!rig && !!east,
       waitForProps: async () => { await Promise.all([east!.ready, enemies.prepareSlugs(loadSlug), enemies.prepareGuard(loadGuard)]); },
-      step(paint) {
+      step(paint, survey) {
         renderStep = paint;
+        frameSurvey = survey;
         frame(lastTime + 1000/60);
       }
     });

@@ -19,7 +19,7 @@ interface Context {
   supportsGi:boolean;
   ready():boolean;
   waitForProps():Promise<void>;
-  step(paint:boolean):void;
+  step(paint:boolean,survey?:()=>void):void;
   applyGraphics():void;
 }
 
@@ -77,10 +77,17 @@ export function mountReview(ctx:Context) {
   const shots:Record<string,Frame>={...extra};
   vistas.forEach(({near,far},i)=>{ shots[String(i+1)]=near;shots[(i+1)+'f']=far; });
   let walking=false, field=false;
+  let survey:(()=>void)|undefined;
+  // Replay the measured S6 eye for the street still. The new clearance for
+  // projecting sills moves the live boom by 24 cm. Player walks stay free.
+  const streetEye=()=>{
+    camera.position.set(103.69816123,3.86961435,32.74241493);
+    camera.lookAt(107.75,1.75,26.2);
+  };
   const pass=(n:number)=>{for(let i=0;i<n;i++) step(false);};
   function sample() {
     renderer.info.reset();
-    step(true);
+    step(true,survey);
     const {calls,triangles,points}=renderer.info.render;
     return {calls,triangles,points};
   }
@@ -113,6 +120,7 @@ export function mountReview(ctx:Context) {
       pass(32);
     },
     take(id:string,frames:number) {
+      survey=id==='corner' ? streetEye : undefined;
       if(fieldViews[id]){
         if (!field) {
           field=true;

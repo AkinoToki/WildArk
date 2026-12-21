@@ -10,6 +10,8 @@ const hints = {
   passage: '<kbd>C</kbd>蹲行　·　<kbd>V</kbd>翻滚穿过',
   glide: '<kbd>Space</kbd>展开滑翔翼，借热气流升空',
   stasis: '<kbd>LMB</kbd>连续敲击，蓄满动能箭头',
+  fissure: '<kbd>2</kbd> 凝霜使岩石脆化　·　也能借力撞碎',
+  chilled: '霜纹已亮　·　<kbd>3</kbd> 动能杖击',
 };
 type Actor = Pick<PlayerController, 'position' | 'yaw' | 'hp' | 'locomotion' | 'activePhase' | 'lockedTarget'>;
 const up = new Vector3(0, 1, 0);
@@ -43,8 +45,11 @@ export function contextAction(physics: PhysicsWorld, player: Actor): keyof typeo
   }
 
   // W follows view yaw, even if the idle character model faces another direction.
-  const wall = physics.raycast(origin.setY(feet.y + .96), forward, 1.6);
-  if (wall) {
+  const wall = physics.raycast(origin.setY(feet.y + .96), forward, 3.4);
+  if (wall?.body?.state.traits.has('BrittleRock') &&
+    !wall.body.state.destroyed && physics.getBodyPos(wall.body).distanceTo(origin) <= 3.4)
+    return wall.body.state.temperature <= rules.thermal.chillThreshold ? 'chilled' : 'fissure';
+  if (wall && wall.distance <= 1.6) {
     const body = wall.body;
     if (body && !body.isDynamic && !body.state.destroyed && wall.distance < 1.6 &&
         (!body.state.traits.size || body.state.traits.has('ClimbableWall')) &&
