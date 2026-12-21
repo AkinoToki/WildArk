@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { clearMineBridge } from './MineCamera';
 import { houseFraming } from '../east/HouseFraming';
 import type { InputSnapshot } from '../core/InputManager';
 import type { PlayerController } from './PlayerController';
@@ -82,6 +83,7 @@ export class PlayerCamera {
     const minCamY = anchor.y < -0.15 ? anchor.y + 0.55 : 0.8;
     targetCamPos.y = Math.max(minCamY, targetCamPos.y);
     player.camera.position.lerp(targetCamPos, 1 - Math.exp(-17.25 * dt));
+    const gallery = clearMineBridge(player.position, player.camera.position) ?? 0;
     this.traversal.constrainCamera(player.position, player.camera.position, low);
 
     // As the camera is pushed in, lower the framing to keep feet in view.
@@ -104,7 +106,10 @@ export class PlayerCamera {
       // When pinned against a wall, see past the shoulder instead of
       // pointing down into the operator's hair. Do not steer the aim ray.
       const eye=player.camera.position;
-      const push=1-THREE.MathUtils.smoothstep(Math.hypot(eye.x-anchor.x,eye.z-anchor.z),.35,1.7);
+      // In the gallery the arm contracts before reaching an obstacle.
+      // Keep the operator centred instead of looking through the rail.
+      const span = Math.hypot(eye.x-anchor.x,eye.z-anchor.z);
+      const push=(1-THREE.MathUtils.smoothstep(span,.35,1.7))*(1-gallery);
       lookAt.x-=Math.sin(player.yaw)*1.2*push;
       lookAt.z-=Math.cos(player.yaw)*1.2*push;
     }

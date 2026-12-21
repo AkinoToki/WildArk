@@ -47,7 +47,7 @@ function assemble(name: string, pieces: Member[], material: THREE.Material, roun
 
 function addExitSign(group: THREE.Group, x: number, y: number, z: number) {
   const paint = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.5, 1.05, .32) });
-  const board = new THREE.Mesh(new THREE.BoxGeometry(.82, .44, .09), new THREE.MeshBasicMaterial({ color: 0x291b15 }));
+  const board = new THREE.Mesh(new THREE.BoxGeometry(.62, .44, .09), new THREE.MeshBasicMaterial({ color: 0x291b15 }));
   board.position.set(x, y, z);
   board.name = '避难出口方向标';
   const arrows: Member[] = [];
@@ -127,7 +127,7 @@ function crossBridgeAndRibs(frame: Member[]) {
     }
   }
   for (const { y, z } of exitSigns) {
-    frame.push(box(55.68, y, z, 1.02, .09, .072, steel), box(55.38, y - .67, z, .054, 1.37, .068, edge));
+    frame.push(box(55.96, y, z, .48, .09, .072, steel), box(55.86, y - .67, z, .054, 1.37, .068, edge));
   }
 }
 
@@ -161,12 +161,14 @@ function services(frame: Member[], wires: Member[]) {
     wires.push(beam(outlet,new THREE.Vector3(x+side*.82,outlet.y+.1,-6.98),width,color));
   }
 
-  const anchor = (z: number) => new THREE.Vector3(50.63, z > -15.8 ? -.17 : Math.min(-1.61, deckY(z)+4.02),z);
+  // Run the feeder tight along the west rib. A loop hanging out over
+  // the river crosses the orbit between the lens and the operator.
+  const anchor = (z: number) => new THREE.Vector3(50.07, z > -15.8 ? -.17 : Math.min(-1.61, deckY(z)+4.02),z);
   const anchors = [-7,workLights[0].z,-13.35,workLights[1].z,-19.4,workLights[2].z,-24.1,-26.1].map(anchor);
   for (let i=1; i<anchors.length; i++) {
     const a = anchors[i-1], b = anchors[i];
     span(a,b,.028,.25+.13*(i%3),cable);
-    const shift = new THREE.Vector3(.17,-.085,.03);
+    const shift = new THREE.Vector3(.057,-.085,.03);
     span(a.clone().add(shift),b.clone().add(shift),.017,.48+.35*(i%2),pipe);
     if (i>2) {
       const right = new THREE.Vector3(55.78,a.y-.16,a.z);
@@ -187,9 +189,9 @@ function services(frame: Member[], wires: Member[]) {
   for (let i=0;i<4;i++) {
     const z = -17.31-i*2.36;
     const y = deckY(z);
-    const a = new THREE.Vector3(50.36,y+1.84,z);
+    const a = new THREE.Vector3(50.11,y+1.84,z);
     frame.push(box(50.14,y+1.22,z-.85,1.17,.069,.1,steel));
-    span(a,new THREE.Vector3(50.63,y+1.22,z-.85),.023,.95,cable);
+    span(a,new THREE.Vector3(50.14,y+1.22,z-.85),.023,.65,cable);
     frame.push(box(50.16,y+1.8,z,.83,.07,.13,steel));
     frame.push(box(50.57,y+1.86,z,.19,.24,.26,pipe));
   }
@@ -275,5 +277,5 @@ export function addMineBridge(group: THREE.Group): void {
   group.add(assemble('钢制暗河步道和检修桥', frame, iron));
   group.add(assemble('琥珀色笼式工作灯', lights,
     new THREE.MeshBasicMaterial({ color: new THREE.Color(3.39, 2.4, 2.05) })));
-  for (const { y, z } of exitSigns) addExitSign(group, 55.36, y, z);
+  for (const { y, z } of exitSigns) addExitSign(group, 55.86, y, z);
 }
