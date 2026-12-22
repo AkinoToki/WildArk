@@ -17,7 +17,11 @@ export function routeBalance(net: DistributionState, plan: RoutePlan, editing?: 
     (r) => r !== plan && r.id !== editing && r.enabled && r.repeat && r.item === plan.item,
   );
   if (!peers.some((r) => r.to === plan.from)) return;
-  const edges = [plan, ...peers];
+  // Include every eligible leg. Switching warehouses must never turn off
+  // protection on the returning edge while the aircraft is away.
+  const edges = [plan, ...peers].flatMap((r) =>
+    r.auto ? r.auto.sources.map((from) => ({ ...r, from })) : [r],
+  );
   const back = reachable(plan.from, edges, true);
   if (!back.has(plan.to)) return;
   const destinations = reachable(plan.from, edges, false);

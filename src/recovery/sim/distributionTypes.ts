@@ -14,7 +14,17 @@ export interface Waypoint {
   x: number;
   z: number;
 }
+// An automatic order owns a single aircraft at a time. "from" is the
+// actual take-off point of the last shipment, never an abstract virtual bin.
+export const supplierLimit = 8;
+export interface AutoSupply {
+  sources: string[];
+  strategy: 'near' | 'stock';
+  urgent: boolean;
+  low: number;
+}
 export interface RoutePlan {
+  auto?: AutoSupply;
   from: string;
   to: string;
   item: Supply;
@@ -35,6 +45,8 @@ export interface SupplyRoute extends RoutePlan {
   enabled: boolean;
   delivered: number;
   flight?: Shipment;
+  /** The low mark was crossed, but the high mark hasn't yet been covered. */
+  filling?: true;
 }
 export interface DistributionState {
   version: 1;
@@ -42,6 +54,7 @@ export interface DistributionState {
   routes: SupplyRoute[];
   nextId: number;
   cursor: number;
+  expressRun?: number;
 }
 export interface NetworkResult {
   ok: boolean;
@@ -56,5 +69,5 @@ export const convoyLimit = 4;
 /** A facility can only move once its stock and attached routes are cleared. */
 export function occupiedPort(h: import('./homestead').HomesteadState, id: string) {
   const net = h.distribution;
-  return !!net && (!!net.stores[id] || net.routes.some((r) => r.from === id || r.to === id));
+  return !!net && (!!net.stores[id] || net.routes.some((r) => r.from === id || r.to === id || r.auto?.sources.includes(id)));
 }

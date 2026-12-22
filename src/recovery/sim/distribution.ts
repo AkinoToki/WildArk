@@ -3,7 +3,8 @@ import { recordArrival, retainArrivals } from './networkMetrics';
 import { industrialPorts, takeOutput, feedMill } from './industrialPorts';
 import { freightPorts } from './freight';
 import { hasGear } from './gear';
-import { chartBounds, routeTicks } from './airway';
+import { bestSupply, departures, receiving, reserveFor, reservedInbound, type SupplyBid } from './autoSupply';
+import { chartBounds, routeDistance, routeTicks } from './airway';
 import {
   drawStationBatch,
   stations,
@@ -21,6 +22,7 @@ import {
   convoyLimit,
   routeLimit,
   storageLimit,
+  supplierLimit,
   waypointLimit,
   type DistributionState,
   type NetworkPort,
@@ -83,9 +85,9 @@ export function distributionPorts(s: RecoverySnapshot): NetworkPort[] {
     const machines = industrialPorts(s);
     const active = new Set(machines.map((p) => p.id));
     if (net) {
-      const used = new Set([...Object.keys(net.stores), ...net.routes.flatMap((r) => [r.from, r.to])]);
+      const used = new Set([...Object.keys(net.stores), ...net.routes.flatMap((r) => [r.from, r.to, ...(Array.isArray(r.auto?.sources) ? r.auto.sources : [])])]);
       for (const id of used)
-        if (!active.has(id)) {
+        if (typeof id === 'string' && !active.has(id)) {
           const port = vacant(id);
           if (port) machines.push(port);
         }
@@ -104,9 +106,7 @@ export function accessPort(p: NetworkPort, feet: Vec3Like) {
 }
 
 function incoming(net: DistributionState | undefined, to: string, item: Supply) {
-  let n = 0;
-  if (net) for (const r of net.routes) if (r.to === to && r.item === item && r.flight) n += r.flight.amount;
-  return n;
+  return net ? reservedInbound(net.routes, to, item) : 0;
 }
 function adjust(net: DistributionState, id: string, item: Supply, delta: number) {
   const bin = (net.stores[id] ??= {});
@@ -146,7 +146,22 @@ type PortIndex = Map<string, NetworkPort>;
 function portIndex(s: RecoverySnapshot): PortIndex {
   return new Map(distributionPorts(s).map((p) => [p.id, p]));
 }
-function invalid(plan: RoutePlan, ports: PortIndex) {
+function invalid(plan: RoutePlan, ports: PortIndex): string {
+  if (plan.auto !== undefined) {
+    const auto = plan.auto;
+    if (!auto || !plan.repeat || !Array.isArray(auto.sources) || !auto.sources.length ||
+        auto.sources.length > supplierLimit || auto.sources.some((id) => typeof id !== 'string') ||
+        new Set(auto.sources).size !== auto.sources.length || !auto.sources.includes(plan.from))
+      return '请选择 1 至 ' + supplierLimit + ' 个不同的供货站';
+    if (!whole(auto.low, 1, plan.target)) return '补货线应在 1 和目标库存之间';
+    if (typeof auto.urgent !== 'boolean' || (auto.strategy !== 'near' && auto.strategy !== 'stock'))
+      return '请检查自动配送方式';
+    for (const from of auto.sources) {
+      const error = invalid({ ...plan, from, auto: undefined }, ports);
+      if (error) return error;
+    }
+    return '';
+  }
   const src = ports.get(plan.from),
     dst = ports.get(plan.to);
   if (!src || !dst || src.kind === 'mill' || dst.kind === 'output') return '请选择发货和收货节点';
@@ -178,7 +193,9 @@ function invalid(plan: RoutePlan, ports: PortIndex) {
   return '';
 }
 function sameLine(a: RoutePlan, b: RoutePlan) {
-  return a.from === b.from && a.to === b.to && a.item === b.item;
+  return a.to === b.to && a.item === b.item && (
+    a.auto || b.auto ? !!a.auto && !!b.auto : a.from === b.from
+  );
 }
 export function checkPlan(s: RecoverySnapshot, plan: RoutePlan, editId?: number) {
   const routes = s.homestead?.distribution?.routes ?? [];
@@ -186,7 +203,8 @@ export function checkPlan(s: RecoverySnapshot, plan: RoutePlan, editId?: number)
   if (!s.homestead || (editId !== undefined && !edit)) return '未找到要调整的线路';
   if (edit?.flight) return '本趟已起飞，停发并等到货后可修改';
   if (!edit && routes.length >= routeLimit) return '最多可规划 ' + routeLimit + ' 条线路';
-  if (routes.some((r) => r !== edit && sameLine(r, plan))) return '相同起终点和物资已有线路，请直接调整';
+  if (routes.some((r) => r !== edit && sameLine(r, plan)))
+    return plan.auto ? '收站已有该物资的补货单，请在原单增减供货站' : '相同起终点和物资已有线路，请直接调整';
   return invalid(plan, portIndex(s));
 }
 export function saveRoute(s: RecoverySnapshot, plan: RoutePlan, editId?: number) {
@@ -205,6 +223,9 @@ export function saveRoute(s: RecoverySnapshot, plan: RoutePlan, editId?: number)
     target,
     repeat,
     via: via.map(({ x, z }) => ({ x, z })),
+    ...(plan.auto ? { auto: {
+      sources: [...plan.auto.sources], strategy: plan.auto.strategy, urgent: plan.auto.urgent, low: plan.auto.low,
+    } } : {}),
     enabled: true,
     delivered: old && sameLine(old, plan) ? old.delivered : 0,
   };
@@ -240,6 +261,7 @@ export function validateDistribution(s: RecoverySnapshot, expected: Cargo) {
     !record(net.stores) ||
     !Array.isArray(net.routes) ||
     net.routes.length > routeLimit ||
+    (net.expressRun !== undefined && !whole(net.expressRun, 0, 3)) ||
     !whole(net.cursor, 0, Math.max(0, net.routes.length - 1)) ||
     !whole(net.nextId, 1, Number.MAX_SAFE_INTEGER - 1) ||
     Object.keys(net.stores).length > 300 ||
@@ -262,6 +284,7 @@ export function validateDistribution(s: RecoverySnapshot, expected: Cargo) {
     if (
       !whole(r.id, 1, net.nextId - 1) ||
       invalid(r, ports) ||
+      (r.filling !== undefined && (r.filling !== true || !r.auto)) ||
       !whole(r.delivered, 0, Number.MAX_SAFE_INTEGER - batchLimit) ||
       typeof r.enabled !== 'boolean' ||
       net.routes.slice(0, i).some((old) => old.id === r.id || sameLine(old, r))
@@ -313,7 +336,7 @@ function load(net: DistributionState | undefined, r: RoutePlan, a: NetworkPort, 
         : '');
   return { amount: reason ? 0 : amount, reason, balance, capacity: Math.max(0, free), available: Math.max(0, available), unit };
 }
-function resupplyIndex(h: HomesteadState, r: SupplyRoute) {
+function resupplyIndex(h: HomesteadState, r: RoutePlan) {
   if (!r.repeat || !r.from.startsWith('post:')) return -1;
   return stations.findIndex(
     (def, i) =>
@@ -323,7 +346,7 @@ function resupplyIndex(h: HomesteadState, r: SupplyRoute) {
 
 // The station always produces a complete batch. Account for reserved space
 // in the same way in the dispatch check and the player's troubleshooting view.
-function blockedProduct(net: DistributionState, src: NetworkPort, index: number) {
+function blockedProduct(net: DistributionState | undefined, src: NetworkPort, index: number) {
   const station = stations[index];
   const rate = station.id === 'street' ? 2 : 1;
   for (const item of supplies) {
@@ -336,7 +359,7 @@ function blockedProduct(net: DistributionState, src: NetworkPort, index: number)
 
 // Local crews only harvest on demand, once the player has repaired their
 // station. Full co-product slots stop the job rather than deleting supplies.
-function replenishPost(h: HomesteadState, r: SupplyRoute, src: NetworkPort, dst: NetworkPort) {
+function replenishPost(h: HomesteadState, r: RoutePlan, src: NetworkPort, dst: NetworkPort) {
   const i = resupplyIndex(h, r),
     net = h.distribution!;
   if (
@@ -360,8 +383,50 @@ function replenishPost(h: HomesteadState, r: SupplyRoute, src: NetworkPort, dst:
   return true;
 }
 
+/** Same candidate selection for the dispatch tick, map and confirmation sheet. */
+export function autoPreview(s: RecoverySnapshot, p: RoutePlan, editing?: number, ports = portIndex(s)) {
+  const h = s.homestead, dst = ports.get(p.to);
+  if (!h || !dst || !p.auto) return;
+  const net = h.distribution, routes = net?.routes ?? [];
+  const current = routes.find((r) => r.id === editing);
+  const status = receiving(routes, dst, p, !!current?.filling && sameLine(current, p));
+  const bids: SupplyBid[] = [];
+  let blocked: (NonNullable<ReturnType<typeof blockedProduct>> & { source: string }) | undefined;
+  for (const from of p.auto.sources) {
+    const port = ports.get(from);
+    if (!port) continue;
+    const reserve = Math.max(p.reserve, reserveFor(routes, from, p.item, editing));
+    const leg = { ...p, from, reserve };
+    const proposal = load(net, leg, port, dst, editing);
+    let reason = proposal.reason, harvest = false;
+    const index = resupplyIndex(h, leg);
+    if (status.demand && !dst.blocked && !proposal.amount && index >= 0) {
+      const cd = h.stops[index].cooldown;
+      const full = blockedProduct(net, port, index);
+      if (cd) reason = '补给 ' + Math.ceil(cd / 10) + ' s';
+      else if (full) {
+        blocked ??= { ...full, source: from };
+        reason = goods[full.item] + '缺 ' + full.shortage + ' 格';
+      } else if ((port.stock[p.item] ?? 0) < reserve + p.batch && reserve < storageLimit) {
+        harvest = true;
+        reason = '可采补';
+      }
+    }
+    bids.push({ port, harvest, distance: routeDistance(port.at, dst.at, p.via),
+      amount: status.demand ? proposal.amount : 0, available: proposal.available, reason });
+  }
+  const first = bestSupply(bids, p.auto.strategy);
+  const winner = first && (first.amount || first.harvest) ? first : undefined;
+  const reason = dst.blocked || (!status.gap ? '目标已满足' : !status.demand ? '未低于补货线' :
+    winner ? '' : blocked ? goods[blocked.item] + '缺 ' + blocked.shortage + ' 格' :
+    bids.find((b) => b.reason.startsWith('补给'))?.reason ||
+    (bids.every((b) => b.reason === first?.reason) ? first?.reason : '') || '各仓暂无可发余量');
+  return { ...status, bids, winner, reason, blocked: winner || !status.demand ? undefined : blocked };
+}
+
+
 export function routeDiagnosis(s: RecoverySnapshot, r: SupplyRoute): {
-  status: string; blocked?: ReturnType<typeof blockedProduct>;
+  status: string; source?: string; blocked?: ReturnType<typeof blockedProduct>;
 } {
   if (r.flight) {
     const { amount, duration, elapsed } = r.flight;
@@ -373,6 +438,13 @@ export function routeDiagnosis(s: RecoverySnapshot, r: SupplyRoute): {
     a = ports.get(r.from),
     b = ports.get(r.to);
   if (!net || !a || !b) return { status: '请检查端点' };
+  if (r.auto) {
+    const preview = autoPreview(s, r, r.id, ports)!;
+    if (preview.reason) return { status: preview.reason, blocked: preview.blocked, source: preview.blocked?.source };
+    const best = preview.winner!;
+    const busy = net.routes.filter((p) => p.flight).length >= convoyLimit;
+    return { status: busy ? '排队中' : best.harvest ? '待采补' : '待发 ×' + best.amount, source: best.port.id };
+  }
   const post = resupplyIndex(s.homestead!, r);
   const reason = load(net, r, a, b).reason;
   if (post >= 0 && (reason.startsWith('等待') || reason.startsWith('回流保护'))) {
@@ -423,27 +495,66 @@ export function tickDistribution(s: RecoverySnapshot): boolean {
       changed = true;
     }
   }
+  // Observe all receivers at one tick boundary, before an earlier departure
+  // can cover the low mark. Keep filling through subsequent batches, including
+  // when all aircraft are busy or a supplier is waiting for a harvest.
+  for (const r of routes) {
+    if (!r.enabled || !r.auto) continue;
+    const covered = (net.stores[r.to]?.[r.item] ?? 0) + incoming(net, r.to, r.item);
+    if (covered < r.auto.low && !r.filling) {
+      r.filling = true;
+      changed = true;
+    } else if (covered >= r.target && r.filling) {
+      delete r.filling;
+      changed = true;
+    }
+  }
   if (inAir >= convoyLimit || !routes.some((r) => r.enabled && !r.flight)) return changed;
   const ports = portIndex(s);
   const relay = hasGear(h, 'relay');
-  // A rotating start index prevents the first four repeat routes from taking
-  // every departure. The stock snapshot is decremented after each reservation.
-  const start = net.cursor;
-  for (let i = 0; i < routes.length && inAir < convoyLimit; i++) {
-    const index = (start + i) % routes.length,
-      r = routes[index];
-    if (!r.enabled || r.flight) continue;
-    const a = ports.get(r.from),
-      b = ports.get(r.to);
-    if (!a || !b) continue;
-    if (replenishPost(h, r, a, b)) changed = true;
-    const { amount, reason } = load(net, r, a, b);
-    if (reason || amount <= 0) continue;
+  // Auto orders use the same reservation book and the same physical aircraft
+  // as manual routes. Re-evaluate after every debit, never take a second copy.
+  for (const index of departures(net)) {
+    if (inAir >= convoyLimit) break;
+    const r = routes[index];
+    const b = ports.get(r.to);
+    if (!b) continue;
+    let a = ports.get(r.from), amount = 0;
+    if (r.auto) {
+      const preview = autoPreview(s, r, r.id, ports)!;
+      if (!preview.gap && r.filling) {
+        delete r.filling;
+        changed = true;
+      }
+      if (preview.reason || !preview.winner) continue;
+      const best = preview.winner;
+      a = best.port;
+      amount = best.amount;
+      if (best.harvest) {
+        const reserve = Math.max(r.reserve, reserveFor(routes, a.id, r.item, r.id));
+        const leg = { ...r, from: a.id, reserve };
+        if (!replenishPost(h, leg, a, b)) continue;
+        changed = true;
+        amount = load(net, leg, a, b, r.id).amount;
+      }
+    } else {
+      if (!a) continue;
+      if (replenishPost(h, r, a, b)) changed = true;
+      amount = load(net, r, a, b).amount;
+    }
+    if (!a || amount <= 0) continue;
     if (a.kind === 'output') {
       if (!takeOutput(s, a.id, r.item, amount)) continue;
     } else adjust(net, a.id, r.item, -amount);
     a.stock[r.item] = a.stock[r.item]! - amount;
     r.flight = { amount, elapsed: 0, duration: routeTicks(a.at, b.at, r.via, relay), relay };
+    if (r.auto) {
+      r.from = a.id;
+      if (receiving(routes, b, r).gap) r.filling = true;
+      else delete r.filling;
+    }
+    if (r.auto?.urgent) net.expressRun = Math.min(3, (net.expressRun ?? 0) + 1);
+    else delete net.expressRun;
     inAir++;
     changed = true;
     net.cursor = (index + 1) % routes.length;
