@@ -526,3 +526,13 @@ dialog.wa-rec-bench[open] {
     padding-block: 6px;
   }
 }
+
+.wa-rec-bench-head button[data-action='delivery_trial'] {
+  color: var(--yellow);
+  border-color: #ffea0080;
+}
+.wa-rec-bench-head button[data-action='delivery_trial'][hidden] { display: none; }
+@media (max-width: 810px) {
+  .wa-rec-bench-head { flex-wrap: wrap; gap: 6px; }
+  .wa-rec-bench-head button { font-size: 11px; padding-inline: 7px; }
+}

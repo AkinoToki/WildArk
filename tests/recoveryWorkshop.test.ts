@@ -4,7 +4,7 @@ import { PhysicsWorld } from '../src/physics/PhysicsWorld';
 import { verifyConservation } from '../src/recovery/sim/engine';
 import { factoryLines, machineAt, verifyFactoryConservation } from '../src/recovery/sim/factory';
 import { WORLD_CONFIG } from '../src/recovery/sim/types';
-import { createIrrigatedTrial, RecoveryStore, type StorageBackend } from '../src/recovery/storage/store';
+import { createIrrigatedTrial, RecoveryStore, validateSnapshot, type StorageBackend } from '../src/recovery/storage/store';
 import { frameFactoryCamera } from '../src/recovery/view/FactoryEditor';
 import { FACTORY_TERMINAL } from '../src/recovery/world/FactoryYard';
 import { GARDEN_POINTS } from '../src/recovery/world/GardenYard';
@@ -58,6 +58,31 @@ describe('Workshop · 3D plot, dispatch controls and reversible trial', () => {
     expect(slots).toEqual(before);
     expect(control.state).toEqual(original);
     expect(control.update(0.035, 0.035, true)).toHaveLength(1);
+  });
+
+  it('runs the two-leg delivery preview on independent stock and restores the real world untouched', () => {
+    control.saveNow();
+    const original = control.state;
+    const before = new Map(slots);
+    expect(control.toggleTrial(true)).toBe(true);
+    expect(control.inDeliveryTrial).toBe(true);
+    const net = control.state.homestead!.distribution!;
+    expect(net.routes[0].flight).toBeUndefined();
+    control.update(0.1, 0.1, true);
+    expect(net.routes[0]).toMatchObject({ from: 'depot', flight: { amount: 3 } });
+    const firstLeg = net.routes[0].flight!.duration;
+    for (let i = 0; i < firstLeg; i++) control.update(0.1, 0.1, true);
+    expect(net.routes[0]).toMatchObject({ from: 'post:shore', flight: { amount: 3 }, delivered: 3 });
+    for (let i = 0; i < 240; i++) control.update(0.1, 0.1, true);
+    expect(net.stores).toEqual({
+      depot: { wood: 1 }, 'post:shore': { wood: 3 }, 'post:street': { wood: 6 }, 'post:cloud': { seed: 2 },
+    });
+    expect(validateSnapshot(control.state).valid).toBe(true);
+    control.flushSave();
+    expect(control.toggleTrial()).toBe(true);
+    expect(control.inDeliveryTrial).toBe(false);
+    expect(control.state).toBe(original);
+    expect(slots).toEqual(before);
   });
 
   it('routes F to the approached station, including the terminal just outside the plot', () => {

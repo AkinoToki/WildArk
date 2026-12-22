@@ -36,7 +36,7 @@ export class RecoveryHud {
   private readonly dialog = document.createElement('dialog');
   private readonly bodyEl = document.createElement('div');
   public readonly editor: FactoryEditor;
-  public onNetwork?: (port: string) => void;
+  public onNetwork?: (port?: string) => void;
   public onTrialChange?: (active: boolean) => void;
   private readonly garden: GardenPanel;
   private readonly lines = new FactoryLinesView();
@@ -130,6 +130,7 @@ export class RecoveryHud {
           <h2 id="wa-rec-bench-title">七号站检修院</h2>
         </div>
         <span class="wa-yard-hint">返回游戏按 <kbd>I</kbd> 野外建造</span>
+        <button type="button" data-action="delivery_trial" title="在临时样板院观察两仓接力，保留原进度">多仓试运</button>
         <button type="button" class="wa-yard-trial" data-action="trial">试玩已通水样板院</button>
         <button type="button" data-action="close">返回游戏 [Esc]</button>
       </header>
@@ -403,20 +404,29 @@ export class RecoveryHud {
       return;
     }
     switch (action) {
+      case 'delivery_trial':
       case 'trial': {
-        if (!c.toggleTrial()) {
+        const delivery = action === 'delivery_trial';
+        if (delivery && c.inTrial) return;
+        if (!c.toggleTrial(delivery)) {
           setText(this.ioMsgEl, '样板存档校验失败，已保留当前进度');
           break;
         }
         const active = c.inTrial;
         this.dialog.classList.toggle('wa-trial', active);
+        this.dialog.querySelector<HTMLButtonElement>('[data-action="delivery_trial"]')!.hidden = active;
         setText(this.dialog.querySelector('[data-action="trial"]')!, active ? '退出样板院' : '试玩已通水样板院');
         setText(this.dialog.querySelector('h2')!, active ? '临时样板院 · 不保存' : '七号站检修院');
         for (const btn of this.dialog.querySelectorAll<HTMLButtonElement>('[data-action="export_json"], [data-action="import_json"]')) {
           btn.disabled = active;
         }
         this.onTrialChange?.(active);
-        this.selectTab(active ? 'factory' : 'service');
+        this.selectTab(active && !delivery ? 'factory' : 'service');
+        if (delivery && this.onNetwork) {
+          this.dialog.close();
+          this.onNetwork();
+          return;
+        }
         setText(this.ioMsgEl, active
           ? '原进度已暂停。可以借用双线或去林田厨房，退出样板院会丢弃试玩进度。'
           : '已返回自己的检修院，原进度继续运行');

@@ -455,6 +455,10 @@ const layout = `<section class="wa-network" aria-label="物流规划">
       <button data-net="auto">${swap} 自动补货</button>
     </div>
   </div>
+  <div class="nw-trial" hidden><b>多仓试运</b>
+    <span>两仓接力为旧城补 6 件木料。试着切换「余量优先」，看看哪一仓先发。改动后点「更新」生效。</span>
+    <small>Esc 开运　·　Shift + L 查看　·　回 07 按 F 退出样板院</small>
+  </div>
   <div class="nw-layout">
     <div class="nw-chart">
       <div class="nw-survey"></div>
@@ -501,7 +505,7 @@ export class NetworkDesk {
     this.root = undefined;
   }
 
-  render(panel: HTMLElement, s: RecoverySnapshot, feet: Vec3Like): void {
+  render(panel: HTMLElement, s: RecoverySnapshot, feet: Vec3Like, trial = false): void {
     const ports = distributionPorts(s);
     if (!ports.length) {
       panel.textContent = '请先进入营地再规划物流。';
@@ -524,6 +528,7 @@ export class NetworkDesk {
       this.root = panel.querySelector<HTMLElement>('.wa-network')!;
       this.bind(this.root);
     }
+    this.node('.nw-trial').hidden = !trial;
     this.draw();
   }
 

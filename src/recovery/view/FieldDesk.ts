@@ -475,7 +475,7 @@ export class FieldDesk {
     if (this.mode === 'pack')
       return this.loadout.render(this.el('.field-paper'), this.controller.state, this.h);
     if (this.mode === 'network')
-      return this.planner.render(this.el('.field-paper'), this.controller.state, this.feet);
+      return this.planner.render(this.el('.field-paper'), this.controller.state, this.feet, this.controller.inDeliveryTrial);
     if (this.mode === 'freight') return this.manifest.render(this.el('.field-paper'), this.h, this.feet);
     if (this.building) {
       updateCatalogue(this.panel, this.h, this.selected, this.remove);

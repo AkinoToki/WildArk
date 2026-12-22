@@ -454,3 +454,16 @@
   .wa-network .nw-storage-actions { flex-wrap: wrap; gap: 5px; }
   .wa-network .nw-storage-actions button[data-net='source'] { flex-basis: 100%; }
 }
+.wa-network .nw-trial:not([hidden]) {
+  display: flex;
+  gap: 5px 12px;
+  align-items: center;
+  flex-wrap: wrap;
+  background: #d6ece7;
+  border-left: 4px solid var(--nw-teal);
+  padding: 7px 10px;
+  margin: -5px 0 12px;
+  font-size: 12px;
+}
+.wa-network .nw-trial b { color: var(--nw-teal); }
+.wa-network .nw-trial small { font-size: 11px; }
