@@ -3,6 +3,7 @@ import { chartBounds } from '../src/recovery/sim/airway';
 import type { NetworkPort, Waypoint } from '../src/recovery/sim/distributionTypes';
 import {
   editWaypoints,
+  flightLabels,
   networkProjection,
   portLabels,
   waypointLabels,
@@ -144,4 +145,28 @@ it('fits all suppliers, the receiver and detours while retaining metre-accurate 
   } } }, frame, []);
   expect(labels.find((l) => l.port.id === 'post:shore')?.role).toBe('供');
   expect(labels.find((l) => l.port.id === 'depot')?.role).toBe('收');
+});
+
+describe('flight tabs at shared berths', () => {
+  it.each([[812, 296, 400, 135], [290, 152, 94, 80], [313, 147, 9, 10], [320, 165, 310, 151]])(
+    'keeps all four clickable IDs clear at %i × %i near %i,%i', (w,h,x,y) => {
+      const frame = networkProjection(w,h,'world');
+      const flights = [7, 9, 123, 18].map(id => ({id, pt: {x,y}}));
+      const blocked = [{x: x + 35, y: y - 2}, {x: x - 20, y: y + 14}];
+      const tags = flightLabels(frame, flights, blocked);
+      expect(tags.size).toBe(4);
+      expect(tags.get(123)!.w).toBeGreaterThan(tags.get(7)!.w);
+      const boxes = [...tags.values()];
+      for (const [i,a] of boxes.entries()) {
+        expect(a.x >= 0 && a.y >= 0 && a.x + a.w <= w && a.y + a.h <= h).toBe(true);
+        for (const b of boxes.slice(i+1))
+          expect(b.x >= a.x+a.w || a.x >= b.x+b.w || b.y >= a.y+a.h || a.y >= b.y+b.h).toBe(true);
+        for (const m of [...blocked, {x,y}])
+          expect(m.x + 11 < a.x || m.x - 11 > a.x + a.w || m.y + 11 < a.y || m.y - 11 > a.y + a.h).toBe(true);
+      }
+      expect(flights.every(f => f.pt.x === x && f.pt.y === y)).toBe(true);
+      const docks = portLabels(options, frame, blocked, boxes);
+      for (const {label: a} of docks) if (a) for (const b of boxes)
+        expect(b.x >= a.x+a.w || a.x >= b.x+b.w || b.y >= a.y+a.h || a.y >= b.y+b.h).toBe(true);
+    });
 });

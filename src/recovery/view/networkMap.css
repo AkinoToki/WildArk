@@ -368,3 +368,20 @@
 .wa-network-map .nm-bar { flex-wrap: wrap; row-gap: 5px; }
 .wa-network-map .nm-bar .nm-zoom { margin-left: auto; }
 .wa-network-map.nm-narrow .nm-bar .nm-key { gap: 3px; }
+
+.wa-network-map .nm-labels button.nm-ticket {
+  position: absolute; box-sizing: border-box; display: grid; place-items: center;
+  min-width: 0; min-height: 0; padding: 0; border: 1px solid white; color: #86f6d8;
+  background: #113338; box-shadow: 0 1px 2px #1b282e47; cursor: pointer;
+  font: 800 12px/1 var(--font-mono, monospace); pointer-events: auto;
+}
+.wa-network-map .nm-labels button.nm-ticket:is([aria-pressed='true'], :hover, :focus-visible) {
+  color: var(--map-ink); background: var(--map-sun); border-color: var(--map-ink);
+}
+.wa-network-map .nm-labels button.nm-ticket:disabled { opacity: 1; pointer-events: none; }
+.wa-fielddesk .wa-network-map .nm-bar select.nm-find {
+  flex: 0 1 125px; min-width: 80px; max-width: 38%; height: 25px; padding: 2px 5px;
+  font-size: 12px; color: #104e4d; background: #eef9f6; border: 1px solid #296c6859;
+  margin-left: auto; margin-right: 5px; cursor: pointer;
+}
+.wa-network-map.nm-narrow .nm-bar .nm-key { display: none; }

@@ -647,7 +647,12 @@ export class NetworkDesk {
     const validVia = plan.via.every(({ x, z }) => x >= minX && x <= maxX && z >= minZ && z <= maxZ);
     if (!validVia) plan.via = [];
     const airborne = routes.find((r) => r.id === this.editing && r.flight);
-    if (airborne) plan.from = airborne.from;
+    if (airborne) {
+      plan.from = airborne.from;
+      // An actual waybill has exactly one sender. Keep the candidate list
+      // on the order, but omit inactive legs on this copy of the map.
+      if (plan.auto) plan.auto = { ...plan.auto, sources: [airborne.from] };
+    }
     if (!stock && plan.auto && !airborne) {
       const choice = !checkPlan(this.view.s, plan, this.editing) ?
         autoPreview(this.view.s, plan, this.editing)?.winner : undefined;

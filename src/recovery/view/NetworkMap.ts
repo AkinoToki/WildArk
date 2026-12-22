@@ -1,3 +1,4 @@
+import { goods } from '../sim/homestead';
 import { chartBounds, routePosition } from '../sim/airway';
 import {
   waypointLimit,
@@ -314,7 +315,7 @@ function track(frame: Chart, points: Point[], style: 'saved' | 'paused' | 'plan'
   </g>`;
 }
 
-function plane(route: SupplyRoute, ports: PortIndex, frame: Chart, labels: Point[]) {
+function plane(route: SupplyRoute, ports: PortIndex, frame: Chart) {
   const from = ports.get(route.from)?.at,
     to = ports.get(route.to)?.at;
   if (!route.flight || !from || !to) return;
@@ -331,20 +332,9 @@ function plane(route: SupplyRoute, ports: PortIndex, frame: Chart, labels: Point
     [a, b] = t < 0.5 ? line.slice(0, 2) : line.slice(-2);
   }
   const angle = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
-  // Fan out IDs at a shared dock while keeping the aircraft at its real position.
-  const tag = [[16,-16],[-16,-16],[16,16],[-16,16],[0,-34],[0,34],[36,0],[-36,0]]
-    .map(([x,y]) => ({x: pt.x + x, y: pt.y + y}))
-    .find((spot) => frame.visible(spot, 12) && labels.every((other) => distance(spot,other) > 24));
-  if (tag) labels.push(tag);
-  const badge = tag ? `<g class="nm-call" pointer-events="none">
-    <path d="M${xy(pt)}L${xy(tag)}" stroke="#18252b"/>
-    <g transform="translate(${xy(tag)})">
-      <rect x="-10" y="-8" width="20" height="16" rx="2" fill="#142e33" stroke="#fff"/>
-      <text fill="#8bffda" text-anchor="middle" y="4">${String(route.id).padStart(2,'0')}</text>
-    </g></g>` : '';
   return {
-    pt,
-    svg: `${badge}<g transform="translate(${xy(pt)}) rotate(${angle})" class="nm-aircraft">
+    pt, route,
+    svg: `<g transform="translate(${xy(pt)}) rotate(${angle})" class="nm-aircraft">
     <circle r="11" fill="#18252b" stroke="white" stroke-width="1.6"/>
     <path d="M-5-7H4L8 0 4 7H-5L-3 0Z" fill="#78f5de"/>
     <path d="M-7-7L8 0-7 7-3 0Z" fill="#fff" stroke="#132124" stroke-width="1.4"/>
@@ -357,6 +347,37 @@ function plane(route: SupplyRoute, ports: PortIndex, frame: Chart, labels: Point
 const rect = (x: number, y: number, w: number, h: number): Label => ({ x, y, w, h });
 const overlaps = (a: Label, b: Label) =>
   a.x < b.x + b.w + 4 && b.x < a.x + a.w + 4 && a.y < b.y + b.h + 4 && b.y < a.y + a.h + 4;
+
+function chartMargins({w,h}: Chart) {
+  return [rect(0, 0, 26, 41), rect(0, h - 30, 65, 30), rect(w - 98, h - 23, 98, 23)];
+}
+
+const tabOffsets = Array.from({length: 81}, (_, i) => ({
+  x: (i % 9 - 4) * 17, y: (Math.floor(i / 9) - 4) * 14,
+})).sort((a,b) => Math.hypot(a.x,a.y) - Math.hypot(b.x,b.y));
+
+// Keep every aircraft on its simulated path. Only the numbered tabs move.
+// Reserve all aircraft (including later flights) before looking for a free tab.
+export function flightLabels(frame: Chart, flights: {pt: Point; id: number}[], markers: Point[]) {
+  const occupied = [
+    ...chartMargins(frame),
+    ...[...markers, ...flights.map(f => f.pt)].map(p => rect(p.x - 11, p.y - 11, 22, 22)),
+  ];
+  const labels = new Map<number, Label>();
+  for (const {pt, id} of flights) {
+    const w = Math.max(27, String(id).length * 8 + 9), h = 21;
+    for (const offset of tabOffsets) {
+      const x = Math.round(pt.x + offset.x - w / 2), y = Math.round(pt.y + offset.y - h / 2);
+      if (x < 3 || y < 3 || x + w > frame.w - 3 || y + h > frame.h - 3) continue;
+      const box = rect(x, y, w, h);
+      if (occupied.some(r => overlaps(r, box))) continue;
+      occupied.push(box);
+      labels.set(id, box);
+      break;
+    }
+  }
+  return labels;
+}
 
 function portText(port: NetworkPort, small: boolean) {
   if (port.kind === 'store') {
@@ -378,14 +399,12 @@ interface Placement {
   label?: Label;
   role: string;
 }
-export function portLabels(opts: NetworkMapOptions, frame: Chart, otherMarkers: Point[]): Placement[] {
+export function portLabels(opts: NetworkMapOptions, frame: Chart, otherMarkers: Point[], tabs: Label[] = []): Placement[] {
   const { w, h } = frame;
   const small = w < 530 || h < 205;
   const tall = small ? 19 : 24;
   const occupied = [
-    rect(0, 0, 26, 41),
-    rect(0, h - 30, 65, 30),
-    rect(w - 98, h - 23, 98, 23),
+    ...chartMargins(frame), ...tabs,
     ...otherMarkers.map((p) => rect(p.x - 10, p.y - 10, 20, 20)),
   ];
   const role = (id: string) =>
@@ -444,8 +463,8 @@ const symbols = {
   output: 'M2 7H9V3L15 8L9 13V9H2ZM2 2H6V4H4V12H6V14H2Z',
 };
 
-function markers(opts: NetworkMapOptions, frame: Chart, extra: Point[]) {
-  const positioned = portLabels(opts, frame, extra);
+function markers(opts: NetworkMapOptions, frame: Chart, extra: Point[], tabs: Label[]) {
+  const positioned = portLabels(opts, frame, extra, tabs);
   let leaders = '',
     pins = '',
     names = '',
@@ -499,6 +518,7 @@ const template = `<div class="nm-view" role="group" aria-label="物流航图，�
 <div class="nm-bar">
   <div class="nm-key"><span><i class="nm-me"></i>我</span><span><i class="nm-current"></i>所选</span>
     <span><i class="nm-known"></i>已有</span><span><i class="nm-off"></i>停发</span></div>
+  <select class="nm-find" aria-label="定位仓站" title="只移动视野，保留线路草稿"></select>
   <div class="nm-zoom" role="group" aria-label="地图范围">
     ${menu.map(([id, name, tip]) => `<button type="button" title="${tip}" data-nm-zoom="${id}">${name}</button>`).join('')}
   </div>
@@ -559,13 +579,27 @@ function traffic(opts: NetworkMapOptions, frame: Chart, ports: PortIndex) {
     .map((from) => track(frame, routePoints({ ...opts.plan, from }, ports, frame), 'ghost')).join('') : '';
   const plan = showPlan ? track(frame, routePoints(opts.plan, ports, frame), 'plan') : '';
   const pilot = frame.project(opts.feet);
-  const tags: Point[] = [];
-  const flights = visible.flatMap((route) => plane(route, ports, frame, tags) ?? []);
+  const flights = visible.flatMap((route) => plane(route, ports, frame) ?? []);
   const receivers = (opts.receivers ?? []).map((to) =>
     track(frame, routePoints({ ...opts.plan, from: opts.plan.from || opts.plan.auto?.sources[0] || '', to }, ports, frame), 'ghost')).join('');
   const vias = showPlan ? opts.plan.via.map(frame.project) : [];
   const viaTags = waypointLabels(frame, vias, opts.ports);
-  const spots = markers(opts, frame, [pilot, ...vias, ...tags, ...viaTags, ...flights.map((f) => f.pt)]);
+  const fixed = [pilot, ...vias, ...viaTags];
+  const tabs = flightLabels(frame, flights.map(f => ({pt: f.pt, id: f.route.id})),
+    [...fixed, ...opts.ports.map(p => frame.project(p.at))]);
+  const spots = markers(opts, frame, [...fixed, ...flights.map(f => f.pt)], [...tabs.values()]);
+  let leads = '', buttons = '';
+  for (const {pt, route} of flights) {
+    const tab = tabs.get(route.id);
+    if (!tab) continue;
+    const {x, y, w, h} = tab;
+    const number = String(route.id).padStart(2, '0');
+    const hint = escape(`查看 ${number} · ${goods[route.item]} ×${route.flight!.amount} · ${ports.get(route.from)!.name} → ${ports.get(route.to)!.name}`);
+    leads += `<path class="nm-lead" d="M${xy(pt)}L${x + w / 2} ${y + h / 2}"/>`;
+    buttons += `<button type="button" data-nm-route="${route.id}" class="nm-ticket"
+      title="${hint}" aria-label="${hint}" aria-pressed="${opts.selectedRoute === route.id}"
+      style="left:${x}px;top:${y}px;width:${w}px;height:${h}px" ${opts.editing || !opts.onRoute ? 'disabled' : ''}>${number}</button>`;
+  }
   const me = `<g transform="translate(${xy(pilot)})" class="nm-user">
     <circle r="9.5" fill="#107e7233" stroke="#126b66" stroke-width="1.5"/>
     <circle r="5.5" fill="#0f7162" stroke="white" stroke-width="2"/>
@@ -579,7 +613,7 @@ function traffic(opts: NetworkMapOptions, frame: Chart, ports: PortIndex) {
     )
     .join('');
   const svg =
-    spots.drawings + spots.leaders + routes + alternatives + receivers + plan + spots.pins + me + flights.map((f) => f.svg).join('') + stems;
+    spots.drawings + spots.leaders + routes + alternatives + receivers + plan + spots.pins + me + leads + flights.map((f) => f.svg).join('') + stems;
   const waypoints = viaTags
     .map((pt, i) => {
       if (!frame.visible(vias[i])) return '';
@@ -589,7 +623,7 @@ function traffic(opts: NetworkMapOptions, frame: Chart, ports: PortIndex) {
       style="left:${pt.x}px;top:${pt.y}px" ${opts.editing ? '' : 'disabled'}>${i + 1}</button>`;
     })
     .join('');
-  return { svg, waypoints, names: spots.names };
+  return { svg, waypoints, names: spots.names + buttons };
 }
 
 export function editWaypoints(via: Waypoint[], at: number, point?: Waypoint): Waypoint[] {
@@ -618,6 +652,8 @@ class NetworkMap {
   private options!: NetworkMapOptions;
   private ports = new Map<string, NetworkPort>();
   private zoom: Zoom = 'world';
+  private locate?: string;
+  private finder: HTMLSelectElement;
   private drag?: Drag;
   private skipClick = false;
   private cursor?: Waypoint;
@@ -626,6 +662,12 @@ class NetworkMap {
     this.root.className = 'wa-network-map';
     this.root.innerHTML = template;
     this.view = this.root.querySelector('.nm-view')!;
+    this.finder = this.root.querySelector('.nm-find')!;
+    this.finder.onchange = () => {
+      this.locate = this.finder.value || undefined;
+      this.zoom = this.locate ? 'port' : 'world';
+      this.draw();
+    };
     this.canvas = this.view.querySelector('canvas')!;
     this.coord = this.view.querySelector('.nm-coord')!;
     this.preview = this.view.querySelector('.nm-preview')!;
@@ -647,6 +689,10 @@ class NetworkMap {
   update(opts: NetworkMapOptions) {
     this.options = opts;
     this.ports = new Map(opts.ports.map((p) => [p.id, p]));
+    if (this.locate && !this.ports.has(this.locate)) this.locate = undefined;
+    this.finder.replaceChildren(new Option(`定位 ${opts.ports.length} 站`, ''),
+      ...opts.ports.map(p => new Option(p.name, p.id)));
+    this.finder.value = this.locate ?? '';
     this.draw();
   }
 
@@ -655,8 +701,8 @@ class NetworkMap {
       w = this.view.clientWidth,
       h = this.view.clientHeight;
     if (!opts || !w || !h) return;
-    const focus = this.ports.get(opts.selectedPort ?? '') ?? this.ports.get(opts.plan.from) ?? this.ports.get(opts.plan.to);
-    const ids = new Set([opts.plan.to, ...(opts.plan.auto?.sources ?? [opts.plan.from])]);
+    const focus = this.ports.get(this.locate ?? opts.selectedPort ?? '') ?? this.ports.get(opts.plan.from) ?? this.ports.get(opts.plan.to);
+    const ids = new Set([opts.plan.to, ...(opts.receivers ?? []), ...(opts.plan.auto?.sources ?? [opts.plan.from])]);
     const points: Waypoint[] = opts.ports.filter((p) => opts.showPlan === false ?
       opts.survey?.readings.get(p.id)?.match !== false : ids.has(p.id)).map((p) => p.at);
     if (opts.showPlan !== false) points.push(...opts.plan.via);
@@ -686,7 +732,7 @@ class NetworkMap {
     this.root
       .querySelectorAll<HTMLElement>('[data-nm-zoom]')
       .forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.nmZoom === this.zoom)));
-    const { svg, waypoints, names } = traffic(opts, frame, this.ports);
+    const { svg, waypoints, names } = traffic(this.locate ? { ...opts, selectedPort: this.locate } : opts, frame, this.ports);
     this.view.querySelector('.nm-traffic')!.innerHTML = svg;
     this.view.querySelector('.nm-labels')!.innerHTML = names;
     this.view.querySelector('.nm-via')!.innerHTML = waypoints;
@@ -710,6 +756,8 @@ class NetworkMap {
     const target = e.target as Element;
     const zoom = target.closest<HTMLElement>('[data-nm-zoom]')?.dataset.nmZoom as Zoom | undefined;
     if (zoom) {
+      this.locate = undefined;
+      this.finder.value = '';
       this.zoom = zoom;
       this.draw();
       return;
@@ -717,12 +765,18 @@ class NetworkMap {
     const port = target.closest<HTMLElement>('[data-nm-port]')?.dataset.nmPort;
     if (port) {
       const match = this.ports.get(port);
-      if (match) opts.onPort(match);
+      if (match) {
+        this.locate = undefined;
+        opts.onPort(match);
+      }
       return;
     }
     const route = target.closest<HTMLElement>('[data-nm-route]')?.dataset.nmRoute;
     if (!opts.editing) {
-      if (route) opts.onRoute?.(Number(route));
+      if (route) {
+        this.locate = undefined;
+        opts.onRoute?.(Number(route));
+      }
       return;
     }
     if (!this.view.contains(target)) return;
