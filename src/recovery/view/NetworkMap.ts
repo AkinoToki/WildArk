@@ -528,6 +528,12 @@ function traffic(opts: NetworkMapOptions, frame: Chart, ports: PortIndex) {
     .map((route) => {
       const selected = route.id === opts.selectedRoute;
       const key = !opts.editing && opts.onRoute ? route.id : undefined;
+      if (route.auto && !route.flight) {
+        const origin = opts.survey?.origins.get(route.id);
+        const sources = origin ? [origin] : route.auto.sources;
+        return sources.map((from) => track(frame, routePoints({ ...route, from }, ports, frame),
+          !route.enabled ? 'paused' : origin ? 'saved' : 'ghost', key)).join('');
+      }
       return track(
         frame,
         routePoints(route, ports, frame),

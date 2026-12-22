@@ -21,6 +21,8 @@ export interface Survey {
   item: Supply;
   lens: Lens;
   readings: Map<string, PortReading>;
+  // Only a dispatchable leg has an origin. A waiting order has candidates.
+  origins: Map<number, string>;
   stock: number;
   inbound: number;
   need: number;
@@ -33,12 +35,13 @@ export interface Survey {
 export function surveyNetwork(s: RecoverySnapshot, ports: NetworkPort[], item: Supply, lens: Lens): Survey {
   const routes = s.homestead?.distribution?.routes ?? [];
   const readings = new Map<string, PortReading>();
-  const result: Survey = { item, lens, readings, stock: 0, inbound: 0, need: 0, free: 0, matching: 0 };
+  const result: Survey = { item, lens, readings, origins: new Map(), stock: 0, inbound: 0, need: 0, free: 0, matching: 0 };
   const jams = new Map<string, string>();
   for (const r of routes) {
     if (!r.enabled || r.flight) continue;
     const diagnosis = routeDiagnosis(s, r);
     const block = diagnosis.blocked;
+    if (r.auto && diagnosis.source && !block) result.origins.set(r.id, diagnosis.source);
     if (block && (block.item === item || r.item === item))
       jams.set(diagnosis.source ?? r.from, goods[block.item] + '缺 ' + block.shortage + ' 格');
   }
@@ -54,12 +57,13 @@ export function surveyNetwork(s: RecoverySnapshot, ports: NetworkPort[], item: S
       const remaining = receiving(routes, p, r, r.filling).demand;
       need = Math.max(need, r.repeat ? remaining : Math.min(r.batch, remaining));
     }
-    const issue = jams.get(p.id) || p.blocked || (canReceive && !free ? '已满' : '');
+    const applicable = canReceive || (p.kind === 'output' && (item === 'metal' || item === 'brick'));
+    const issue = jams.get(p.id) || (applicable && p.blocked) || (canReceive && !free ? '已满' : '');
     const match = { all: true, stock: p.kind !== 'output' && stock > 0, free: free > 0, need: need > 0, jam: !!issue }[lens];
     const badge = lens === 'free' ? '空' + free : lens === 'stock' ? '存' + stock :
       issue ? (issue === '已满' ? '满' : '阻') : need ? '缺' + need :
-      inbound ? '+' + inbound : stock ? String(stock) : '';
-    const hint = `${goods[item]} · 现有 ${stock} · 在途 ${inbound} · ${canReceive ? '空位 ' + free : '成品口'}` +
+      inbound ? '途' + inbound : stock ? '存' + stock : '';
+    const hint = `${goods[item]} · 现有 ${stock} · 在途 ${inbound} · ${canReceive ? '空位 ' + free : applicable ? '成品口' : '不接收此物资'}` +
       (need ? ' · 待补 ' + need : '') + (keep ? ' · 留存 ' + keep : '') + (issue ? ' · ' + issue : '');
     readings.set(p.id, { stock, inbound, free, keep, need, issue, match, badge, hint });
     result.stock += stock;
@@ -80,7 +84,7 @@ export function surveyBar(view: Survey) {
     <span>现有 <b>${stock}</b></span><span>在途 <b>${inbound}</b></span>
     <span class="${need ? 'nw-short' : ''}">待补 <b>${need}</b></span><span>空位 <b>${free}</b></span>
   </div><div class="nw-lenses" role="group" aria-label="地图筛选">${choices}
-    <small role="status">${matching ? matching + ' 站' : '暂无匹配站点'}</small></div>`;
+    <small role="status">${matching ? (lens === 'all' ? '共 ' : '匹配 ') + matching + ' 站' : '暂无匹配站点'}</small></div>`;
 }
 
 export function routeInLens(r: SupplyRoute, view: Survey) {

@@ -362,3 +362,37 @@ describe('R6 automatic orders and logistics filters', () => {
     expect(chart().survey!.inbound).toBe(3);
   });
 });
+
+it('starts from the inspected warehouse, keeps explicit choices and reopens the existing order instead of duplicating it', () => {
+  const { chart, click, change, html, h } = fixture();
+  change('quantity', 6);
+  click('deposit');
+  const station = (id: string) => chart().ports.find((port) => port.id === id)!;
+  chart().onPort(station('post:street'));
+  click('refill');
+  expect(chart().plan.to).toBe('post:street');
+  expect(chart().plan.auto!.sources).toEqual(['depot']);
+  expect(html()).toContain('预计下趟');
+  chart().onPort(station('post:shore'));
+  change('to', 'post:cloud');
+  expect(chart().plan.auto!.sources).toEqual(['depot', 'post:shore']);
+  click('save');
+  click('storage');
+  chart().onPort(station('post:cloud'));
+  expect(html()).toContain('查看补货单');
+  click('refill');
+  expect(chart().selectedRoute).toBe(1);
+  expect(h.distribution!.routes).toHaveLength(1);
+});
+
+it('recommends a fresh supply pool when changing destination, until a player picks a source', () => {
+  const { click, change, chart } = fixture();
+  change('quantity', 6);
+  click('deposit');
+  click('auto');
+  change('to', 'post:street');
+  expect(chart().plan.auto!.sources).toEqual(['depot']);
+  click('clear-supply');
+  change('to', 'post:shore');
+  expect(chart().plan.auto!.sources).toEqual([]);
+});

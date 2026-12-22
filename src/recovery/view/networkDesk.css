@@ -447,3 +447,10 @@
   .wa-network .nw-amounts { gap: 5px; }
   .wa-network .nw-amounts label { font-size: 11px; }
 }
+.wa-network .nw-auto-rule { display: block; margin-top: 5px; }
+.wa-fielddesk .wa-network .nw-storage-actions button[data-net] { padding-inline: 5px; }
+.wa-fielddesk .wa-network .nw-storage-actions button[data-net='refill'] { color: var(--nw-teal); border-color: var(--nw-teal); }
+@media (max-width: 425px) {
+  .wa-network .nw-storage-actions { flex-wrap: wrap; gap: 5px; }
+  .wa-network .nw-storage-actions button[data-net='source'] { flex-basis: 100%; }
+}

@@ -145,6 +145,7 @@ function stockPage(v: NetworkView, port: NetworkPort, item: Supply, amount: numb
   const near = accessPort(port, v.feet);
   const out = port.kind === 'output';
   const mill = port.kind === 'mill';
+  const request = v.routes.find((r) => r.auto && r.to === port.id && r.item === item);
   const choices = cargoOptions(out ? port : undefined, mill ? port : undefined);
   const cells = choices
     .map((key) => {
@@ -188,7 +189,8 @@ function stockPage(v: NetworkView, port: NetworkPort, item: Supply, amount: numb
       }
     </div>
     <div class="nw-storage-actions">
-      ${out ? '' : `<button data-net="destination">设为收货站</button>`}
+      ${out ? '' : `<button data-net="destination">设为收货站</button>
+        <button data-net="refill" title="为${port.name}管理${goods[item]}自动配送">${request ? '查看补货单' : '自动补到此'}</button>`}
       ${mill ? '' : `<button data-net="source" class="nw-primary">${path} 从这里发${goods[item]}</button>`}
     </div>`;
 }
@@ -260,10 +262,15 @@ function autoEstimate(v: NetworkView, p: RoutePlan, id: number | undefined, erro
     const { winner, inbound, stock, demand, reason } = report;
     const dst = findPort(v, p.to)!;
     const eta = winner ? routeTicks(winner.port.at, dst.at, p.via, hasGear(v.s.homestead, 'relay')) * TICK_MS / 1000 : 0;
+    const basis = p.auto!.strategy === 'near' ? Math.round(winner?.distance ?? 0) + ' m' :
+      '余量 ' + (winner?.available ?? 0);
     const next = winner ? winner.harvest ? winner.port.name + ' · 等待采补' :
-      winner.port.name + '　×' + winner.amount + '　约 ' + eta + ' s' : reason;
+      winner.port.name + ' ×' + winner.amount + '　' + basis + ' · 约 ' + eta + ' s' : reason;
     body = `<div class="nw-counts"><span>收站 <b>${stock}</b>　 在途 <b>${inbound}</b></span><span>待补 <b>${demand}</b> 件</span></div>
-      <div class="nw-dispatch">${winner ? '预计下趟　' : ''}${next}</div>`;
+      <div class="nw-dispatch">${winner ? '预计下趟　' : ''}${next}</div>
+      <small class="nw-auto-rule">${!winner && demand && !report.blocked && !dst.blocked && report.bids.every((b) => !b.port.stock[p.item])
+        ? '供货站暂无现货，可存入' + goods[p.item] + '或改选有存货的站点。'
+        : '现货与在途合计低于 ' + p.auto!.low + ' 件时启动，分趟补到 ' + p.target + ' 件。'}</small>`;
   }
   return `<div role="status">${error ? `<div class="nw-error">${error}</div>` : body}</div>
     <div class="nw-save"><button data-net="save" class="nw-primary" ${disabled(!!error)}>${id === undefined ? '创建' : '更新'}并启用补货单</button></div>`;
@@ -472,6 +479,7 @@ export class NetworkDesk {
   private editing?: number;
   private pick: Pick = 'via';
   private confirm?: number;
+  private recommended = false;
 
   constructor(
     private readonly onChange: (message: string) => void,
@@ -485,6 +493,7 @@ export class NetworkDesk {
     this.quantity = 1;
     this.item = 'wood';
     this.lens = 'all';
+    this.recommended = false;
     this.draft = undefined;
     this.editing = undefined;
     this.confirm = undefined;
@@ -626,6 +635,7 @@ export class NetworkDesk {
   private editRoute(r: SupplyRoute) {
     this.page = 'plan';
     this.draft = copyPlan(r);
+    this.recommended = false;
     this.pick = r.auto ? 'from' : 'via';
     this.editing = r.id;
     this.confirm = undefined;
@@ -670,6 +680,7 @@ export class NetworkDesk {
     const p = this.plan, v = this.view;
     const dst = findPort(v, p.to);
     if (!p.auto || !dst) return;
+    this.recommended = true;
     const options = suggestedSources(v.ports, dst, p.item);
     const ready = options.filter((port) => port.stock[p.item] || port.kind === 'output' ||
       stations.some((station, i) => port.id === 'post:' + station.id &&
@@ -694,6 +705,7 @@ export class NetworkDesk {
       }
       a.sources.push(port.id);
     }
+    this.recommended = false;
     this.pick = 'from';
     this.chooseItem(p.item);
     return true;
@@ -710,6 +722,7 @@ export class NetworkDesk {
       p.to = id;
       this.pick = 'from';
       this.chooseItem(p.item);
+      if (this.recommended) this.suggest();
       return;
     }
     p[side] = id;
@@ -823,6 +836,12 @@ export class NetworkDesk {
         if (p.auto) this.page = 'plan';
         else this.freshAuto();
         break;
+      case 'refill': {
+        const existing = v.routes.find((r) => r.auto && r.to === this.port.id && r.item === this.item);
+        if (existing) return this.openRoute(existing.id);
+        this.freshAuto();
+        break;
+      }
       case 'new-auto':
         this.freshAuto();
         break;
@@ -833,6 +852,7 @@ export class NetworkDesk {
         this.suggest();
         break;
       case 'clear-supply':
+        this.recommended = false;
         p.auto!.sources = [];
         this.pick = 'from';
         this.chooseItem(p.item);
@@ -899,6 +919,7 @@ export class NetworkDesk {
         break;
       case 'item':
         this.chooseItem(item);
+        if (p.auto && this.recommended) this.suggest();
         break;
       case 'swap':
         [p.from, p.to] = [p.to, p.from];
@@ -937,7 +958,10 @@ export class NetworkDesk {
       }
       case 'save': {
         const result = saveRoute(v.s, p, this.editing);
-        if (result.ok) this.editing ??= v.s.homestead?.distribution?.routes.at(-1)?.id;
+        if (result.ok) {
+          this.recommended = false;
+          this.editing ??= v.s.homestead?.distribution?.routes.at(-1)?.id;
+        }
         return this.result(result);
       }
       default:
