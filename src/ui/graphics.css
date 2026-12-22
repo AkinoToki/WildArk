@@ -46,6 +46,10 @@
 }
 .wa-glass footer { padding-top:17px; border-top:1px solid var(--line); }
 .wa-glass footer button[data-close] { background:#ffec00; border-color:transparent; min-width:144px; margin-left:auto; }
+@media (min-width:761px) {
+  .wa-glass .wa-camera { grid-template-columns:112px repeat(4,minmax(0,1fr)); }
+  .wa-glass .wa-camera select { padding-inline:6px; }
+}
 @media (max-width:760px) {
   .wa-glass { padding:17px; }
   .wa-glass section { grid-template-columns:1fr; gap:7px; padding:11px 0; }

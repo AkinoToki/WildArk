@@ -177,7 +177,7 @@ export class PrtsHud {
         <div class="wa-wheel-body">
           <header>四相切换 <small>PHASE SELECT</small><span>慢速　0.2×</span></header>
           <div class="wa-wheel-grid" id="wa-wheel-grid"></div>
-          <footer>1–4 选相　·　E 轮换　·　锁定视角后移向四角，松开 Tab 确认</footer>
+          <footer>1–4 选相　·　E 轮换　·　锁定视角或开启自由鼠标后，移向四角松开 Tab</footer>
         </div>
       </div>
 

@@ -186,7 +186,7 @@ async function bootstrap(): Promise<void> {
   const weatherPanel = new WeatherPanel(app,weather,() => sound.playUiSwitch());
   const weatherBursts = new WeatherBursts(scene);
   let highEffects = settings.high;
-  const input = new InputManager(renderer.domElement);
+  const input = new InputManager(renderer.domElement, settings);
   const characterLoader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const surfaceModels = new SurfaceModels(characterLoader);
   const rabbit = boundedGlb(characterLoader,rabbitUrl,e=>hud.desk.transfer(e)).catch(error => {
@@ -595,7 +595,9 @@ async function bootstrap(): Promise<void> {
     else camera.position.set(.35, 4.55, 29.78);
     player.group.position.copy(player.position);
     player.group.rotation.y = player.yaw;
-    input.requestLock();
+    input.enterWorld(fromRecovery);
+    if (settings.pointer === 'free') hud.pushLog('自由鼠标 · 按住右键瞄准转向　G 调整视角');
+    else if (fromRecovery && settings.pointer === 'context') hud.pushLog('点击场景锁定视角　G 设置鼠标模式');
     sound.playUiSwitch();
     enterEast();
     if (records.astraUnlocked) hud.pushLog('B　切换干员 · Astra 已解锁');
@@ -629,6 +631,8 @@ async function bootstrap(): Promise<void> {
 
   hud.onPreviewDefeat = () => { graphics.close(); recoveryHud.close(); input.queueDefeatPreview(); };
   let restoreLook = false;
+  const showLockHint = (opening = false) => hud.setRelockPrompt(!opening && settings.pointer !== 'free' &&
+    !input.isPointerLocked() && !codex.open && !graphics.open && !recoveryHud.open && !fieldDesk.active);
   fieldDesk.onToggle = open => {
     input.clearHeldInputs();
     if (open) {
@@ -637,7 +641,7 @@ async function bootstrap(): Promise<void> {
       restoreLook = input.isPointerLocked();
       input.exitLock();
     } else if (restoreLook) input.requestLock();
-    hud.setRelockPrompt(!open && !input.isPointerLocked());
+    showLockHint(open);
   };
   input.onEscapePressed = () => {
     minePanel.close();
@@ -663,7 +667,7 @@ async function bootstrap(): Promise<void> {
       restoreLook = input.isPointerLocked();
       input.exitLock();
     } else if (restoreLook) input.requestLock();
-    hud.setRelockPrompt(!open && !codex.open && !graphics.open && !recoveryHud.open && !fieldDesk.active && !input.isPointerLocked());
+    showLockHint(open);
   };
   let beforeTrial = codex.tracking;
   recoveryHud.onTrialChange = active => {
@@ -683,9 +687,9 @@ async function bootstrap(): Promise<void> {
       restoreLook = input.isPointerLocked();
       input.exitLock();
     } else if (restoreLook) input.requestLock();
-    hud.setRelockPrompt(!open && !codex.open && !graphics.open && !input.isPointerLocked());
+    showLockHint(open);
   };
-  input.onPointerLockChange = locked => hud.setRelockPrompt(!locked && !codex.open && !graphics.open && !recoveryHud.open && !fieldDesk.active);
+  input.onPointerLockChange = () => showLockHint();
 
   window.addEventListener('resize', () => {
     camera.aspect = window.innerWidth / window.innerHeight;

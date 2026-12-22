@@ -1,3 +1,5 @@
+import type { GraphicsSettings } from './GraphicsSettings';
+
 // Let the two fingers lift a few frames apart without changing the spell.
 const AIM_RELEASE_GRACE_MS = 90;
 
@@ -15,7 +17,7 @@ export interface InputSnapshot {
   mouseDX: number;
   mouseDY: number;
   tabHeld: boolean;
-  /** Locked cursor displacement, also sampled once on release. */
+  /** Wheel displacement, also sampled once on release. */
   tabMotion?: { x: number; y: number };
   lockOnPressed: boolean;
   ridePressed: boolean;
@@ -90,7 +92,7 @@ export class InputManager {
     this.clearMouse();
   }
 
-  constructor(canvas: HTMLElement) {
+  constructor(canvas: HTMLElement, private readonly settings: Pick<GraphicsSettings, 'pointer'> = { pointer: 'context' }) {
     this.canvas = canvas;
     this.bindEvents();
   }
@@ -99,7 +101,14 @@ export class InputManager {
     return this.pointerLocked;
   }
 
+  // The service yard starts at a terminal. Leave the cursor available for
+  // planning until the player deliberately clicks into the 3D view.
+  public enterWorld(serviceYard: boolean): void {
+    if (!serviceYard || this.settings.pointer === 'auto') this.requestLock();
+  }
+
   public requestLock(): void {
+    if (this.settings.pointer === 'free') return;
     if (!this.pointerLocked && this.canvas.requestPointerLock) {
       try {
         const res = this.canvas.requestPointerLock() as unknown as Promise<void> | undefined;
@@ -151,7 +160,7 @@ export class InputManager {
       }
       if (e.code === 'Tab') {
         if (e.repeat || this.keysDown.has('Tab')) return;
-        if (this.pointerLocked) this.tabMotion = { x: 0, y: 0 };
+        if (this.pointerLocked || this.settings.pointer === 'free') this.tabMotion = { x: 0, y: 0 };
       }
       if (!this.keysDown.has(e.code)) {
         this.keysPressed.add(e.code === 'KeyL' && e.shiftKey ? 'NetworkDesk' : e.code);
@@ -186,9 +195,9 @@ export class InputManager {
     });
 
     window.addEventListener('mousemove', (e) => {
-      if (this.pointerLocked || this.rmbHeld) {
+      if (this.pointerLocked || this.rmbHeld || this.tabMotion && this.keysDown.has('Tab')) {
         // A slow first frame (e.g. shader compilation) can delay the recenter event.
-        const settling = this.firstLockedMove || performance.now() - this.lockChangedAt < 90;
+        const settling = this.pointerLocked && (this.firstLockedMove || performance.now() - this.lockChangedAt < 90);
         this.firstLockedMove = false;
         if (settling && Math.hypot(e.movementX, e.movementY) > 100) return;
         // Keep wheel movement out of look deltas even when Tab goes up

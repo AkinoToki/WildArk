@@ -14,6 +14,8 @@ export function graphicsHint(key: keyof GraphicsSettings, s: GraphicsSettings) {
     case 'clouds': return '精细档增加云层采样，呈现日晕与月华。';
     case 'motion': return '降低冲刺时的视角变化、边缘动感与受击震动。';
     case 'fov': return '广角可看到更多两侧景物，观景模式保留固定构图。';
+    case 'pointer': return s.pointer === 'context' ? '07 检修院点击场景后锁定鼠标，其他入口自动锁定。'
+      : s.pointer === 'free' ? '不锁定指针。按住右键瞄准转向，按住 Tab 移动鼠标选相。' : '进入世界自动锁定视角，按 Esc 释放鼠标。';
     case 'steady': return '防抖会减弱攀爬和过坡时的镜头起伏。';
   }
 }
@@ -55,7 +57,9 @@ export class GraphicsPanel {
         <label>特效密度<select data-key="high" id="wa-density">${quality}</select></label>
         <label>云层细节<select data-key="clouds" id="wa-cloud-detail">${quality}</select></label>
       </section>
-      <section><h3><small>03 / CAMERA</small>镜头</h3>
+      <section class="wa-camera"><h3><small>03 / CAMERA</small>镜头</h3>
+        <label>鼠标模式<select data-key="pointer" id="wa-pointer">
+          <option value="context">随场景</option><option value="auto">自动锁定</option><option value="free">自由鼠标</option></select></label>
         <label>速度与震动<select data-key="motion" id="wa-motion">
           <option value="1">标准</option><option value="0.5">轻微</option><option value="0">关闭</option>
         </select></label>
