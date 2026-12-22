@@ -3,7 +3,7 @@ import { flightProgress, routePosition } from '../sim/airway';
 import type { SupplyRoute } from '../sim/distributionTypes';
 import { goods } from '../sim/homestead';
 import type { RecoverySnapshot } from '../sim/types';
-import { countdown, flightNo, queueLabel } from './DispatchStrip';
+import { countdown, flightNo, queueLabel, queueReading } from './DispatchStrip';
 
 const write = (node: Element, value: string) => {
   if (node.textContent !== value) node.textContent = value;
@@ -34,7 +34,7 @@ export function flightReading(s: RecoverySnapshot, route: SupplyRoute) {
   const ratio = active?.ratio ?? (completed ? 1 : 0);
   const name = pending ? '候选仓 ×' + route.auto!.sources.length : completed ? '上趟 ' + src.name : src.name;
   const label = active ? active.phase + ' · 余 ' + countdown(active.remaining) :
-    queued && board ? queued + (board.free ? '' : ' · 空位 ' + countdown(board.release)) :
+    queued && board ? queued + ' · ' + queueReading(board, route.id).detail :
     completed && (!route.repeat || info?.status === '目标已满足') ? '已送达' : info?.status ?? '';
   return {
     caption: flightNo(route.id) + '　' + goods[route.item] + (flight ? ' ×' + flight.amount : ''),

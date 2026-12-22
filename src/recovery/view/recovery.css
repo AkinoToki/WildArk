@@ -538,8 +538,9 @@ dialog.wa-rec-bench[open] {
 }
 
 .wa-rec-bench-head { flex-wrap: wrap; }
-.wa-rec-bench-head button[data-action='line_trial'] {
+.wa-rec-bench-head button[data-action='rescue_trial'] {
   background: #ffde26; border-color: #f7c800; color: #112227;
   font-weight: 800;
 }
+.wa-rec-bench-head button[data-action='rescue_trial'][hidden],
 .wa-rec-bench-head button[data-action='line_trial'][hidden] { display: none; }

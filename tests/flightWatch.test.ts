@@ -1,7 +1,8 @@
 import { it, expect } from 'vitest';
-import { createLineTrial } from '../src/recovery/storage/deliveryTrial';
+import { createLineTrial, createRescueTrial } from '../src/recovery/storage/deliveryTrial';
 import { advanceRecovery } from '../src/recovery/sim/engine';
 import { toggleRoute, dispatchBoard } from '../src/recovery/sim/distribution';
+import { queueReading } from '../src/recovery/view/DispatchStrip';
 import { flightReading } from '../src/recovery/view/FlightWatch';
 
 it('follows the same virtual flight on the watch through release, takeoff, cruise and final delivery', () => {
@@ -29,4 +30,18 @@ it('follows the same virtual flight on the watch through release, takeoff, cruis
   advanceRecovery(s, 1);
   expect(order.delivered).toBe(3);
   expect(flightReading(s, order)).toMatchObject({ label: '已暂停', ratio: 1 });
+});
+
+it('assigns each queued manifest its own projected slot, and makes no promises beyond the current wave', () => {
+  const s = createRescueTrial();
+  const b = dispatchBoard(s);
+  const routes = s.homestead!.distribution!.routes;
+  expect(b.queue.map(id => flightReading(s, routes[id-1])?.label)).toEqual([
+    '候发 1 · 断料 · 约 5.0 s', '候发 2 · 补位 · 约 10.0 s',
+    '候发 3 · 断料 · 约 11.5 s', '候发 4 · 补位 · 约 16.0 s',
+  ]);
+  expect(queueReading(b, 7).note).toContain('05 同级补位');
+  expect(queueReading({ ...b, queue: [...b.queue, 9] }, 9).detail).toBe('等待下一轮');
+  advanceRecovery(s, 50);
+  expect(flightReading(s, routes[4])?.label).toBe('候发 1 · 补位 · 约 5.0 s');
 });

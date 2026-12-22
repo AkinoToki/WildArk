@@ -60,6 +60,24 @@ describe('Workshop · 3D plot, dispatch controls and reversible trial', () => {
     expect(control.update(0.035, 0.035, true)).toHaveLength(1);
   });
 
+  it('keeps a live eight-route rescue exercise isolated, even during a reserved turn', () => {
+    control.saveNow();
+    const original = control.state, before = new Map(slots);
+    expect(control.toggleTrial('rescue')).toBe(true);
+    expect(control.inRescueTrial).toBe(true);
+    expect(control.inLineTrial).toBe(true);
+    for (let i = 0; i < 55; i++) control.update(.1, .1, true);
+    const net = control.state.homestead!.distribution!;
+    expect(net.routes).toHaveLength(8);
+    expect(net.routes[6].flight).toBeDefined();
+    expect(net.nextRegular).toBe(5);
+    control.flushSave();
+    expect(control.toggleTrial()).toBe(true);
+    expect(control.inRescueTrial).toBe(false);
+    expect(control.state).toBe(original);
+    expect(slots).toEqual(before);
+  });
+
   it('keeps six coordinated routes and their industrial output in the temporary yard', () => {
     control.saveNow();
     const original = control.state, before = new Map(slots);

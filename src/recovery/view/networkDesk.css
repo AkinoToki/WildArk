@@ -534,3 +534,11 @@
   .wa-flight-watch:not([hidden]) { top:35%; padding:6px; font-size:11px; }
   .wa-flight-watch svg,.wa-flight-watch footer { display:none; }
 }
+
+.wa-network .nw-queue em { font-style:normal; font-size:11px; font-variant-numeric:tabular-nums; }
+.wa-fielddesk .wa-network .nw-queue button[data-turn='relief'] { background:#ffdb37; color:#2c2514; }
+.wa-fielddesk .wa-network .nw-queue button[data-turn='due'] { background:#c4eee3; color:#064d49; }
+.wa-fielddesk .wa-network .nw-queue button[data-turn]:is([aria-pressed='true'],:hover) {
+  background:#133034; color:#fff; box-shadow: inset 0 -2px var(--nw-sun);
+}
+.wa-network .nw-route-state small { font-size:11px; font-variant-numeric:tabular-nums; }

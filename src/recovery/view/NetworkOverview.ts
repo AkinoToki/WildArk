@@ -1,5 +1,5 @@
 import { receiving, reservedInbound, reserveFor } from '../sim/autoSupply';
-import { routeDiagnosis } from '../sim/distribution';
+import { dispatchBoard } from '../sim/distribution';
 import { storageLimit, type NetworkPort, type SupplyRoute } from '../sim/distributionTypes';
 import { goods, type Supply } from '../sim/homestead';
 import type { RecoverySnapshot } from '../sim/types';
@@ -32,7 +32,7 @@ export interface Survey {
 
 /** A paused snapshot. Incoming manifests reserve slots, not withdrawable stock.
  * Multiple orders targeting the same stock level describe a maximum, not a sum. */
-export function surveyNetwork(s: RecoverySnapshot, ports: NetworkPort[], item: Supply, lens: Lens): Survey {
+export function surveyNetwork(s: RecoverySnapshot, ports: NetworkPort[], item: Supply, lens: Lens, board = dispatchBoard(s, ports)): Survey {
   const routes = s.homestead?.distribution?.routes ?? [];
   const readings = new Map<string, PortReading>();
   const result: Survey = { item, lens, readings, origins: new Map(), stock: 0, inbound: 0, need: 0, free: 0, matching: 0 };
@@ -40,7 +40,7 @@ export function surveyNetwork(s: RecoverySnapshot, ports: NetworkPort[], item: S
   const byId = new Map(ports.map((p) => [p.id, p]));
   for (const r of routes) {
     if (!r.enabled || r.flight) continue;
-    const diagnosis = routeDiagnosis(s, r, byId);
+    const diagnosis = board.reports.get(r.id)!;
     const jam = byId.get(r.to)?.backpressure;
     if (r.item === item && r.auto?.strategy === 'flow' && jam && diagnosis.status === jam) jams.set(r.to, jam);
     const block = diagnosis.blocked;
@@ -95,5 +95,5 @@ export function routeInLens(r: SupplyRoute, view: Survey) {
   if (view.lens === 'all') return true;
   if (r.item !== view.item) return false;
   const matches = (id: string) => view.readings.get(id)?.match;
-  return !!(matches(r.to) || (r.auto?.sources ?? [r.from]).some(matches));
+  return !!(matches(r.to) || (r.flight ? [r.from] : r.auto?.sources ?? [r.from]).some(matches));
 }

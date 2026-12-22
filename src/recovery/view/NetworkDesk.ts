@@ -1,4 +1,4 @@
-import { dispatchStrip, queueLabel } from './DispatchStrip';
+import { dispatchStrip, queueLabel, queueReading } from './DispatchStrip';
 import { acceptsSource, suggestedSources, reservedInbound as incoming } from '../sim/autoSupply';
 import { lenses, surveyBar, surveyNetwork, type Lens } from './NetworkOverview';
 import { recentProduction, recentArrivals } from '../sim/networkMetrics';
@@ -458,6 +458,7 @@ function routeTable(v: NetworkView, board: ReturnType<typeof dispatchBoard>, sel
       </button>
       <div class="nw-route-state">
         <b>${queue ? queue + ' · ' + goods[r.item] : status}</b>
+        ${queue ? `<small>${queueReading(board, r.id).detail}</small>` : ''}
         ${blocked ? `<button data-net="relieve" data-id="${r.id}" data-item="${blocked.item}">分流${goods[blocked.item]} ↗</button>` : ''}
         ${f ? `<progress aria-label="线路 ${r.id} 运输进度" max="${f.duration}" value="${f.elapsed}"></progress>` : ''}
       </div>
@@ -542,7 +543,7 @@ export class NetworkDesk {
     this.root = undefined;
   }
 
-  render(panel: HTMLElement, s: RecoverySnapshot, feet: Vec3Like, trial: boolean | 'lines' = false): void {
+  render(panel: HTMLElement, s: RecoverySnapshot, feet: Vec3Like, trial: boolean | 'lines' | 'rescue' = false): void {
     const ports = distributionPorts(s);
     if (!ports.length) {
       panel.textContent = '请先进入营地再规划物流。';
@@ -567,7 +568,14 @@ export class NetworkDesk {
       this.bind(this.root);
     }
     this.node('.nw-trial').hidden = !trial;
-    if (trial === 'lines') this.node('.nw-trial').innerHTML = '<b>双线联运</b><span>逐云供矿，南北两线外运铁件和砖材。点 05 追踪候发、起飞和到货。</span><small>Shift + L 查看调度　·　回 07 按 F 退出样板院</small>';
+    if (trial === 'rescue') {
+      const arrived = routes.filter(r => r.id <= 8 && r.delivered > 0).length;
+      const tip = arrived === 8 ? '两线恢复供矿，八单首批送达。试试调整保底量，观察下一轮分配。' :
+        routes.find(r => r.id === 7)?.flight ? '07 正在运矿。看看同级下一单是否轮到 05 木料。' :
+        routes.some(r => r.id === 7 && r.delivered) ? '第一批矿已到。检查南北两线的收料情况。' :
+        '两线缺矿。点 07 追踪优先运矿，05 木料获得同级补位。';
+      this.node('.nw-trial').innerHTML = `<b>断料演练　${arrived}/8</b><span>${tip}</span><small>Esc 开运　·　Shift + L 查看　·　回 07 按 F 退出</small>`;
+    } else if (trial === 'lines') this.node('.nw-trial').innerHTML = '<b>双线联运</b><span>逐云供矿，南北两线外运铁件和砖材。点 05 追踪候发、起飞和到货。</span><small>Shift + L 查看调度　·　回 07 按 F 退出样板院</small>';
     this.draw();
   }
 
@@ -605,8 +613,8 @@ export class NetworkDesk {
     const automatic = !stock && !!this.plan.auto;
     this.node('[data-net="plan"]').setAttribute('aria-pressed', String(!stock && !automatic));
     this.node('[data-net="auto"]').setAttribute('aria-pressed', String(automatic));
-    const survey = surveyNetwork(v.s, v.ports, stock ? this.item : this.plan.item, this.lens);
     const board = dispatchBoard(v.s, v.ports);
+    const survey = surveyNetwork(v.s, v.ports, stock ? this.item : this.plan.item, this.lens, board);
     const watched = this.followed(v.s)?.id;
     this.node('.nw-survey').innerHTML = surveyBar(survey) + dispatchStrip(v.routes, v.ports, board, watched);
     this.node('.nw-tools').innerHTML = stock
