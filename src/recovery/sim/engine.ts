@@ -1,3 +1,4 @@
+import { sampleProduction } from './networkMetrics';
 import { tickDistribution } from './distribution';
 import {
   addItemPartial,
@@ -868,6 +869,7 @@ export function stepRecovery(
   battery.lastDrawW = state.battery.maxW - remainingWatts;
 
   const firstIrrigationTriggered = grantFirstIrrigationRewards(state);
+  if (state.factory?.unlocked) sampleProduction(state.factory);
   if (state.factory?.unlocked && state.factory.machines.length > 0) {
     stepFactory(state.factory);
   }

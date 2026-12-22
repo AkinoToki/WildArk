@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { distributionPorts, tickDistribution } from '../src/recovery/sim/distribution';
+import { distributionPorts, saveRoute, tickDistribution } from '../src/recovery/sim/distribution';
 import { createRecoveryWorld } from '../src/recovery/sim/engine';
 import { deployTwinLines } from '../src/recovery/sim/factory';
-import { newHomestead, place } from '../src/recovery/sim/homestead';
+import { newHomestead, place, stations, useStation } from '../src/recovery/sim/homestead';
 import { createIrrigatedTrial, validateSnapshot } from '../src/recovery/storage/store';
 import { NetworkDesk } from '../src/recovery/view/NetworkDesk';
 import { renderNetworkMap } from '../src/recovery/view/NetworkMap';
@@ -240,4 +240,25 @@ describe('Network desk', () => {
       { from: 'post:cloud', to: 'mill:3:8', item: 'ore' },
     ]);
   });
+});
+
+it('opens an editable bypass for the blocking co-product and only starts it on player confirmation', () => {
+  const { s, h, render, chart, click, html, save } = fixture(true);
+  useStation(h, 2, stations[2]);
+  useStation(h, 2, stations[2]);
+  h.stops[2].cooldown = 0;
+  saveRoute(s, { from: 'post:cloud', to: 'depot', item: 'ore', via: [], reserve: 0, batch: 8, target: 8, repeat: true });
+  const net = h.distribution!;
+  net.stores['post:cloud'] = { wood: 120 };
+  render();
+  expect(html()).toContain('木料 120/120 · 缺 2 格');
+  click('relieve', 'wood', 1);
+  expect(chart().plan).toMatchObject({ from: 'post:cloud', item: 'wood', target: 120 });
+  expect(net.routes.length).toBe(1);
+  expect(save).not.toHaveBeenCalled();
+  expect(html()).toContain('连续可送 120 件');
+  click('save');
+  expect(save).toHaveBeenCalledOnce();
+  expect(net.routes.length).toBe(2);
+  expect(net.routes[1].item).toBe('wood');
 });

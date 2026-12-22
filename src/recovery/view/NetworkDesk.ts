@@ -1,3 +1,4 @@
+import { recentProduction, recentArrivals } from '../sim/networkMetrics';
 import { chartBounds, routeDistance, routeTicks } from '../sim/airway';
 import {
   accessPort,
@@ -6,7 +7,7 @@ import {
   moveStock,
   previewLoad,
   removeRoute,
-  routeStatus,
+  routeDiagnosis,
   saveRoute,
   toggleRoute,
 } from '../sim/distribution';
@@ -268,8 +269,16 @@ function preview(v: NetworkView, p: RoutePlan, id?: number) {
     from?.kind === 'output' && to?.kind === 'mill' ? '成品不能送进破碎机，请将一端改为仓库' : checkPlan(v.s, p, id);
   let travel = '';
   let status = error;
+  let projection = '';
   if (from && to && !error) {
-    const load = previewLoad(v.s, p, from, to);
+    const load = previewLoad(v.s, p, from, to, id);
+    if (load.balance) {
+      const { count, keep, receiver } = load.balance;
+      projection = `回流保护 · ${count} 站按目标分配，发站保留 ${keep}，收站份额 ${receiver}。切为单次可按原留存发货。`;
+    } else if (load.amount) {
+      const total = p.repeat ? Math.floor(Math.min(load.available, load.capacity) / load.unit) * load.unit : load.amount;
+      projection = `按现有库存，${p.repeat ? '连续可送' : '本趟送达'} ${total} 件 · 发站余 ${(from.stock[p.item] ?? 0) - total} 件 · 收站含在途 ${p.target - load.capacity + total} 件`;
+    }
     status = load.reason || `本趟可发 ${goods[p.item]} ×${load.amount}`;
     const length = Math.round(routeDistance(from.at, to.at, p.via));
     travel = `${length} m　${relay ? '中继 ' : ''}${(routeTicks(from.at, to.at, p.via, relay) * TICK_MS) / 1000} s`;
@@ -279,6 +288,7 @@ function preview(v: NetworkView, p: RoutePlan, id?: number) {
     <div class="nw-save"><button data-net="copy">复制为新线路</button>
       <button data-net="jump">查看调度</button></div>`;
   return `<div class="nw-status ${error ? 'nw-error' : ''}" role="status"><span>${status}</span><b>${travel}</b></div>
+    ${projection ? `<small class="nw-projection">${projection}</small>` : ''}
     <div class="nw-save">
       <button data-net="once" aria-pressed="${!p.repeat}" title="送达一次后自动暂停">单次</button>
       <button data-net="repeat" aria-pressed="${p.repeat}" title="收站库存不足时持续补货">循环</button>
@@ -321,13 +331,25 @@ function toggleButton(r: SupplyRoute) {
   return `<button data-net="toggle" data-id="${r.id}">${label}</button>`;
 }
 
+function throughput(v: NetworkView) {
+  const f = v.s.factory;
+  const m = f?.unlocked && recentProduction(f);
+  if (!m) return '';
+  const signed = (n: number) => n > 0 ? '+' + n : String(n);
+  return `<div class="nw-flow">
+    <b>产线 · 近 ${m.seconds} 秒</b><span>矿料　流入 ${m.ore}　消耗 ${m.used}　净 ${signed(m.net)}</span>
+    <span>成品净存　铁锭 ${signed(m.ingots)}　砖材 ${signed(m.bricks)}</span>
+    <small>本次读档起统计 · 最长 60 秒</small>
+  </div>`;
+}
+
 function routeTable(v: NetworkView, selected?: number, confirm?: number) {
   const rows = v.routes
     .map((r) => {
       const from = findPort(v, r.from)?.name ?? '起点已拆除';
       const to = findPort(v, r.to)?.name ?? '终点已拆除';
       const f = r.flight;
-      const status = routeStatus(v.s, r);
+      const { status, blocked } = routeDiagnosis(v.s, r);
       const actions =
         confirm === r.id
           ? `<button data-net="cancel">取消</button><button class="nw-danger" data-net="confirm" data-id="${r.id}">确认删除</button>`
@@ -342,9 +364,10 @@ function routeTable(v: NetworkView, selected?: number, confirm?: number) {
       </button>
       <div class="nw-route-state">
         <b>${status}</b>
+        ${blocked ? `<button data-net="relieve" data-id="${r.id}" data-item="${blocked.item}">分流${goods[blocked.item]} ↗</button>` : ''}
         ${f ? `<progress aria-label="线路 ${r.id} 运输进度" max="${f.duration}" value="${f.elapsed}"></progress>` : ''}
       </div>
-      <span>累计送达 ${r.delivered} 件</span>
+      <span>累计送达 ${r.delivered} 件<small>近 60 秒　${recentArrivals(r, v.s.header.tick)} 件</small></span>
       <div class="nw-actions">${actions}</div>
     </div>`;
     })
@@ -353,7 +376,7 @@ function routeTable(v: NetworkView, selected?: number, confirm?: number) {
   return `<div class="nw-table-head">
     <h3>线路调度</h3><span>线路 <b>${v.routes.length} / ${routeLimit}</b>　在途 <b>${flying} / ${convoyLimit}</b></span>
     <button data-net="new">${add} 新建线路</button>
-  </div>${rows || '<div class="nw-empty">先把物资存入发货站，再选收货站和运量。也可以直接从产线成品口发货。</div>'}`;
+  </div>${throughput(v)}${rows || '<div class="nw-empty">先把物资存入发货站，再选收货站和运量。也可以直接从产线成品口发货。</div>'}`;
 }
 
 const layout = `<section class="wa-network" aria-label="物流规划">
@@ -650,6 +673,31 @@ export class NetworkDesk {
       case 'deposit':
       case 'withdraw':
         return this.result(moveStock(v.s, v.feet, this.port.id, this.item, this.quantity, action === 'deposit'));
+      case 'relieve': {
+        const route = v.routes.find((r) => r.id === id);
+        const source = route && findPort(v, route.from);
+        const block = route && routeDiagnosis(v.s, route).blocked;
+        if (!source || !block || block.item !== item) return;
+        // Never auto-enable a new shipping order. Prefer a warehouse with
+        // enough room for the entire blockage, accounting for other flights.
+        const draft = { ...newPlan(v, source, item), batch: Math.min(batchLimit, Math.max(4, block.batch)), target: storageLimit };
+        const sink = v.ports.find((b) => {
+          const trial = { ...draft, to: b.id };
+          return b.kind === 'store' && b.id !== source.id && !checkPlan(v.s, trial) &&
+            previewLoad(v.s, trial, source, b).capacity >= block.shortage;
+        });
+        if (!sink) {
+          const existing = v.routes.find((r) => r.from === source.id && r.item === item && r.id !== id);
+          if (existing) return this.openRoute(existing.id);
+          return this.result({ ok: false, message: '没有可用收站或空闲线路，请先取出物资或调整现有线路' });
+        }
+        this.page = 'plan';
+        this.draft = { ...draft, to: sink.id };
+        this.editing = undefined;
+        this.pick = 'to';
+        this.draw();
+        return this.node('.nw-desk').scrollIntoView({ block: 'nearest' });
+      }
       case 'new':
       case 'source':
       case 'destination':

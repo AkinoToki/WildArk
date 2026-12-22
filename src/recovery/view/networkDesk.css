@@ -333,3 +333,27 @@
   .wa-network .nw-route-state b { font-size: 11px; }
   .wa-network .nw-plan-head b { font-size: 15px; }
 }
+
+.wa-network .nw-projection { display: block; line-height: 1.55; padding: 3px 0; }
+.wa-network .nw-flow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 20px;
+  padding: 8px 12px;
+  font-size: 12px;
+  border-left: 4px solid var(--nw-teal);
+  background: #dbe7e5b8;
+  font-variant-numeric: tabular-nums;
+}
+.wa-network .nw-flow b { color: var(--nw-teal); }
+.wa-network .nw-flow small { margin-left: auto; }
+.wa-network .nw-row > span small { display: block; }
+.wa-fielddesk .wa-network button[data-net='relieve'] {
+  color: var(--nw-ink);
+  background: var(--nw-sun);
+  padding: 3px 9px;
+  margin-top: 4px;
+  font-size: 12px;
+  min-height: 26px;
+}

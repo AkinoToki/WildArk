@@ -1,3 +1,5 @@
+import { routeBalance } from './routeBalance';
+import { recordArrival, retainArrivals } from './networkMetrics';
 import { industrialPorts, takeOutput, feedMill } from './industrialPorts';
 import { freightPorts } from './freight';
 import { hasGear } from './gear';
@@ -206,6 +208,7 @@ export function saveRoute(s: RecoverySnapshot, plan: RoutePlan, editId?: number)
     enabled: true,
     delivered: old && sameLine(old, plan) ? old.delivered : 0,
   };
+  if (old && sameLine(old, plan)) retainArrivals(old, r);
   if (old) net.routes[net.routes.indexOf(old)] = r;
   else net.routes.push(r);
   return ok('线路 ' + r.id + ' 已启用，关闭面板后开始调度');
@@ -285,12 +288,13 @@ export function validateDistribution(s: RecoverySnapshot, expected: Cargo) {
   return true;
 }
 
-export function previewLoad(s: RecoverySnapshot, r: RoutePlan, a: NetworkPort, b: NetworkPort) {
-  return load(s.homestead?.distribution, r, a, b);
+export function previewLoad(s: RecoverySnapshot, r: RoutePlan, a: NetworkPort, b: NetworkPort, editing?: number) {
+  return load(s.homestead?.distribution, r, a, b, editing);
 }
-function load(net: DistributionState | undefined, r: RoutePlan, a: NetworkPort, b: NetworkPort) {
+function load(net: DistributionState | undefined, r: RoutePlan, a: NetworkPort, b: NetworkPort, editing?: number) {
   const free = r.target - (b.stock[r.item] ?? 0) - incoming(net, r.to, r.item);
-  const available = (a.stock[r.item] ?? 0) - r.reserve;
+  const balance = net && a.kind === 'store' && b.kind === 'store' ? routeBalance(net, r, editing) : undefined;
+  const available = (a.stock[r.item] ?? 0) - (balance?.keep ?? r.reserve);
   const unit = a.kind === 'output' && r.item === 'metal' ? 2 : 1;
   const amount = unit * Math.floor(Math.min(available, free, r.batch) / unit);
   const reason =
@@ -301,11 +305,13 @@ function load(net: DistributionState | undefined, r: RoutePlan, a: NetworkPort, 
         ? '收仓余量不足一锭'
         : '目标已满足'
       : available < unit
-        ? r.reserve
-          ? '等待超过留存量'
-          : '等待' + goods[r.item]
+        ? balance && balance.keep > r.reserve
+          ? '回流保护 · 留 ' + balance.keep + ' 件'
+          : r.reserve
+            ? '等待超过留存量'
+            : '等待' + goods[r.item]
         : '');
-  return { amount: reason ? 0 : amount, reason };
+  return { amount: reason ? 0 : amount, reason, balance, capacity: Math.max(0, free), available: Math.max(0, available), unit };
 }
 function resupplyIndex(h: HomesteadState, r: SupplyRoute) {
   if (!r.repeat || !r.from.startsWith('post:')) return -1;
@@ -313,6 +319,19 @@ function resupplyIndex(h: HomesteadState, r: SupplyRoute) {
     (def, i) =>
       r.from === 'post:' + def.id && h.stops[i].restored && !!(def.yield as Partial<Cargo>)[r.item],
   );
+}
+
+// The station always produces a complete batch. Account for reserved space
+// in the same way in the dispatch check and the player's troubleshooting view.
+function blockedProduct(net: DistributionState, src: NetworkPort, index: number) {
+  const station = stations[index];
+  const rate = station.id === 'street' ? 2 : 1;
+  for (const item of supplies) {
+    const batch = ((station.yield as Partial<Cargo>)[item] ?? 0) * rate;
+    const reserved = (src.stock[item] ?? 0) + incoming(net, src.id, item);
+    const shortage = reserved + batch - storageLimit;
+    if (shortage > 0) return { item, reserved, shortage, batch };
+  }
 }
 
 // Local crews only harvest on demand, once the player has repaired their
@@ -329,13 +348,7 @@ function replenishPost(h: HomesteadState, r: SupplyRoute, src: NetworkPort, dst:
   )
     return false;
   const batch = stations[i].yield as Partial<Cargo>;
-  const multiplier = stations[i].id === 'street' ? 2 : 1;
-  if (
-    supplies.some(
-      (k) => (src.stock[k] ?? 0) + incoming(net, r.from, k) + (batch[k] ?? 0) * multiplier > storageLimit,
-    )
-  )
-    return false;
+  if (blockedProduct(net, src, i)) return false;
   const count = drawStationBatch(h, i);
   if (!count) return false;
   for (const k of supplies)
@@ -347,42 +360,36 @@ function replenishPost(h: HomesteadState, r: SupplyRoute, src: NetworkPort, dst:
   return true;
 }
 
-export function routeStatus(s: RecoverySnapshot, r: SupplyRoute): string {
+export function routeDiagnosis(s: RecoverySnapshot, r: SupplyRoute): {
+  status: string; blocked?: ReturnType<typeof blockedProduct>;
+} {
   if (r.flight) {
     const { amount, duration, elapsed } = r.flight;
-    return (
-      (r.enabled ? '在途' : '送达后暂停') +
-      ' ×' +
-      amount +
-      ' · ' +
-      Math.ceil((duration - elapsed) / 10) +
-      ' s'
-    );
+    return { status: (r.enabled ? '在途' : '送达后暂停') + ' ×' + amount + ' · ' + Math.ceil((duration - elapsed) / 10) + ' s' };
   }
-  if (!r.enabled) return '已暂停';
+  if (!r.enabled) return { status: '已暂停' };
   const net = s.homestead?.distribution;
   const ports = portIndex(s),
     a = ports.get(r.from),
     b = ports.get(r.to);
-  if (!net || !a || !b) return '请检查端点';
+  if (!net || !a || !b) return { status: '请检查端点' };
   const post = resupplyIndex(s.homestead!, r);
   const reason = load(net, r, a, b).reason;
-  if (post >= 0 && reason.startsWith('等待')) {
+  if (post >= 0 && (reason.startsWith('等待') || reason.startsWith('回流保护'))) {
     const cd = s.homestead!.stops[post].cooldown;
-    if (cd) return '本站补给 ' + Math.ceil(cd / 10) + ' s';
-    const def = stations[post],
-      rate = def.id === 'street' ? 2 : 1;
-    if (
-      supplies.some(
-        (k) =>
-          (a.stock[k] ?? 0) + incoming(net, r.from, k) + ((def.yield as Partial<Cargo>)[k] ?? 0) * rate >
-          storageLimit,
-      )
-    )
-      return '本站补给仓已满';
-    return '待补给';
+    if (cd) return { status: '本站补给 ' + Math.ceil(cd / 10) + ' s' };
+    const blocked = blockedProduct(net, a, post);
+    if (blocked) {
+      const { item, reserved, shortage } = blocked;
+      return { status: goods[item] + ' ' + reserved + '/' + storageLimit + ' · 缺 ' + shortage + ' 格', blocked };
+    }
+    if (reason.startsWith('等待')) return { status: '待补给' };
   }
-  return reason || (net.routes.filter((p) => p.flight).length >= convoyLimit ? '排队中' : '待起飞');
+  return { status: reason || (net.routes.filter((p) => p.flight).length >= convoyLimit ? '排队中' : '待起飞') };
+}
+
+export function routeStatus(s: RecoverySnapshot, r: SupplyRoute) {
+  return routeDiagnosis(s, r).status;
 }
 
 export function tickDistribution(s: RecoverySnapshot): boolean {
@@ -404,6 +411,7 @@ export function tickDistribution(s: RecoverySnapshot): boolean {
     }
     adjust(net, r.to, r.item, f.amount);
     r.delivered += f.amount;
+    recordArrival(r, s.header.tick, f.amount);
     delete r.flight;
     if (!r.repeat) r.enabled = false;
   }
