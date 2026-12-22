@@ -7,6 +7,7 @@ import {
   type Waypoint,
 } from '../sim/distributionTypes';
 import type { Vec3Like } from '../sim/types';
+import { routeInLens, type Survey } from './NetworkOverview';
 import './networkMap.css';
 
 export interface NetworkMapOptions {
@@ -14,6 +15,7 @@ export interface NetworkMapOptions {
   routes: SupplyRoute[];
   feet: Vec3Like;
   plan: RoutePlan;
+  survey?: Survey;
   selectedRoute?: number;
   selectedPort?: string;
   editing: boolean;
@@ -23,7 +25,7 @@ export interface NetworkMapOptions {
   onRoute?: (id: number) => void;
 }
 
-type Zoom = 'world' | 'yard' | 'port';
+type Zoom = 'world' | 'yard' | 'port' | 'route';
 interface Point {
   x: number;
   y: number;
@@ -44,14 +46,22 @@ const escape = (s: string) =>
 
 // Project world metres directly into the CSS pixels of the drawing area. The
 // same transform is inverted for pointer input, even in a cropped detail view.
-export function networkProjection(w: number, h: number, zoom: Zoom, port?: Waypoint) {
-  const centre =
+export function networkProjection(w: number, h: number, zoom: Zoom, port?: Waypoint, points: Waypoint[] = []) {
+  if (zoom === 'route' && !points.length) zoom = 'world';
+  let centre =
     zoom === 'world'
       ? { x: minX + spanX / 2, z: minZ + spanZ / 2 }
       : zoom === 'port' && port
         ? port
         : { x: 46, z: -4 };
-  const [wide, deep] = zoom === 'world' ? [spanX, spanZ] : zoom === 'yard' ? [26, 20] : [14, 10];
+  let [wide, deep] = zoom === 'world' ? [spanX, spanZ] : zoom === 'yard' ? [26, 20] : [14, 10];
+  if (zoom === 'route') {
+    const xs = points.map((p) => p.x), zs = points.map((p) => p.z);
+    const l = Math.min(...xs), r = Math.max(...xs), t = Math.min(...zs), b = Math.max(...zs);
+    centre = { x: (l + r) / 2, z: (t + b) / 2 };
+    wide = Math.max(18, (r - l) * 1.22);
+    deep = Math.max(14, (b - t) * 1.26);
+  }
   const scale = Math.max(0.1, Math.min((w - 28) / wide, (h - 28) / deep));
   const left = w / 2 - centre.x * scale,
     top = h / 2 - centre.z * scale;
@@ -143,7 +153,7 @@ function ground(frame: Chart, canvas: HTMLCanvasElement) {
     ctx.globalAlpha = zoom === 'world' ? 1 : 0.48;
     if (paper) ctx.drawImage(paper, corner.x, corner.y, s * spanX, s * spanZ);
   }
-  const spacing = zoom === 'world' ? (s < 1.7 ? 40 : 20) : s < 14 ? 5 : 2;
+  const spacing = zoom === 'world' || s < 4 ? (s < 1.7 ? 40 : 20) : s < 14 ? 5 : 2;
   let grid = '',
     marks = '';
   for (let x = Math.ceil(minX / spacing) * spacing; x <= maxX; x += spacing) {
@@ -367,12 +377,17 @@ export function portLabels(opts: NetworkMapOptions, frame: Chart, otherMarkers: 
     ...otherMarkers.map((p) => rect(p.x - 10, p.y - 10, 20, 20)),
   ];
   const role = (id: string) =>
-    opts.showPlan === false ? '' : id === opts.plan.from ? '发' : id === opts.plan.to ? '收' : '';
-  const priority = (p: NetworkPort) =>
-    p.id === opts.selectedPort ? 0 : role(p.id) ? 1 : sites[p.id] ? 2 : p.kind !== 'store' ? 3 : 4;
+    opts.showPlan === false ? '' : id === opts.plan.from ? '发' : id === opts.plan.to ? '收' :
+      opts.plan.auto?.sources.includes(id) ? '供' : '';
+  const priority = (p: NetworkPort) => {
+    const reading = opts.survey?.readings.get(p.id);
+    return p.id === opts.selectedPort ? 0 : role(p.id) ? 1 : reading?.issue || reading?.need ? 2 :
+      sites[p.id] ? 3 : p.kind !== 'store' ? 4 : 5;
+  };
   const visible = opts.ports
     .map((port) => ({ port, point: frame.project(port.at) }))
-    .filter((p) => frame.visible(p.point))
+    .filter(({ point, port }) => frame.visible(point) && (role(port.id) ||
+      port.id === opts.selectedPort || opts.survey?.readings.get(port.id)?.match !== false))
     .sort((a, b) => priority(a.port) - priority(b.port));
   for (const { point, port } of visible) {
     const art = sites[port.id] && frame.zoom === 'world' && !small;
@@ -380,7 +395,8 @@ export function portLabels(opts: NetworkMapOptions, frame: Chart, otherMarkers: 
     if (art) occupied.push(rect(point.x - 25, point.y - 52, 50, 48));
   }
   return visible.map(({ port, point }) => {
-    const text = portText(port, small),
+    const badge = opts.survey?.readings.get(port.id)?.badge;
+    const text = portText(port, small) + (badge ? ' ' + badge : ''),
       active = role(port.id);
     const font = small ? 10 : 12;
     const width =
@@ -424,11 +440,14 @@ function markers(opts: NetworkMapOptions, frame: Chart, extra: Point[]) {
     drawings = '';
   for (const { port, point, text, role, label } of positioned) {
     const attr = `data-nm-port="${escape(port.id)}"`;
+    const reading = opts.survey?.readings.get(port.id);
+    const detail = reading?.hint ?? port.blocked;
     const tip = escape(
-      (role === '发' ? '发货 · ' : role ? '收货 · ' : '') + port.name + (port.blocked ? ' · ' + port.blocked : ''),
+      (role === '发' ? '发货 · ' : role === '供' ? '候选供仓 · ' : role ? '收货 · ' : '') +
+        port.name + (detail ? ' · ' + detail : ''),
     );
     const selected = port.id === opts.selectedPort;
-    const style = `nm-${port.kind}${selected ? ' nm-selected' : ''}${role ? ' nm-endpoint' : ''}${port.blocked ? ' nm-blocked' : ''}`;
+    const style = `nm-${port.kind}${selected ? ' nm-selected' : ''}${role ? ' nm-endpoint' : ''}${reading?.issue || port.blocked ? ' nm-blocked' : reading?.need ? ' nm-need' : ''}${role === '供' ? ' nm-alternate' : ''}${reading?.match === false ? ' nm-muted' : ''}`;
     const large = frame.zoom !== 'world' || port.kind === 'store';
     drawings += elevation(port, point, frame);
     pins += `<g ${attr} transform="translate(${xy(point)})" class="nm-pin ${style}">
@@ -454,6 +473,7 @@ function markers(opts: NetworkMapOptions, frame: Chart, extra: Point[]) {
 const menu = [
   ['world', '全图', '查看完整地形和所有仓站'],
   ['yard', '07 近景', '放大检修院和洗矿地块'],
+  ['route', '适配', '框选整条线路或全部匹配站点'],
   ['port', '聚焦', '放大当前站点附近'],
 ] as const;
 const template = `<div class="nm-view" role="group" aria-label="物流航图，北朝上">
@@ -502,7 +522,9 @@ export function waypointLabels(frame: Chart, points: Point[], ports: NetworkPort
 
 function traffic(opts: NetworkMapOptions, frame: Chart, ports: PortIndex) {
   const showPlan = opts.showPlan !== false;
-  const routes = opts.routes
+  const visible = opts.routes.filter((r) => !opts.survey || routeInLens(r, opts.survey));
+  const routes = visible
+    .filter((r) => !(showPlan && r.id === opts.selectedRoute))
     .map((route) => {
       const selected = route.id === opts.selectedRoute;
       const key = !opts.editing && opts.onRoute ? route.id : undefined;
@@ -514,9 +536,12 @@ function traffic(opts: NetworkMapOptions, frame: Chart, ports: PortIndex) {
       );
     })
     .join('');
+  const alternatives = showPlan ? (opts.plan.auto?.sources ?? [])
+    .filter((id) => id !== opts.plan.from)
+    .map((from) => track(frame, routePoints({ ...opts.plan, from }, ports, frame), 'ghost')).join('') : '';
   const plan = showPlan ? track(frame, routePoints(opts.plan, ports, frame), 'plan') : '';
   const pilot = frame.project(opts.feet);
-  const flights = opts.routes.flatMap((route) => plane(route, ports, frame) ?? []);
+  const flights = visible.flatMap((route) => plane(route, ports, frame) ?? []);
   const vias = showPlan ? opts.plan.via.map(frame.project) : [];
   const viaTags = waypointLabels(frame, vias, opts.ports);
   const spots = markers(opts, frame, [pilot, ...vias, ...viaTags, ...flights.map((f) => f.pt)]);
@@ -533,7 +558,7 @@ function traffic(opts: NetworkMapOptions, frame: Chart, ports: PortIndex) {
     )
     .join('');
   const svg =
-    spots.drawings + spots.leaders + routes + plan + spots.pins + me + flights.map((f) => f.svg).join('') + stems;
+    spots.drawings + spots.leaders + routes + alternatives + plan + spots.pins + me + flights.map((f) => f.svg).join('') + stems;
   const waypoints = viaTags
     .map((pt, i) => {
       if (!frame.visible(vias[i])) return '';
@@ -609,14 +634,19 @@ class NetworkMap {
       w = this.view.clientWidth,
       h = this.view.clientHeight;
     if (!opts || !w || !h) return;
-    const focus = this.ports.get(opts.selectedPort ?? '') ?? this.ports.get(opts.plan.from);
-    const frame = networkProjection(w, h, this.zoom, focus?.at);
+    const focus = this.ports.get(opts.selectedPort ?? '') ?? this.ports.get(opts.plan.from) ?? this.ports.get(opts.plan.to);
+    const ids = new Set([opts.plan.to, ...(opts.plan.auto?.sources ?? [opts.plan.from])]);
+    const points: Waypoint[] = opts.ports.filter((p) => opts.showPlan === false ?
+      opts.survey?.readings.get(p.id)?.match !== false : ids.has(p.id)).map((p) => p.at);
+    if (opts.showPlan !== false) points.push(...opts.plan.via);
+    const frame = networkProjection(w, h, this.zoom, focus?.at, points);
     const last = this.frame;
     if (
       !last ||
       last.w !== w ||
       last.h !== h ||
       last.zoom !== this.zoom ||
+      last.scale !== frame.scale ||
       last.left !== frame.left ||
       last.top !== frame.top
     ) {

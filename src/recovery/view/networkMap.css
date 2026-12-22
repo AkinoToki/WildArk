@@ -357,3 +357,14 @@
   height: 18px;
   font-size: 10px;
 }
+
+.wa-network-map .nm-labels .nm-port.nm-alternate b {
+  background: #9ae2ce;
+  color: var(--map-ink);
+}
+.wa-network-map .nm-traffic .nm-ghost .nm-bed { stroke: #07675e; }
+.wa-network-map .nm-labels .nm-port.nm-need { box-shadow: 0 3px 0 #fc9c38; }
+.wa-network-map .nm-muted { opacity: .72; }
+.wa-network-map .nm-bar { flex-wrap: wrap; row-gap: 5px; }
+.wa-network-map .nm-bar .nm-zoom { margin-left: auto; }
+.wa-network-map.nm-narrow .nm-bar .nm-key { gap: 3px; }

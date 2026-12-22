@@ -130,3 +130,18 @@ describe('north-up logistics chart', () => {
     ]);
   });
 });
+
+it('fits all suppliers, the receiver and detours while retaining metre-accurate inverse projection', () => {
+  const points = [{ x: -9, z: 5 }, { x: 166, z: -20 }, { x: 54, z: -30 }, { x: 110, z: 24 }];
+  const frame = networkProjection(460, 216, 'route', undefined, points);
+  for (const p of points) {
+    expect(frame.visible(frame.project(p), 12)).toBe(true);
+    expect(frame.unproject(frame.project(p))).toEqual(p);
+  }
+  expect(networkProjection(400, 210, 'route').zoom).toBe('world');
+  const labels = portLabels({ ...options, plan: { ...options.plan, auto: {
+    sources: ['out:8:9', 'post:shore'], low: 3, strategy: 'near', urgent: false,
+  } } }, frame, []);
+  expect(labels.find((l) => l.port.id === 'post:shore')?.role).toBe('供');
+  expect(labels.find((l) => l.port.id === 'depot')?.role).toBe('收');
+});

@@ -53,6 +53,7 @@ function fixture(twin = false) {
       desk +
       node('.nw-routes').innerHTML +
       node('.nw-tools').innerHTML +
+      node('.nw-survey').innerHTML +
       (desk.includes('nw-preview') ? node('.nw-preview').innerHTML : '') +
       (desk.includes('nw-move') ? node('.nw-move').innerHTML : '')
     );
@@ -261,4 +262,103 @@ it('opens an editable bypass for the blocking co-product and only starts it on p
   expect(save).toHaveBeenCalledOnce();
   expect(net.routes.length).toBe(2);
   expect(net.routes[1].item).toBe('wood');
+});
+
+describe('R6 automatic orders and logistics filters', () => {
+  it('edits a multi-source draft by map and list, previews the real trip and keeps unsaved edits isolated', () => {
+    const { s, h, chart, html, button, click, change, render } = fixture();
+    change('quantity', 6);
+    click('deposit');
+    click('auto');
+    change('to', 'post:street');
+    click('clear-supply');
+    expect(button('save')).toContain('disabled');
+    const lookup = (id: string) => chart().ports.find((port) => port.id === id)!;
+    chart().onPort(lookup('post:shore'));
+    click('supplier', undefined, chart().ports.indexOf(lookup('depot')));
+    expect(chart().plan.from).toBe('depot');
+    expect(chart().plan.auto!.sources).toEqual(['post:shore', 'depot']);
+    expect(html()).toContain('预计下趟');
+    change('low', 5);
+    change('target', 4);
+    expect(button('save')).toContain('disabled');
+    change('low', 2);
+    change('reserve', 2);
+    click('surplus');
+    click('urgent');
+    click('save');
+    const r = h.distribution!.routes[0];
+    expect(r.auto).toEqual({ sources: ['post:shore', 'depot'], strategy: 'stock', low: 2, urgent: true });
+    chart().onPort(lookup('depot'));
+    expect(r.auto!.sources).toHaveLength(2);
+    click('reset');
+    click('lens', undefined, 3);
+    expect(chart().survey).toMatchObject({ lens: 'need', stock: 6, need: 4, inbound: 0, matching: 1 });
+    tickDistribution(s);
+    render();
+    expect(chart().survey).toMatchObject({ lens: 'need', stock: 2, need: 0, inbound: 4, matching: 0 });
+    expect(chart().survey!.readings.get('post:street')).toMatchObject({ stock: 0, inbound: 4, free: 116 });
+    expect(button('save')).toBeUndefined();
+    click('lens', undefined, 1);
+    expect(chart().survey!.readings.get('post:street')!.match).toBe(false);
+    expect(chart().plan.from).toBe('depot');
+    expect(validateSnapshot(s).valid).toBe(true);
+  });
+
+  it('prunes incompatible auto sources, handles mill input and keeps manual routes independent', () => {
+    const { click, change, chart, button, h } = fixture(true);
+    click('auto');
+    click('item', 'metal');
+    click('suggest');
+    expect(chart().plan.auto!.sources.some((id) => id.startsWith('out:'))).toBe(true);
+    expect(chart().plan.reserve % 2).toBe(0);
+    change('to', 'mill:3:8');
+    expect(chart().plan.item).toBe('ore');
+    expect(chart().plan.auto!.sources.some((id) => id.startsWith('out:'))).toBe(false);
+    expect(button('item', 'wood')).toContain('disabled');
+    click('suggest');
+    click('save');
+    click('plan');
+    expect(chart().plan.auto).toBeUndefined();
+    expect(h.distribution!.routes).toHaveLength(1);
+    expect(h.distribution!.routes[0].item).toBe('ore');
+  });
+
+  it('diagnoses a blocked alternate post, filters by the relevant cargo and offers a bypass from that exact post', () => {
+    const { s, h, render, chart, click, button, html } = fixture(true);
+    useStation(h, 2, stations[2]);
+    useStation(h, 2, stations[2]);
+    h.stops[2].cooldown = 0;
+    saveRoute(s, { from: 'post:shore', to: 'depot', item: 'ore', via: [], reserve: 0, batch: 8, target: 8, repeat: true,
+      auto: { sources: ['post:shore','post:cloud'], strategy: 'near', urgent: false, low: 2 } });
+    h.distribution!.stores['post:cloud'] = { wood: 120 };
+    render();
+    click('edit', undefined, 1);
+    click('lens', undefined, 4);
+    expect(chart().survey!.readings.get('post:cloud')!.issue).toContain('木料缺 2 格');
+    expect(button('relieve', 'wood', 1)).toBeDefined();
+    expect(html()).toContain('分流木料');
+    click('relieve', 'wood', 1);
+    expect(chart().plan).toMatchObject({ from: 'post:cloud', item: 'wood' });
+    expect(h.distribution!.routes).toHaveLength(1);
+  });
+
+  it('counts overlapping targets once, and excludes a paused order but still reserves its incoming cargo', () => {
+    const { s, chart, click, change, render } = fixture();
+    change('quantity', 5);
+    click('deposit');
+    const plan = { from: 'depot', to: 'post:street', item: 'wood' as const, via: [], reserve: 0, batch: 3, target: 4, repeat: true };
+    saveRoute(s, plan);
+    saveRoute(s, { ...plan, from: 'post:cloud', target: 9 });
+    render();
+    expect(chart().survey!.need).toBe(9);
+    tickDistribution(s);
+    click('toggle', undefined, 1);
+    expect(chart().survey!.need).toBe(6);
+    click('lens', undefined, 2);
+    expect(chart().survey!.readings.get('post:street')).toMatchObject({ free: 117, inbound: 3, match: true });
+    click('toggle', undefined, 2);
+    expect(chart().survey!.need).toBe(0);
+    expect(chart().survey!.inbound).toBe(3);
+  });
 });

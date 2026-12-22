@@ -357,3 +357,93 @@
   font-size: 12px;
   min-height: 26px;
 }
+
+/* Commodity overview and multi-source order editor */
+.wa-network .nw-survey-top,
+.wa-network .nw-lenses,
+.wa-network .nw-supply-head,
+.wa-network .nw-options {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.wa-network .nw-survey-top {
+  border-left: 5px solid var(--nw-sun);
+  padding: 8px 13px;
+  background: var(--nw-ink);
+  color: #c2cecb;
+  font-size: 12px;
+  justify-content: space-between;
+}
+.wa-network .nw-survey-top strong { color: var(--nw-sun); font-size: 15px; }
+.wa-network .nw-survey-top b { color: #fff; font: 800 16px var(--font-mono); }
+.wa-network .nw-survey-top .nw-short b { color: var(--nw-sun); }
+.wa-network .nw-lenses { padding-top: 7px; }
+.wa-network .nw-lenses small { color: var(--nw-note); font-size: 12px; margin-left: auto; }
+.wa-fielddesk .wa-network :is(.nw-lenses,.nw-supply-head) button[data-net] {
+  padding: 4px 10px;
+  min-height: 28px;
+  font-size: 12px;
+}
+.wa-fielddesk .wa-network .nw-lenses button[data-net][aria-pressed='true'] {
+  color: white;
+  background: var(--nw-teal);
+  border-color: var(--nw-teal);
+}
+.wa-network .nw-supply-head { padding-top: 8px; border-top: 1px solid var(--nw-edge); }
+.wa-network .nw-supply-head button[data-net='suggest'] { margin-left: auto; }
+.wa-network .nw-sources {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 4px;
+  max-height: 110px;
+  overflow: auto;
+  scrollbar-width: thin;
+  padding: 2px;
+  margin: -2px;
+}
+.wa-fielddesk .wa-network button[data-net='supplier'] {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 4px 7px;
+  font-size: 12px;
+  min-height: 31px;
+}
+.wa-fielddesk .wa-network button[data-net='supplier'][aria-pressed='true'] {
+  border-color: var(--nw-teal);
+  color: #064d47;
+  background: #dff2ed;
+}
+.wa-network .nw-sources i { font: 900 14px var(--font-ui); }
+.wa-network .nw-sources span { overflow: hidden; text-overflow: ellipsis; }
+.wa-network .nw-sources small { font-size: 10px; color: var(--nw-teal); max-width: 38px; overflow: hidden; text-overflow: ellipsis; }
+.wa-network .nw-sources b { margin-left: auto; font: 850 14px var(--font-mono); }
+.wa-network .nw-options button { flex: 1; }
+.wa-fielddesk .wa-network .nw-options button[data-net='urgent'][aria-pressed='true'] {
+  color: white;
+  background: #ac4228;
+  border-color: #ac4228;
+}
+.wa-network .nw-dispatch {
+  font-size: 13px;
+  padding: 6px 9px;
+  margin-top: 5px;
+  border-left: 3px solid var(--nw-teal);
+  background: #e4efeb;
+  color: #07564e;
+}
+@media (max-width: 1160px) {
+  .wa-network .nw-supply-head small { display: none; }
+  .wa-fielddesk .wa-network :is(.nw-lenses,.nw-supply-head,.nw-options) button[data-net] { padding-inline: 6px; }
+}
+@media (max-width: 520px) {
+  .wa-network .nw-survey-top { font-size: 11px; padding: 6px; flex-wrap: wrap; }
+  .wa-network .nw-survey-top :is(b,strong) { font-size: 12px; }
+  .wa-network .nw-lenses { gap: 3px; flex-wrap: wrap; }
+  .wa-network .nw-lenses small { font-size: 10px; }
+  .wa-network .nw-title .nw-pages { width: 100%; }
+  .wa-network .nw-pages button { flex: 1; }
+  .wa-network .nw-amounts { gap: 5px; }
+  .wa-network .nw-amounts label { font-size: 11px; }
+}
