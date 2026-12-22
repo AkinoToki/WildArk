@@ -4,7 +4,7 @@ import { recordArrival, retainArrivals } from './networkMetrics';
 import { industrialPorts, takeOutput, feedMill } from './industrialPorts';
 import { freightPorts } from './freight';
 import { hasGear } from './gear';
-import { bestSupply, departures, receiving, reserveFor, reservedInbound, type SupplyBid } from './autoSupply';
+import { bestSupply, departures, recordDeparture, receiving, reserveFor, reservedInbound, type SupplyBid } from './autoSupply';
 import { chartBounds, routeDistance, routeTicks } from './airway';
 import {
   drawStationBatch,
@@ -16,7 +16,7 @@ import {
   type HomesteadState,
   type Supply,
 } from './homestead';
-import { WORLD_CONFIG, type RecoverySnapshot, type Vec3Like } from './types';
+import { TICK_MS, WORLD_CONFIG, type RecoverySnapshot, type Vec3Like } from './types';
 import { isCellInBounds } from './factoryNetwork';
 import {
   batchLimit,
@@ -232,10 +232,13 @@ export function saveRoute(s: RecoverySnapshot, plan: RoutePlan, editId?: number)
   };
   if (old && sameLine(old, plan)) {
     retainArrivals(old, r);
+    if (old.emptySince !== undefined && r.auto?.strategy === 'flow') r.emptySince = old.emptySince;
     // Changing priority or replacing a dry supplier must not cancel a refill
     // that has already crossed the low mark and only delivered its first leg.
     if (old.filling && (net.stores[to]?.[item] ?? 0) + incoming(net, to, item) < target) r.filling = true;
   }
+  if (old && (!sameLine(old, r) || r.auto?.strategy !== 'flow' || old.auto?.urgent !== r.auto.urgent))
+    releaseTurn(net, old.id);
   if (old) net.routes[net.routes.indexOf(old)] = r;
   else net.routes.push(r);
   return ok('线路 ' + r.id + ' 已启用，关闭面板后开始调度');
@@ -261,10 +264,19 @@ export function saveWave(s: RecoverySnapshot, p: RoutePlan, targets: string[]) {
   return ok('已启用 ' + targets.length + ' 条协同线路 · 可独立暂停或调整');
 }
 
+function releaseTurn(net: DistributionState, id: number) {
+  if (net.nextRegular === id) delete net.nextRegular;
+  if (net.nextExpress === id) delete net.nextExpress;
+}
+
 export function toggleRoute(s: RecoverySnapshot, id: number) {
   const r = s.homestead?.distribution?.routes.find((r) => r.id === id);
   if (!r) return fail('未找到线路');
   r.enabled = !r.enabled;
+  if (!r.enabled) {
+    releaseTurn(s.homestead!.distribution!, id);
+    delete r.emptySince;
+  }
   return ok(r.enabled ? '已恢复调度' : r.flight ? '本趟继续送达，之后暂停' : '线路已暂停');
 }
 export function removeRoute(s: RecoverySnapshot, id: number) {
@@ -273,6 +285,7 @@ export function removeRoute(s: RecoverySnapshot, id: number) {
   if (!r || !net) return fail('未找到线路');
   if (r.flight) return fail('等本趟抵达后再删除');
   net.routes.splice(net.routes.indexOf(r), 1);
+  releaseTurn(net, id);
   if (net.lastRegular === id) delete net.lastRegular;
   if (net.lastExpress === id) delete net.lastExpress;
   net.cursor %= net.routes.length || 1;
@@ -297,6 +310,11 @@ export function validateDistribution(s: RecoverySnapshot, expected: Cargo) {
     net.routes.some((r) => !record(r) || typeof r.from !== 'string' || typeof r.to !== 'string')
   )
     return false;
+  for (const [id, urgent] of [[net.nextRegular,false],[net.nextExpress,true]] as const) {
+    if (id === undefined) continue;
+    const r = net.routes.find((r) => r.id === id);
+    if (!r?.enabled || r.flight || r.auto?.strategy !== 'flow' || r.auto.urgent !== urgent) return false;
+  }
   for (const id of [net.lastRegular, net.lastExpress])
     if (id !== undefined && (!whole(id, 1, net.nextId - 1) || !net.routes.some((r) => r.id === id))) return false;
   const ports = portIndex(s);
@@ -315,6 +333,8 @@ export function validateDistribution(s: RecoverySnapshot, expected: Cargo) {
     if (
       !whole(r.id, 1, net.nextId - 1) ||
       invalid(r, ports) ||
+      (r.emptySince !== undefined && (!r.enabled || r.flight || r.auto?.strategy !== 'flow' ||
+        !whole(r.emptySince, 0, s.header.tick))) ||
       (r.filling !== undefined && (r.filling !== true || !r.auto)) ||
       !whole(r.delivered, 0, Number.MAX_SAFE_INTEGER - batchLimit) ||
       typeof r.enabled !== 'boolean' ||
@@ -414,7 +434,7 @@ function replenishPost(h: HomesteadState, r: RoutePlan, src: NetworkPort, dst: N
   return true;
 }
 
-function supplyOptions(s: RecoverySnapshot, p: RoutePlan, editing?: number, ports = portIndex(s)) {
+function supplyOptions(s: RecoverySnapshot, p: RoutePlan, editing: number | undefined, ports: PortIndex) {
   const h = s.homestead, dst = ports.get(p.to);
   if (!h || !dst || !p.auto) return;
   const net = h.distribution, routes = net?.routes ?? [];
@@ -456,29 +476,57 @@ function supplyOptions(s: RecoverySnapshot, p: RoutePlan, editing?: number, port
 }
 
 
-// Shared by scheduling, live tracking and the planner. Evaluate all *actual*
-// choices before splitting stock. A paused / airborne peer cannot claim again.
-export function autoPreview(s: RecoverySnapshot, p: RoutePlan, editing?: number, ports = portIndex(s)) {
-  const offer = supplyOptions(s, p, editing, ports);
+// Two repaired-station supply cycles. Preserve the priority of express aircraft,
+// but let a long-empty regular receiver participate in a shared batch.
+export const shortageTicks = 60_000 / TICK_MS;
+function longEmpty(s: RecoverySnapshot, r: SupplyRoute) {
+  return r.emptySince !== undefined && s.header.tick - r.emptySince >= shortageTicks;
+}
+
+// A book lives for one unchanged inventory snapshot. Repeated peer checks
+// reuse bids, never the final split. Discard every bid after a real debit.
+function supplyBook(s: RecoverySnapshot, ports: PortIndex) {
+  const bids = new Map<RoutePlan, ReturnType<typeof supplyOptions>>();
+  const read = (r: RoutePlan, editing?: number) => {
+    if (!bids.has(r)) bids.set(r, supplyOptions(s, r, editing, ports));
+    return bids.get(r);
+  };
+  return { read, clear: () => bids.clear() };
+}
+
+export function autoPreview(s: RecoverySnapshot, p: RoutePlan, editing?: number, ports = portIndex(s),
+                            book = supplyBook(s, ports)) {
+  const offer = book.read(p, editing);
   if (!offer?.winner?.amount || p.auto?.strategy !== 'flow') return offer;
   const routes = s.homestead?.distribution?.routes ?? [];
   const peers: SupplyBid[][] = [];
   for (const r of routes) {
     if (r.id === editing || !r.enabled || r.flight || r.item !== p.item ||
-        r.auto?.strategy !== 'flow' || r.auto.urgent !== p.auto.urgent ||
+        r.auto?.strategy !== 'flow' ||
+        (r.auto.urgent !== p.auto.urgent && !(p.auto.urgent && longEmpty(s, r))) ||
         !r.auto.sources.some((id) => p.auto!.sources.includes(id))) continue;
-    const alternative = supplyOptions(s, r, r.id, ports);
-    if (alternative?.winner?.amount) peers.push(alternative.bids.filter((b) => b.amount));
+    const alternative = book.read(r, r.id);
+    if (alternative?.winner?.amount && (r.auto.urgent === p.auto.urgent || !alternative.covered))
+      peers.push(alternative.bids.filter((b) => b.amount));
   }
   const best = coordinateSupply(p.item, offer.bids, peers, routes);
-  offer.shared = best.shared;
-  offer.diverted = offer.winner.port !== best.bid.port;
-  offer.winner = { ...best.bid, amount: best.amount };
-  return offer;
+  return { ...offer, shared: best.shared, diverted: offer.winner.port !== best.bid.port,
+    winner: { ...best.bid, amount: best.amount } };
 }
 
-export function routeDiagnosis(s: RecoverySnapshot, r: SupplyRoute, ports = portIndex(s)): {
+type Offer = ReturnType<typeof autoPreview>;
+function priority(s: RecoverySnapshot, r: SupplyRoute, dst: NetworkPort, offer: Offer) {
+  if (r.auto?.strategy !== 'flow' || !offer?.winner || offer.reason) return 0;
+  if (offer.winner.port.binFull) return 5;
+  if (dst.starved && !offer.covered) return 4;
+  if (!offer.covered && longEmpty(s, r)) return 3;
+  return offer.covered < r.auto.low ? 2 : 1;
+}
+
+export function routeDiagnosis(s: RecoverySnapshot, r: SupplyRoute, ports = portIndex(s),
+                               book = supplyBook(s, ports)): {
   status: string; source?: string; ready?: true; blocked?: ReturnType<typeof blockedProduct>;
+  rank?: number;
 } {
   if (r.flight) {
     const { amount, duration, elapsed } = r.flight;
@@ -490,7 +538,7 @@ export function routeDiagnosis(s: RecoverySnapshot, r: SupplyRoute, ports = port
     b = ports.get(r.to);
   if (!net || !a || !b) return { status: '请检查端点' };
   if (r.auto) {
-    const preview = autoPreview(s, r, r.id, ports)!;
+    const preview = autoPreview(s, r, r.id, ports, book)!;
     if (preview.reason && preview.reason === b.backpressure && b.fullOutput) {
       const stock = ports.get(b.fullOutput)?.stock;
       const item = (stock?.metal ?? 0) >= 2 ? 'metal' : 'brick';
@@ -502,7 +550,7 @@ export function routeDiagnosis(s: RecoverySnapshot, r: SupplyRoute, ports = port
     if (preview.reason) return { status: preview.reason, blocked: preview.blocked, source: preview.blocked?.source };
     const best = preview.winner!;
     const busy = net.routes.filter((p) => p.flight).length >= convoyLimit;
-    return { ready: true, status: busy ? '排队中' : best.harvest ? '待采补' : '待发 ×' + best.amount, source: best.port.id };
+    return { ready: true, rank: priority(s, r, b, preview), status: busy ? '排队中' : best.harvest ? '待采补' : '待发 ×' + best.amount, source: best.port.id };
   }
   const post = resupplyIndex(s.homestead!, r);
   const reason = load(net, r, a, b).reason;
@@ -527,23 +575,29 @@ export function dispatchBoard(s: RecoverySnapshot, list = distributionPorts(s)) 
   const ports = new Map(list.map((p) => [p.id, p]));
   const reports = new Map<number, ReturnType<typeof routeDiagnosis>>();
   const queue: number[] = [];
+  const loans = new Map<number,number>();
+  const repaid = new Set<number>();
+  const book = supplyBook(s, ports);
   const releases: number[] = [];
   if (net) {
     const view = { ...net };
     for (const r of view.routes) {
-      reports.set(r.id, routeDiagnosis(s, r, ports));
+      reports.set(r.id, routeDiagnosis(s, r, ports, book));
       if (r.flight) releases.push(r.flight.duration - r.flight.elapsed);
     }
-    for (const index of departures(view)) {
+    for (const {index,loan,repaid: due} of departures(view, r => reports.get(r.id)?.rank ?? 0)) {
       const r = view.routes[index];
       if (!reports.get(r.id)?.ready) continue;
       queue.push(r.id);
-      view.expressRun = r.auto?.urgent ? Math.min(3, (view.expressRun ?? 0) + 1) : 0;
+      if (loan !== undefined) loans.set(r.id,loan);
+      if (due) repaid.add(r.id);
+      recordDeparture(view, index, loan);
     }
   }
+  releases.sort((a,b) => a - b);
   const free = convoyLimit - releases.length;
-  return { reports, queue, free, waiting: Math.max(0, queue.length - free),
-    release: releases.length ? Math.min(...releases) : 0 };
+  return { reports, queue, loans, repaid, releases, free, waiting: Math.max(0, queue.length - free),
+    release: releases[0] ?? 0 };
 }
 
 export function routeStatus(s: RecoverySnapshot, r: SupplyRoute) {
@@ -587,6 +641,13 @@ export function tickDistribution(s: RecoverySnapshot): boolean {
   for (const r of routes) {
     if (!r.enabled || !r.auto) continue;
     const covered = (net.stores[r.to]?.[r.item] ?? 0) + incoming(net, r.to, r.item);
+    if (r.auto.strategy === 'flow' && !r.flight && !covered && r.emptySince === undefined) {
+      r.emptySince = s.header.tick;
+      changed = true;
+    } else if (covered && r.emptySince !== undefined) {
+      delete r.emptySince;
+      changed = true;
+    }
     if (covered < r.auto.low && !r.filling) {
       r.filling = true;
       changed = true;
@@ -600,16 +661,19 @@ export function tickDistribution(s: RecoverySnapshot): boolean {
   const relay = hasGear(h, 'relay');
   // Auto orders use the same reservation book and the same physical aircraft
   // as manual routes. Re-evaluate after every debit, never take a second copy.
-  for (const index of departures(net)) {
+  const book = supplyBook(s, ports);
+  const rank = (r: SupplyRoute) => priority(s, r, ports.get(r.to)!, autoPreview(s, r, r.id, ports, book));
+  for (const {index, loan} of departures(net, rank)) {
     if (inAir >= convoyLimit) break;
     const r = routes[index];
     const b = ports.get(r.to);
     if (!b) continue;
     let a = ports.get(r.from), amount = 0;
     if (r.auto) {
-      const preview = autoPreview(s, r, r.id, ports)!;
+      const preview = autoPreview(s, r, r.id, ports, book)!;
       if (!preview.gap && r.filling) {
         delete r.filling;
+        book.clear();
         changed = true;
       }
       if (preview.reason || !preview.winner) continue;
@@ -621,6 +685,7 @@ export function tickDistribution(s: RecoverySnapshot): boolean {
         const leg = { ...r, from: a.id, reserve };
         if (!replenishPost(h, leg, a, b)) continue;
         changed = true;
+        book.clear();
         // Newly harvested stock is shared by the same rules as stored goods.
         amount = r.auto.strategy === 'flow'
           ? autoPreview(s, r, r.id, ports)?.winner?.amount ?? 0
@@ -628,30 +693,27 @@ export function tickDistribution(s: RecoverySnapshot): boolean {
       }
     } else {
       if (!a) continue;
-      if (replenishPost(h, r, a, b)) changed = true;
+      if (replenishPost(h, r, a, b)) { changed = true; book.clear(); }
       amount = load(net, r, a, b).amount;
     }
     if (!a || amount <= 0) continue;
     if (a.kind === 'output') {
       if (!takeOutput(s, a.id, r.item, amount)) continue;
+      delete a.binFull;
     } else adjust(net, a.id, r.item, -amount);
     a.stock[r.item] = a.stock[r.item]! - amount;
+    delete r.emptySince;
     r.flight = { amount, elapsed: 0, duration: routeTicks(a.at, b.at, r.via, relay), relay };
     if (r.auto) {
       r.from = a.id;
       if (receiving(routes, b, r).gap) r.filling = true;
       else delete r.filling;
     }
-    if (r.auto?.urgent) {
-      net.lastExpress = r.id;
-      net.expressRun = Math.min(3, (net.expressRun ?? 0) + 1);
-    } else {
-      net.lastRegular = r.id;
-      delete net.expressRun;
-    }
+    recordDeparture(net, index, loan);
     inAir++;
     changed = true;
-    net.cursor = (index + 1) % routes.length;
+    if (inAir >= convoyLimit) break;
+    book.clear();
   }
   return changed;
 }

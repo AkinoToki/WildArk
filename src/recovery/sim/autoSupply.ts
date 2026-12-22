@@ -61,7 +61,7 @@ export function suggestedSources(ports: NetworkPort[], dst: NetworkPort, item: S
 
 // Two rotating queues draw on the same four physical aircraft. After three
 // express launches, offer a turn to regular freight. Only actual launches count.
-export function* departures(net: DistributionState) {
+export function* departures(net: DistributionState, rank: (r: SupplyRoute) => number) {
   const normal: number[] = [], express: number[] = [];
   for (let i = 0; i < net.routes.length; i++) {
     const index = (net.cursor + i) % net.routes.length;
@@ -70,17 +70,55 @@ export function* departures(net: DistributionState) {
   }
   // A regular launch must not keep resetting the express queue to its
   // first three entries (and vice versa) when routes are grouped by class.
-  function rotate(queue: number[], last?: number) {
+  function rotate(queue: number[], last?: number, owed?: number) {
+    const turn = queue.findIndex((i) => net.routes[i].id === owed);
+    if (turn >= 0) {
+      queue.push(...queue.splice(0, turn));
+      return;
+    }
     if (last === undefined || !queue.length) return;
     const start = net.routes.findIndex((r) => r.id === last);
     if (start < 0) return;
     const n = net.routes.length;
     queue.sort((a, b) => (a - start - 1 + n) % n - (b - start - 1 + n) % n);
   }
-  rotate(normal, net.lastRegular);
-  rotate(express, net.lastExpress);
+  rotate(normal, net.lastRegular, net.nextRegular);
+  rotate(express, net.lastExpress, net.nextExpress);
   while (normal.length || express.length) {
     const queue = !express.length || (normal.length && (net.expressRun ?? 0) >= 3) ? normal : express;
-    yield queue.shift()!;
+    const owed = queue === normal ? net.nextRegular : net.nextExpress;
+    const first = net.routes[queue[0]];
+    let pos = 0;
+    // Only a coordinated order may lend its turn. Do not skip over a
+    // hand-planned order or borrow again before repaying a skipped turn.
+    if (owed === undefined && queue.length > 1 && first.auto?.strategy === 'flow') {
+      let best = rank(first);
+      if (best) for (let i = 1; i < queue.length; i++) {
+        const r = net.routes[queue[i]];
+        if (r.auto?.strategy !== 'flow') break;
+        const score = rank(r);
+        if (score > best) { best = score; pos = i; }
+      }
+    }
+    const index = queue.splice(pos, 1)[0];
+    yield { index, loan: pos ? first.id : undefined, repaid: owed === net.routes[index].id };
   }
+}
+
+// Only commit on take-off. The planner passes a shallow copy of the turn
+// counters, so looking at a queue never consumes a turn in the simulation.
+export function recordDeparture(net: DistributionState, index: number, loan?: number) {
+  const r = net.routes[index];
+  const express = r.auto?.urgent;
+  const next = express ? 'nextExpress' : 'nextRegular';
+  if (loan !== undefined) net[next] = loan;
+  else delete net[next];
+  if (express) {
+    net.lastExpress = r.id;
+    net.expressRun = Math.min(3, (net.expressRun ?? 0) + 1);
+  } else {
+    net.lastRegular = r.id;
+    delete net.expressRun;
+  }
+  net.cursor = (index + 1) % net.routes.length;
 }

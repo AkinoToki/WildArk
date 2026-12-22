@@ -55,7 +55,7 @@ import {
   type RecoverySnapshot,
   type StepResult,
 } from '../sim/types';
-import { createDeliveryTrial, createLineTrial } from '../storage/deliveryTrial';
+import { createDeliveryTrial, createLineTrial, createRescueTrial } from '../storage/deliveryTrial';
 import { createIrrigatedTrial, RecoveryStore, type StorageBackend } from '../storage/store';
 import { FACTORY_TERMINAL, FactoryYard } from './FactoryYard';
 import { GARDEN_POINTS, GardenYard } from './GardenYard';
@@ -114,7 +114,7 @@ export class RecoveryController {
   public onStateChange?: () => void;
 
   // Keep the original state and partial tick untouched while the player experiments.
-  private parked?: { state: RecoverySnapshot; accumulatorMs: number; delivery: boolean | 'lines' };
+  private parked?: { state: RecoverySnapshot; accumulatorMs: number; delivery: boolean | 'lines' | 'rescue' };
 
   private accumulatorMs = 0;
   private lastPumpedMl = 0;
@@ -937,10 +937,14 @@ export class RecoveryController {
   }
 
   public get inLineTrial() {
-    return this.parked?.delivery === 'lines';
+    return this.parked?.delivery === 'lines' || this.inRescueTrial;
   }
 
-  public toggleTrial(delivery: boolean | 'lines' = false): boolean {
+  public get inRescueTrial() {
+    return this.parked?.delivery === 'rescue';
+  }
+
+  public toggleTrial(delivery: boolean | 'lines' | 'rescue' = false): boolean {
     if (this.parked) {
       const { state, accumulatorMs } = this.parked;
       this.parked = undefined;
@@ -948,7 +952,7 @@ export class RecoveryController {
     } else {
       let trial: RecoverySnapshot;
       try {
-        trial = delivery === 'lines' ? createLineTrial() : delivery ? createDeliveryTrial() : createIrrigatedTrial();
+        trial = delivery === 'rescue' ? createRescueTrial() : delivery === 'lines' ? createLineTrial() : delivery ? createDeliveryTrial() : createIrrigatedTrial();
       } catch {
         return false;
       }

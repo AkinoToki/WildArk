@@ -56,7 +56,9 @@ export function industrialPorts(s: RecoverySnapshot): NetworkPort[] {
     };
     const reason = blocked(s, m, line.paused);
     if (reason) port.blocked = reason;
+    if (bin && (stock?.fe ?? 0) + (stock?.roadBrick ?? 0) >= f.outBinCap) port.binFull = true;
     if (!bin) {
+      if (m.status === 'STARVED' && !stock?.feOre && !m.inProgress) port.starved = true;
       const waiting = s.homestead?.distribution?.stores[port.id]?.ore ?? 0;
       // Follow the actual outgoing belts. Parallel branches in the same
       // plant group need not feed the same washer or finished goods bin.

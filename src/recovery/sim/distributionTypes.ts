@@ -12,6 +12,9 @@ export interface NetworkPort {
   /** Only coordinated orders throttle a congested receiving crate. */
   backpressure?: string;
   fullOutput?: string;
+  /** Transient factory readings, never written to the save. */
+  binFull?: true;
+  starved?: true;
 }
 export interface Waypoint {
   x: number;
@@ -50,6 +53,8 @@ export interface SupplyRoute extends RoutePlan {
   flight?: Shipment;
   /** The low mark was crossed, but the high mark hasn't yet been covered. */
   filling?: true;
+  /** First tick without local or incoming stock on a coordinated order. */
+  emptySince?: number;
 }
 export interface DistributionState {
   version: 1;
@@ -61,6 +66,9 @@ export interface DistributionState {
   /** Last dispatched route in each queue. Older saves fall back to cursor. */
   lastExpress?: number;
   lastRegular?: number;
+  /** A ready order that lent one take-off slot to a higher-need peer. */
+  nextRegular?: number;
+  nextExpress?: number;
 }
 export interface NetworkResult {
   ok: boolean;

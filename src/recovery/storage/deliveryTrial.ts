@@ -31,11 +31,11 @@ export function createDeliveryTrial() {
 
 // Prime the bins using the real plant, never by editing its inventory. The
 // sample starts on a live tick with four loaded couriers and two waiting.
-export function createLineTrial() {
+function twinYard(preheat: number) {
   const s = createIrrigatedTrial();
   const h = s.homestead = newHomestead();
   deployTwinLines(s.factory!);
-  advanceRecovery(s, 600);
+  advanceRecovery(s, preheat);
   useStation(h, 2, stations[2]);
   useStation(h, 2, stations[2]);
   const ports = distributionPorts(s);
@@ -51,10 +51,30 @@ export function createLineTrial() {
     }, targets);
     if (!result.ok) throw new Error(result.message);
   }
+  return {s, rim, outputs, mills, pair};
+}
+
+export function createLineTrial() {
+  const {s, rim, outputs, mills, pair} = twinYard(600);
   pair('ore', [rim.id], mills, 8, 8);
   pair('metal', outputs, ['depot', 'post:street'], 6, 18);
   pair('brick', outputs, ['post:shore', rim.id], 3, 6);
   advanceRecovery(s, 1);
   if (!validateSnapshot(s).valid) throw new Error('双线联运初始化失败');
+  return s;
+}
+
+// Let both drills exhaust the real seam. Start four finished-goods flights
+// first, then add the contested orders before the next world step.
+export function createRescueTrial() {
+  const {s, rim, outputs, mills, pair} = twinYard(1200);
+  const yard = distributionPorts(s).find((p) => p.id === 'depot')!;
+  if (!moveStock(s, yard.at, yard.id, 'wood', 6, true).ok) throw new Error('07 木料未就位');
+  pair('metal', outputs, [yard.id, 'post:street'], 6, 6);
+  pair('brick', outputs, ['post:shore', rim.id], 3, 3);
+  advanceRecovery(s, 1);
+  pair('wood', [yard.id], ['post:shore', 'post:street'], 3, 3);
+  pair('ore', [rim.id], mills, 8, 8);
+  if (!validateSnapshot(s).valid) throw new Error('断料试运初始化失败');
   return s;
 }
