@@ -9,6 +9,8 @@ export interface NetworkPort {
   /** Field supplies, including the converted yield of finished goods. */
   stock: Partial<Cargo>;
   blocked?: string;
+  /** Only coordinated orders throttle a congested receiving crate. */
+  backpressure?: string;
 }
 export interface Waypoint {
   x: number;
@@ -19,7 +21,7 @@ export interface Waypoint {
 export const supplierLimit = 8;
 export interface AutoSupply {
   sources: string[];
-  strategy: 'near' | 'stock';
+  strategy: 'near' | 'stock' | 'flow';
   urgent: boolean;
   low: number;
 }

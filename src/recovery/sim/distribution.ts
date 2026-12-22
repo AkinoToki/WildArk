@@ -1,3 +1,4 @@
+import { coordinateSupply } from './flowDispatch';
 import { routeBalance } from './routeBalance';
 import { recordArrival, retainArrivals } from './networkMetrics';
 import { industrialPorts, takeOutput, feedMill } from './industrialPorts';
@@ -154,7 +155,7 @@ function invalid(plan: RoutePlan, ports: PortIndex): string {
         new Set(auto.sources).size !== auto.sources.length || !auto.sources.includes(plan.from))
       return '请选择 1 至 ' + supplierLimit + ' 个不同的供货站';
     if (!whole(auto.low, 1, plan.target)) return '补货线应在 1 和目标库存之间';
-    if (typeof auto.urgent !== 'boolean' || (auto.strategy !== 'near' && auto.strategy !== 'stock'))
+    if (typeof auto.urgent !== 'boolean' || (auto.strategy !== 'near' && auto.strategy !== 'stock' && auto.strategy !== 'flow'))
       return '请检查自动配送方式';
     for (const from of auto.sources) {
       const error = invalid({ ...plan, from, auto: undefined }, ports);
@@ -239,6 +240,27 @@ export function saveRoute(s: RecoverySnapshot, plan: RoutePlan, editId?: number)
   else net.routes.push(r);
   return ok('线路 ' + r.id + ' 已启用，关闭面板后开始调度');
 }
+// Validate the whole group before adding any orders. Distinct destinations
+// produce independent ordinary routes that can later be edited separately.
+export function checkWave(s: RecoverySnapshot, p: RoutePlan, targets: string[]) {
+  if (p.auto?.strategy !== 'flow' || !targets.length || new Set(targets).size !== targets.length)
+    return '请选择不同的协同收站';
+  const net = s.homestead?.distribution;
+  if (targets.length + (net?.routes.length ?? 0) > routeLimit) return '线路名额不足 · 上限 ' + routeLimit;
+  const ports = portIndex(s);
+  for (const to of targets) {
+    const error = checkPlan(s, { ...p, to });
+    if (error) return (ports.get(to)?.name ?? '收站') + ' · ' + error;
+  }
+  return '';
+}
+export function saveWave(s: RecoverySnapshot, p: RoutePlan, targets: string[]) {
+  const error = checkWave(s, p, targets);
+  if (error) return fail(error);
+  for (const to of targets) saveRoute(s, { ...p, to });
+  return ok('已启用 ' + targets.length + ' 条协同线路 · 可独立暂停或调整');
+}
+
 export function toggleRoute(s: RecoverySnapshot, id: number) {
   const r = s.homestead?.distribution?.routes.find((r) => r.id === id);
   if (!r) return fail('未找到线路');
@@ -388,13 +410,13 @@ function replenishPost(h: HomesteadState, r: RoutePlan, src: NetworkPort, dst: N
   return true;
 }
 
-/** Same candidate selection for the dispatch tick, map and confirmation sheet. */
-export function autoPreview(s: RecoverySnapshot, p: RoutePlan, editing?: number, ports = portIndex(s)) {
+function supplyOptions(s: RecoverySnapshot, p: RoutePlan, editing?: number, ports = portIndex(s)) {
   const h = s.homestead, dst = ports.get(p.to);
   if (!h || !dst || !p.auto) return;
   const net = h.distribution, routes = net?.routes ?? [];
   const current = routes.find((r) => r.id === editing);
   const status = receiving(routes, dst, p, !!current?.filling && sameLine(current, p));
+  const throttle = p.auto.strategy === 'flow' && status.demand ? dst.backpressure : undefined;
   const bids: SupplyBid[] = [];
   let blocked: (NonNullable<ReturnType<typeof blockedProduct>> & { source: string }) | undefined;
   for (const from of p.auto.sources) {
@@ -420,18 +442,39 @@ export function autoPreview(s: RecoverySnapshot, p: RoutePlan, editing?: number,
     bids.push({ port, harvest, distance: routeDistance(port.at, dst.at, p.via),
       amount: status.demand ? proposal.amount : 0, available: proposal.available, reason });
   }
-  const first = bestSupply(bids, p.auto.strategy);
-  const winner = first && (first.amount || first.harvest) ? first : undefined;
-  const reason = dst.blocked || (!status.gap ? '目标已满足' : !status.demand ? '未低于补货线' :
+  const first = bestSupply(bids, p.auto.strategy === 'flow' ? 'near' : p.auto.strategy);
+  const winner = !throttle && first && (first.amount || first.harvest) ? first : undefined;
+  const reason = dst.blocked || throttle || (!status.gap ? '目标已满足' : !status.demand ? '未低于补货线' :
     winner ? '' : blocked ? goods[blocked.item] + '缺 ' + blocked.shortage + ' 格' :
     bids.find((b) => b.reason.startsWith('补给'))?.reason ||
     (bids.every((b) => b.reason === first?.reason) ? first?.reason : '') || '各仓暂无可发余量');
-  return { ...status, bids, winner, reason, blocked: winner || !status.demand ? undefined : blocked };
+  return { ...status, bids, winner, reason, shared: 0, diverted: false, blocked: winner || throttle || !status.demand ? undefined : blocked };
 }
 
 
-export function routeDiagnosis(s: RecoverySnapshot, r: SupplyRoute): {
-  status: string; source?: string; blocked?: ReturnType<typeof blockedProduct>;
+// Shared by scheduling, live tracking and the planner. Evaluate all *actual*
+// choices before splitting stock. A paused / airborne peer cannot claim again.
+export function autoPreview(s: RecoverySnapshot, p: RoutePlan, editing?: number, ports = portIndex(s)) {
+  const offer = supplyOptions(s, p, editing, ports);
+  if (!offer?.winner?.amount || p.auto?.strategy !== 'flow') return offer;
+  const routes = s.homestead?.distribution?.routes ?? [];
+  const peers: SupplyBid[][] = [];
+  for (const r of routes) {
+    if (r.id === editing || !r.enabled || r.flight || r.item !== p.item ||
+        r.auto?.strategy !== 'flow' || r.auto.urgent !== p.auto.urgent ||
+        !r.auto.sources.some((id) => p.auto!.sources.includes(id))) continue;
+    const alternative = supplyOptions(s, r, r.id, ports);
+    if (alternative?.winner?.amount) peers.push(alternative.bids.filter((b) => b.amount));
+  }
+  const best = coordinateSupply(p.item, offer.bids, peers, routes);
+  offer.shared = best.shared;
+  offer.diverted = offer.winner.port !== best.bid.port;
+  offer.winner = { ...best.bid, amount: best.amount };
+  return offer;
+}
+
+export function routeDiagnosis(s: RecoverySnapshot, r: SupplyRoute, ports = portIndex(s)): {
+  status: string; source?: string; ready?: true; blocked?: ReturnType<typeof blockedProduct>;
 } {
   if (r.flight) {
     const { amount, duration, elapsed } = r.flight;
@@ -439,8 +482,7 @@ export function routeDiagnosis(s: RecoverySnapshot, r: SupplyRoute): {
   }
   if (!r.enabled) return { status: '已暂停' };
   const net = s.homestead?.distribution;
-  const ports = portIndex(s),
-    a = ports.get(r.from),
+  const a = ports.get(r.from),
     b = ports.get(r.to);
   if (!net || !a || !b) return { status: '请检查端点' };
   if (r.auto) {
@@ -448,7 +490,7 @@ export function routeDiagnosis(s: RecoverySnapshot, r: SupplyRoute): {
     if (preview.reason) return { status: preview.reason, blocked: preview.blocked, source: preview.blocked?.source };
     const best = preview.winner!;
     const busy = net.routes.filter((p) => p.flight).length >= convoyLimit;
-    return { status: busy ? '排队中' : best.harvest ? '待采补' : '待发 ×' + best.amount, source: best.port.id };
+    return { ready: true, status: busy ? '排队中' : best.harvest ? '待采补' : '待发 ×' + best.amount, source: best.port.id };
   }
   const post = resupplyIndex(s.homestead!, r);
   const reason = load(net, r, a, b).reason;
@@ -460,9 +502,36 @@ export function routeDiagnosis(s: RecoverySnapshot, r: SupplyRoute): {
       const { item, reserved, shortage } = blocked;
       return { status: goods[item] + ' ' + reserved + '/' + storageLimit + ' · 缺 ' + shortage + ' 格', blocked };
     }
-    if (reason.startsWith('等待')) return { status: '待补给' };
+    if (reason.startsWith('等待')) return { status: '待补给', ready: true };
   }
-  return { status: reason || (net.routes.filter((p) => p.flight).length >= convoyLimit ? '排队中' : '待起飞') };
+  return reason ? { status: reason } :
+    { ready: true, status: net.routes.filter((p) => p.flight).length >= convoyLimit ? '排队中' : '待起飞' };
+}
+
+// Snapshot, not a booking. A landing or a stock change can change this order.
+// Advance the *copy* of the express streak only for dispatchable candidates.
+export function dispatchBoard(s: RecoverySnapshot, list = distributionPorts(s)) {
+  const net = s.homestead?.distribution;
+  const ports = new Map(list.map((p) => [p.id, p]));
+  const reports = new Map<number, ReturnType<typeof routeDiagnosis>>();
+  const queue: number[] = [];
+  const releases: number[] = [];
+  if (net) {
+    const view = { ...net };
+    for (const r of view.routes) {
+      reports.set(r.id, routeDiagnosis(s, r, ports));
+      if (r.flight) releases.push(r.flight.duration - r.flight.elapsed);
+    }
+    for (const index of departures(view)) {
+      const r = view.routes[index];
+      if (!reports.get(r.id)?.ready) continue;
+      queue.push(r.id);
+      view.expressRun = r.auto?.urgent ? Math.min(3, (view.expressRun ?? 0) + 1) : 0;
+    }
+  }
+  const free = convoyLimit - releases.length;
+  return { reports, queue, free, waiting: Math.max(0, queue.length - free),
+    release: releases.length ? Math.min(...releases) : 0 };
 }
 
 export function routeStatus(s: RecoverySnapshot, r: SupplyRoute) {
@@ -540,7 +609,10 @@ export function tickDistribution(s: RecoverySnapshot): boolean {
         const leg = { ...r, from: a.id, reserve };
         if (!replenishPost(h, leg, a, b)) continue;
         changed = true;
-        amount = load(net, leg, a, b, r.id).amount;
+        // Newly harvested stock is shared by the same rules as stored goods.
+        amount = r.auto.strategy === 'flow'
+          ? autoPreview(s, r, r.id, ports)?.winner?.amount ?? 0
+          : load(net, leg, a, b, r.id).amount;
       }
     } else {
       if (!a) continue;

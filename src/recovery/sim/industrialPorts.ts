@@ -56,6 +56,14 @@ export function industrialPorts(s: RecoverySnapshot): NetworkPort[] {
     };
     const reason = blocked(s, m, line.paused);
     if (reason) port.blocked = reason;
+    if (!bin) {
+      const waiting = s.homestead?.distribution?.stores[port.id]?.ore ?? 0;
+      if (m.status === 'DISCONNECTED') port.backpressure = '破碎机断线 · 检查连接';
+      else if (line.members.some((other) => other.status === 'TAILINGS_FULL'))
+        port.backpressure = '尾料堵塞 · 清空尾料箱';
+      else if (waiting && (stock?.feOre ?? 0) >= hopperCapacity)
+        port.backpressure = '料斗已满 · 待消耗收货箱';
+    }
     result.push(port);
   }
   return result;

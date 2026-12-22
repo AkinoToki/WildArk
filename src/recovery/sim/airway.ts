@@ -1,5 +1,5 @@
 import { cruiseHeight } from './freight';
-import type { Waypoint } from './distributionTypes';
+import type { Shipment, Waypoint } from './distributionTypes';
 import type { Vec3Like } from './types';
 
 export const chartBounds = { minX: -48, maxX: 192, minZ: -48, maxZ: 48 };
@@ -26,14 +26,23 @@ function dock(at: Vec3Like & { clearance?: number }) {
   return { x: at.x === 110 && at.z === 24 ? 104 : at.x, y: at.y + (at.clearance ?? 5.3), z: at.z };
 }
 
+const lift = 0.15;
+function handling(at: Vec3Like) {
+  return dock(at).x === at.x ? 0 : 0.06;
+}
+export function flightProgress(from: Vec3Like, to: Vec3Like, f: Shipment) {
+  const ratio = f.elapsed / f.duration;
+  const phase = ratio < lift + handling(from) ? '起飞' : ratio > 1 - lift - handling(to) ? '进场' : '巡航';
+  return { phase, ratio, remaining: f.duration - f.elapsed };
+}
+
 /** One shared trajectory for the chart, marker and courier. Equal distances
  * along the planned polyline take equal time, including unequal legs. */
 export function routePosition(from: Vec3Like, to: Vec3Like, via: Waypoint[], progress: number): Vec3Like {
   const t = Math.min(1, Math.max(0, progress)),
     start = dock(from),
     end = dock(to);
-  const left = start.x === from.x ? 0 : 0.06,
-    right = end.x === to.x ? 0 : 0.06;
+  const left = handling(from), right = handling(to);
   if (t < left) return lerp({ ...start, x: from.x }, start, t / left);
   if (t > 1 - right) return lerp({ ...end, x: to.x }, end, (1 - t) / right);
   const pts = [start, ...via.map((p) => ({ ...p, y: 0 })), end];
@@ -45,7 +54,6 @@ export function routePosition(from: Vec3Like, to: Vec3Like, via: Waypoint[], pro
   }
   // Short local hops don't need the full cruising altitude.
   if (high < 71) high = Math.min(high, Math.max(start.y, end.y) + 2 + distance * 0.42);
-  const lift = 0.15;
   const ease = (n: number) => n * n * (3 - 2 * n);
   if (t < left + lift) return lerp(start, { ...start, y: high }, ease((t - left) / lift));
   if (t > 1 - right - lift) return lerp(end, { ...end, y: high }, ease((1 - right - t) / lift));

@@ -1,5 +1,7 @@
-import { distributionPorts, moveStock, saveRoute } from '../sim/distribution';
-import { newHomestead, type Supply } from '../sim/homestead';
+import { advanceRecovery } from '../sim/engine';
+import { deployTwinLines } from '../sim/factory';
+import { distributionPorts, moveStock, saveRoute, saveWave } from '../sim/distribution';
+import { newHomestead, type Supply, stations, useStation } from '../sim/homestead';
 import { createIrrigatedTrial, validateSnapshot } from './store';
 
 // Only the temporary yard calls this. Use the regular starter bag and the
@@ -25,4 +27,34 @@ export function createDeliveryTrial() {
   });
   if (!refill.ok || !express.ok || !validateSnapshot(trial).valid) throw new Error('多仓试运初始化失败');
   return trial;
+}
+
+// Prime the bins using the real plant, never by editing its inventory. The
+// sample starts on a live tick with four loaded couriers and two waiting.
+export function createLineTrial() {
+  const s = createIrrigatedTrial();
+  const h = s.homestead = newHomestead();
+  deployTwinLines(s.factory!);
+  advanceRecovery(s, 600);
+  useStation(h, 2, stations[2]);
+  useStation(h, 2, stations[2]);
+  const ports = distributionPorts(s);
+  const rim = ports.find((p) => p.id === 'post:cloud')!;
+  const outputs = ports.filter((p) => p.kind === 'output').map((p) => p.id);
+  const mills = ports.filter((p) => p.kind === 'mill').map((p) => p.id);
+  if (!h.stops[2].restored || !moveStock(s, rim.at, rim.id, 'ore', 8, true).ok)
+    throw new Error('逐云矿料未就位');
+  function pair(item: Supply, sources: string[], targets: string[], batch: number, target: number) {
+    const result = saveWave(s, {
+      from: sources[0], to: targets[0], item, batch, target, reserve: 0, via: [], repeat: true,
+      auto: { strategy: 'flow', sources, urgent: false, low: 2 },
+    }, targets);
+    if (!result.ok) throw new Error(result.message);
+  }
+  pair('ore', [rim.id], mills, 8, 8);
+  pair('metal', outputs, ['depot', 'post:street'], 6, 18);
+  pair('brick', outputs, ['post:shore', rim.id], 3, 6);
+  advanceRecovery(s, 1);
+  if (!validateSnapshot(s).valid) throw new Error('双线联运初始化失败');
+  return s;
 }
