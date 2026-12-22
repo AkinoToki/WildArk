@@ -214,7 +214,7 @@ function envelope({box,solid}:HouseTools) {
   solid(81,ROOF+2,4.5,1.8,4,1.8,'树庭 · 老树');
 }
 
-export function buildTreeHouse(group:THREE.Group,physics:PhysicsWorld,mats:ProceduralMaterialSet,loader?:GLTFLoader) {
+export function buildTreeHouse(group:THREE.Group,physics:PhysicsWorld,mats:ProceduralMaterialSet,loader?:Pick<GLTFLoader,'loadAsync'>) {
   const plan=architect();
   envelope(plan);
   southGallery(plan);

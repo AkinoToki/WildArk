@@ -65,7 +65,7 @@ import { reflectInLake } from './visuals/LakeReflection';
 import { createProceduralMaterials } from './visuals/ProceduralMaterials';
 import { HighlightBloom } from './visuals/HighlightBloom';
 import { astraModels } from './visuals/AstraModels';
-import type { OperatorRig } from './visuals/OperatorRig';
+import { OperatorRig } from './visuals/OperatorRig';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import rabbitUrl from './assets/characters/wildark-rabbit/Web/WildArk-Rabbit-Web.glb?url';
@@ -74,7 +74,7 @@ import slugUrl from './assets/characters/wildark-slug/Web/WildArk-Slug-Web.glb?u
 import type { FieldGuide } from './player/FieldGuide';
 import adminUrl from './assets/characters/wildark-admin/Web/WildArk-Admin-Web.glb?url';
 import astraUrl from './assets/characters/wildark-astra/Web/WildArk-Astra-Web.glb?url';
-import { loadModel } from './core/ModelAsset';
+import { loadModel, boundedGlb, SurfaceModels } from './core/ModelAsset';
 import { AstraSupplies } from './combat/AstraSupplies';
 import { FieldEnemies } from './combat/FieldEnemies';
 import { AstraEncounter, astraLanding } from './combat/AstraEncounter';
@@ -188,7 +188,8 @@ async function bootstrap(): Promise<void> {
   let highEffects = settings.high;
   const input = new InputManager(renderer.domElement);
   const characterLoader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-  const rabbit = loadModel(characterLoader,rabbitUrl,e=>hud.desk.transfer(e)).catch(error => {
+  const surfaceModels = new SurfaceModels(characterLoader);
+  const rabbit = boundedGlb(characterLoader,rabbitUrl,e=>hud.desk.transfer(e)).catch(error => {
     console.warn('Unable to load the Web rabbit. Using the field operator.', error);
     return null;
   });
@@ -299,7 +300,7 @@ async function bootstrap(): Promise<void> {
   function enterEast() {
     if (east || eastFailed) return;
     try {
-      east=new EastLine(physics,mats,characterLoader,atmosphere.skyUniforms);
+      east=new EastLine(physics,mats,surfaceModels,atmosphere.skyUniforms);
       aperture.add(east.root);
     } catch (error) {
       // Construction can already have added colliders. Do not run it twice
@@ -429,7 +430,7 @@ async function bootstrap(): Promise<void> {
   // Let the title and time controls render while the embedded atlas decodes.
   let rig: RabbitRig | OperatorRig;
   hud.desk.terrainReady();
-  rabbit.then(async asset => {
+  rabbit.then(asset => {
     if (asset) {
       try {
         rig = new RabbitRig(player, asset, operatorLighting);
@@ -439,7 +440,6 @@ async function bootstrap(): Promise<void> {
     }
     if (!rig) {
       hud.desk.fallback();
-      const { OperatorRig } = await import('./visuals/OperatorRig');
       rig = new OperatorRig(player);
     }
     hud.enableDeploy(rig instanceof RabbitRig);
@@ -504,7 +504,23 @@ async function bootstrap(): Promise<void> {
     player.setPhase('cryo');
   }
 
-  let enteringMine=false;
+  const mineStatus=document.createElement('div');
+  mineStatus.hidden=true;
+  mineStatus.className='wa-mine-stream';
+  mineStatus.setAttribute('role','status');
+  app.append(mineStatus);
+  let lastDetail='';
+  function updateMineDetail(retry:boolean){
+    const deep=recovery?.bridge.deep;
+    const inside=!!deep && player.position.x>50 && player.position.y< -4;
+    if(inside && deep && (deep.detail.state==='idle'||(retry && deep.detail.state==='failed')))void deep.load(retry);
+    const state=inside && !minePanel.opened && !hud.isTitleVisible()?deep?.detail.state:'';
+    if(state===lastDetail)return;
+    lastDetail=state??'';
+    mineStatus.hidden=state!=='loading' && state!=='failed';
+    if(!mineStatus.hidden)mineStatus.textContent=state==='failed'
+      ? '04　轻量机体　·　按 6 重试加载' : '04　采掘机细节载入中　·　可自由探索';
+  }
   const mineButton=app.querySelector('#wa-mine-btn');
   const warmMine=()=>{void recovery?.bridge.deep?.load();};
   mineButton?.addEventListener('pointerenter',warmMine);
@@ -517,21 +533,9 @@ async function bootstrap(): Promise<void> {
     camera.position.set(87.1,-6.6,-11.96);
     camera.lookAt(114,-18.5,-13);
     codex.tracking='free';
-    // Preserve the user gesture for pointer lock, but don't reveal an empty
-    // chamber before the offline Blob and its embedded textures are ready.
-    const ready=recovery?.bridge.deep?.load();
-    if(ready){
-      enteringMine=true;
-      const screen=document.createElement('div');
-      screen.className='wa-mine-entry';
-      screen.textContent='04　深井采掘场　/　正在下井';
-      app.append(screen);
-      void ready.then(ok=>{
-        enteringMine=false;
-        screen.remove();
-        hud.pushLog(ok?'转身回岔路　·　右行至实验室，左行至旧矿轨':'采掘机载入失败，重新进场可重试');
-      });
-    }
+    // The proxy and physics are ready synchronously. Streaming never owns input.
+    void recovery?.bridge.deep?.load(true);
+    hud.pushLog('转身回岔路　·　右行至实验室，左行至旧矿轨');
   }
 
   function startAtRecovery() {
@@ -570,11 +574,13 @@ async function bootstrap(): Promise<void> {
     fromEast=start==='east';
     fromRecovery=start==='recovery';
     fromMine=start==='mine';
-    void Promise.all([import('./player/FieldGuide'),loadModel(characterLoader,adminUrl)])
-      .then(([{FieldGuide},asset])=>{
-        guide=new FieldGuide(app,scene,asset,player,operatorLighting,start);
-        if (guide.recruited) hud.pushLog('U　切换管理员');
-      }).catch(error=>{ console.warn(error);hud.pushLog('管理员载入失败'); });
+    if (!fromMine) surfaceModels.open();
+    void import('./player/FieldGuide').then(async ({FieldGuide,guideRecruited})=>{
+      if (!guideRecruited()) await surfaceModels.ready;
+      const asset=await boundedGlb(characterLoader,adminUrl);
+      guide=new FieldGuide(app,scene,asset,player,operatorLighting,start);
+      if (guide.recruited) hud.pushLog('U　切换管理员');
+    }).catch(error=>{ console.warn(error);hud.pushLog('管理员载入失败'); });
     destination = start==='east' || start==='mine' || start==='recovery' ? 'field' : start;
     codex.tracking = start==='astra' ? 'free' : 'auto';
     player.flight.configure(destination,trial.online);
@@ -721,7 +727,7 @@ async function bootstrap(): Promise<void> {
     const elapsed = Math.max(0, (now - lastTime) / 1000);
     const rawDt = Math.min(elapsed, 0.05);
     lastTime = now;
-    if (enteringMine) { queueFrame(); return; }
+
 
     // Reading should never cost the operator a hit or run down a timed relay.
     if (codex.open || (graphics.open && !hud.isTitleVisible())) {
@@ -775,6 +781,7 @@ async function bootstrap(): Promise<void> {
       input.clearHeldInputs();sound.playUiSwitch();
       snap=input.sample(0);
     }
+    updateMineDetail(!!snap.retryDetailPressed);
     if(minePanel.opened){
       if(snap.mineMapStep || snap.mineCluePressed){
         minePanel.change(player.position,player.yaw,snap.mineMapStep??0,!!snap.mineCluePressed);
@@ -803,8 +810,11 @@ async function bootstrap(): Promise<void> {
     // Keep the 4.6 s sky blend independent of the simulation timestep clamp.
     if (hud.vista.active || !hud.isTitleVisible()) {
       void prepareSurfaces();
-      void enemies.prepareSlugs(loadSlug);
-      void enemies.prepareGuard(loadGuard);
+      if (hud.vista.active || player.position.y >= -3) {
+        surfaceModels.open();
+        void enemies.prepareSlugs(loadSlug);
+        void enemies.prepareGuard(loadGuard);
+      }
     }
     updateSurfaces(rawDt);
     updateVfxMasks(rawDt);
@@ -820,7 +830,10 @@ async function bootstrap(): Promise<void> {
     const onTitle=hud.isTitleVisible();
     const shot=hud.vista.active ? hud.vista.shot : titleShots[hud.desk.preview];
     const viewsEast=onTitle && shot.position[0]>=EAST_SEAM;
-    if(viewsEast) enterEast();
+    if(viewsEast) {
+      if(!hud.desk.quarryPreview)surfaceModels.open();
+      enterEast();
+    }
     const daylight=THREE.MathUtils.smoothstep(atmosphere.sunLight.intensity,1.22,4.5);
     const mayWatch=!onTitle && !!east && !astra.engaged && !astra.pending && player.hp>0 &&
       player.position.x>=EAST_SEAM && (player.locomotion==='grounded'||player.locomotion==='crouching');
@@ -1119,7 +1132,6 @@ async function bootstrap(): Promise<void> {
     const nearYard = player.position.x >= 36 && player.position.x <= 64 &&
       player.position.z >= -46 && player.position.z <= 22;
     const downShaft=player.position.x>60 && player.position.y< -3;
-    if (player.position.x>50 && player.position.y< -4) void recovery!.bridge.deep?.load();
     const mineCue=downShaft && recCandidate?.kind==='deep_mine';
     minePanel.update(player.position,player.yaw,downShaft && alive && !wheelOpen && !cutaway && !hud.isTitleVisible(),
       snap.aimHeld,mineCue?recCandidate.prompt:undefined);
@@ -1163,6 +1175,7 @@ async function bootstrap(): Promise<void> {
   // with a fixed clock and the usual title, weather, rigs and renderer.
   if (import.meta.env.DEV && import.meta.env.MODE === 'review') {
     const { mountReview } = await import('./review/ArtReview');
+    surfaceModels.open();
     enterEast();
     sound.enabled = false;
     mountReview({

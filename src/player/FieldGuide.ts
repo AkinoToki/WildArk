@@ -19,6 +19,9 @@ export function briefing(route:Route,east:boolean,astra:boolean) {
 }
 
 const key='wildark.guide.v1';
+export function guideRecruited() {
+  try { return localStorage.getItem(key)==='1'; } catch { return false; }
+}
 export class FieldGuide {
   readonly operator: AstraOperator;
   readonly npc: AdminRig;
@@ -31,7 +34,7 @@ export class FieldGuide {
   private readonly east:boolean;
 
   constructor(app:HTMLElement,scene:THREE.Scene,asset:GLTF,player:PlayerController,lights:OperatorLights,start:string) {
-    try { this.recruited=localStorage.getItem(key)==='1'; } catch { /* session only */ }
+    this.recruited=guideRecruited();
     this.east=start==='east';
     const copy=clone(asset.scene);
     this.npc=new AdminRig(copy,lights);

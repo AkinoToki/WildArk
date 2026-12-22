@@ -37,6 +37,7 @@ export class TitleDesk {
   private readonly panel: HTMLElement;
   private readonly buttons: HTMLButtonElement[];
   private selected = 0;
+  get quarryPreview() { return entries[this.selected][0]==='mine'; }
   get preview() {
     const selected = entries[this.selected][0];
     return selected === 'recovery' || selected === 'mine' ? 'east' : selected;

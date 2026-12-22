@@ -3,9 +3,10 @@ import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Sign } from './MineConstruction';
 import type { PhysicsWorld,SandboxBody } from '../../physics/PhysicsWorld';
+import { ExcavatorDetail } from './ExcavatorDetail';
 import { PaintedBatch } from './PaintedBatch';
 import { disposeYardParts } from './YardFinish';
-import { lightShafts,pitWater,prepareExcavator,quarryLight } from './QuarryLight';
+import { lightShafts,pitWater,quarryLight } from './QuarryLight';
 import { LoadPlatform } from './LoadPlatform';
 
 const V=T.Vector3, dark=0x25353f, steel=0x46565b, rust=0x914d31, ochre=0xe59f32,
@@ -400,23 +401,12 @@ export function buildDeepMine(w:PhysicsWorld,time:T.IUniform<number>) {
   root.traverse(freeze);
   const annex=buildMineAnnex(w,hall,solids,time,atlas.place);
   atlas.finish();
-  let disposed=false,loading:Promise<boolean>|undefined;
-  function load() {
-    if (typeof window==='undefined') return;
-    return loading??=prepareExcavator().then(model=>{
-      if(!disposed){
-        const instance=model.clone();
-        instance.traverse(freeze);
-        rig.add(instance);
-      }
-      return !disposed;
-    }).catch(error=>{
-      console.warn('04 号采掘机载入失败',error);
-      return false;
-    });
+  const detail=new ExcavatorDetail(rig);
+  function load(retry=false) {
+    return typeof window==='undefined' ? undefined : detail.load(retry);
   }
   let open=0;
-  return {root,scale,load,annex,
+  return {root,scale,load,annex,detail,
     focus(view:T.Vector3) {
       root.visible=view.y<-.45 && view.x>44 && view.z<21;
       hall.visible=root.visible && view.x>66;
@@ -430,7 +420,7 @@ export function buildDeepMine(w:PhysicsWorld,time:T.IUniform<number>) {
       power.color.multiplyScalar(scale.unlocked?3.5:1.2+scale.held*2.5);
     },
     dispose(){
-      disposed=true;scale.dispose();rig.clear();root.removeFromParent();
+      detail.dispose();scale.dispose();root.removeFromParent();
       for(const b of solids)w.retireBody(b);
       disposeYardParts(root,weight);
     }

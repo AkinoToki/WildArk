@@ -76,7 +76,7 @@ export class EastLine {
   private readonly projection=new T.Matrix4();
   private readonly mount;
   private soil:SandboxBody;
-  constructor(private physics:PhysicsWorld,mats:ProceduralMaterialSet,loader?:GLTFLoader, sky=skyUniforms()) {
+  constructor(private physics:PhysicsWorld,mats:ProceduralMaterialSet,loader?:Pick<GLTFLoader,'loadAsync'>, sky=skyUniforms()) {
     const group=this.root;
     group.name='07 · 东线旧城';
     const start=physics.bodies.length;

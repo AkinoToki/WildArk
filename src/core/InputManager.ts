@@ -26,6 +26,7 @@ export interface InputSnapshot {
   buildPressed?: boolean;
   atlasPressed?: boolean;
   mineMapPressed?: boolean;
+  retryDetailPressed?: boolean;
   mineMapStep?: number;
   mineCluePressed?: boolean;
   inventoryPressed?: boolean;
@@ -287,6 +288,7 @@ export class InputManager {
       networkPressed: this.keysPressed.has('NetworkDesk'),
       inventoryPressed: this.keysPressed.has('KeyK'),
       atlasPressed: this.keysPressed.has('KeyO'),
+      retryDetailPressed: this.keysPressed.has('Digit6') || this.keysPressed.has('Numpad6'),
       mineMapPressed: this.keysPressed.has('Digit5') || this.keysPressed.has('Numpad5'),
       mineMapStep: Number(this.keysPressed.has('ArrowRight'))-Number(this.keysPressed.has('ArrowLeft')),
       mineCluePressed: this.keysPressed.has('Space'),

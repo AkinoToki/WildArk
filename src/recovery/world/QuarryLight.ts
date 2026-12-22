@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { loadModel } from '../../core/ModelAsset';
+import { boundedGlb } from '../../core/ModelAsset';
 import {noise} from './MineMaterials';
 import excavator from '../../assets/environment/deep-mine/Excavator.glb?url';
 
@@ -76,7 +76,7 @@ export function quarryLight(m=new T.MeshStandardMaterial({vertexColors:true}),ma
 let model:Promise<T.Group> | undefined;
 export function prepareExcavator() {
   return model??=(async()=>{
-    const {scene}=await loadModel(new GLTFLoader().setMeshoptDecoder(MeshoptDecoder),excavator);
+    const {scene}=await boundedGlb(new GLTFLoader().setMeshoptDecoder(MeshoptDecoder),excavator);
     scene.traverse(node=>{
       if (node instanceof T.Mesh) {
         quarryLight(node.material,true);
