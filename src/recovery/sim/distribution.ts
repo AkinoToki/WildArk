@@ -229,7 +229,12 @@ export function saveRoute(s: RecoverySnapshot, plan: RoutePlan, editId?: number)
     enabled: true,
     delivered: old && sameLine(old, plan) ? old.delivered : 0,
   };
-  if (old && sameLine(old, plan)) retainArrivals(old, r);
+  if (old && sameLine(old, plan)) {
+    retainArrivals(old, r);
+    // Changing priority or replacing a dry supplier must not cancel a refill
+    // that has already crossed the low mark and only delivered its first leg.
+    if (old.filling && (net.stores[to]?.[item] ?? 0) + incoming(net, to, item) < target) r.filling = true;
+  }
   if (old) net.routes[net.routes.indexOf(old)] = r;
   else net.routes.push(r);
   return ok('线路 ' + r.id + ' 已启用，关闭面板后开始调度');

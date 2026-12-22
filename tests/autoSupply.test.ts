@@ -179,3 +179,17 @@ describe('R6 multi-warehouse dispatch', () => {
     }
   });
 });
+
+it('retains an open refill across a dry interval and a player edit of the eligible suppliers', () => {
+  const { s, h, move, add, audit } = world();
+  move(hub, 4);
+  const order = add(request(town, [hub]));
+  advanceRecovery(s, 350);
+  expect(order).toMatchObject({ delivered: 3, filling: true });
+  move(lake, 4);
+  expect(saveRoute(s, request(town, [lake]), order.id).ok).toBe(true);
+  advanceRecovery(s, 350);
+  expect(h.distribution!.routes[0].delivered).toBe(6);
+  expect(h.distribution!.stores[town]?.wood).toBe(6);
+  audit();
+});
