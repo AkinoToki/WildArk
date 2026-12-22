@@ -130,6 +130,7 @@ export class RecoveryHud {
           <h2 id="wa-rec-bench-title">七号站检修院</h2>
         </div>
         <span class="wa-yard-hint">返回游戏按 <kbd>I</kbd> 野外建造</span>
+        <button type="button" data-action="line_trial" title="在独立样板院追踪两条产线与六张运单">双线联运</button>
         <button type="button" data-action="delivery_trial" title="在临时样板院观察两仓接力，保留原进度">多仓试运</button>
         <button type="button" class="wa-yard-trial" data-action="trial">试玩已通水样板院</button>
         <button type="button" data-action="close">返回游戏 [Esc]</button>
@@ -404,9 +405,10 @@ export class RecoveryHud {
       return;
     }
     switch (action) {
+      case 'line_trial':
       case 'delivery_trial':
       case 'trial': {
-        const delivery = action === 'delivery_trial';
+        const delivery = action === 'line_trial' ? 'lines' : action === 'delivery_trial';
         if (delivery && c.inTrial) return;
         if (!c.toggleTrial(delivery)) {
           setText(this.ioMsgEl, '样板存档校验失败，已保留当前进度');
@@ -415,6 +417,7 @@ export class RecoveryHud {
         const active = c.inTrial;
         this.dialog.classList.toggle('wa-trial', active);
         this.dialog.querySelector<HTMLButtonElement>('[data-action="delivery_trial"]')!.hidden = active;
+        this.dialog.querySelector<HTMLButtonElement>('[data-action="line_trial"]')!.hidden = active;
         setText(this.dialog.querySelector('[data-action="trial"]')!, active ? '退出样板院' : '试玩已通水样板院');
         setText(this.dialog.querySelector('h2')!, active ? '临时样板院 · 不保存' : '七号站检修院');
         for (const btn of this.dialog.querySelectorAll<HTMLButtonElement>('[data-action="export_json"], [data-action="import_json"]')) {
@@ -614,10 +617,13 @@ export class RecoveryHud {
     const store = this.controller.store;
     const eco = s.ecology;
     if (eco && s.rewards.firstIrrigation) {
-      const tip = this.controller.gardenGuidance().tip;
+      const lines = this.controller.inLineTrial;
+      const tip = lines ? 'Shift + L 追踪运单　·　回检修台按 F 退出' : this.controller.gardenGuidance().tip;
       const production = s.factory?.machines.length ? s.factory.diagnosis.message : '西北侧可布置洗矿线';
-      const stock = `待收蜜 ${eco.apiary.honey} · 枫汁 ${eco.maple.sapMl} mL · 行粮 ${eco.stock.ration}`;
-      const title = this.controller.inTrial ? '07　临时样板院 · 不保存' : '07　林田与工坊';
+      const routes = s.homestead?.distribution?.routes;
+      const delivered = (item: string) => routes?.reduce((n, r) => n + (r.item === item ? r.delivered : 0), 0) ?? 0;
+      const stock = lines ? `累计送达　矿料 ${delivered('ore')} · 铁件 ${delivered('metal')} · 砖材 ${delivered('brick')}` : `待收蜜 ${eco.apiary.honey} · 枫汁 ${eco.maple.sapMl} mL · 行粮 ${eco.stock.ration}`;
+      const title = lines ? '07　双线联运 · 不保存' : this.controller.inTrial ? '07　临时样板院 · 不保存' : '07　林田与工坊';
       const key = [title, tip, production, stock, store.lastWarning].join('|');
       if (key === this.lastMonitorKey) return;
       this.lastMonitorKey = key;

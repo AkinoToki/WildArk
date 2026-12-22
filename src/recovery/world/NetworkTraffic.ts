@@ -164,6 +164,9 @@ export class NetworkTraffic {
   private readonly signals = new Map<NetworkPort, number>();
   private readonly ports = new Map<string, NetworkPort>();
   private fleet?: Fleet;
+  private trail?: T.InstancedMesh;
+  private trailFlight?: Shipment;
+  private trailTick = -1;
   private network?: DistributionState;
   private tick = -1;
   private revision = -1;
@@ -175,7 +178,8 @@ export class NetworkTraffic {
     physics.scene.add(this.root);
   }
 
-  update(s: RecoverySnapshot, dt: number, feet: Vec3Like): void {
+  update(s: RecoverySnapshot, dt: number, feet: Vec3Like, followed?: SupplyRoute): void {
+    if (this.trail) this.trail.visible = false;
     const h = s.homestead, net = h?.distribution;
     const active = net?.routes.some(r => r.flight);
     if (net !== this.network) {
@@ -210,6 +214,7 @@ export class NetworkTraffic {
       const a = this.ports.get(route.from), b = this.ports.get(route.to);
       if (!a || !b) continue;
       this.fly(fleet, route, route.flight, a.at, b.at, dt);
+      if (route === followed) this.trace(route, route.flight, a.at, b.at);
       this.signals.set(a, (this.signals.get(a) ?? 0) | sending);
       this.signals.set(b, (this.signals.get(b) ?? 0) | receiving);
     }
@@ -241,6 +246,39 @@ export class NetworkTraffic {
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
       mesh.computeBoundingSphere();
     }
+  }
+
+  // A single extra draw only while tracking. Sample backwards along the
+  // manifest path so a turn, a resumed save or a new flight never draws a
+  // straight jump between unrelated points.
+  private trace(route: SupplyRoute, flight: Shipment, from: Vec3Like, to: Vec3Like) {
+    const size = 13;
+    if (!this.trail) {
+      const dots = new T.InstancedMesh(new T.OctahedronGeometry(1),
+        new T.MeshBasicMaterial({ toneMapped: false }), size);
+      dots.name = 'network_trace';
+      dots.setColorAt(0, this.color.setHex(0xffdd33));
+      for (let i = 1; i < size; i++) dots.setColorAt(i, this.color.setHex(0x6bffe0).multiplyScalar(1 - i / 16));
+      this.trail = dots;
+      this.root.add(dots);
+    }
+    const dots = this.trail;
+    dots.visible = true;
+    if (this.trailFlight === flight && this.trailTick === flight.elapsed) return;
+    this.trailFlight = flight;
+    this.trailTick = flight.elapsed;
+    const p = this.frame.position;
+    dots.setMatrixAt(0, this.part.matrix.makeScale(.26, .42, .26).setPosition(p.x,p.y + 1.25,p.z));
+    dots.count = 1;
+    for (let i = 1; i < size && i <= flight.elapsed; i++) {
+      const sample = routePosition(from, to, route.via, (flight.elapsed - i) / flight.duration);
+      if (p.distanceToSquared(sample) < 1.5) continue;
+      const radius = .13 * (1 - i / (size + 2));
+      dots.setMatrixAt(dots.count++, this.part.matrix.makeScale(radius,radius,radius)
+        .setPosition(sample.x,sample.y,sample.z));
+    }
+    dots.instanceMatrix.needsUpdate = true;
+    dots.computeBoundingSphere();
   }
 
   private fly(fleet: Fleet, route: SupplyRoute, flight: Shipment, from: Vec3Like, to: Vec3Like, dt: number) {

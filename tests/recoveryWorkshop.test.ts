@@ -60,6 +60,21 @@ describe('Workshop · 3D plot, dispatch controls and reversible trial', () => {
     expect(control.update(0.035, 0.035, true)).toHaveLength(1);
   });
 
+  it('keeps six coordinated routes and their industrial output in the temporary yard', () => {
+    control.saveNow();
+    const original = control.state, before = new Map(slots);
+    expect(control.toggleTrial('lines')).toBe(true);
+    expect(control.inLineTrial).toBe(true);
+    expect(control.state.homestead!.distribution!.routes.filter((r) => r.flight)).toHaveLength(4);
+    for (let i = 0; i < 65; i++) control.update(.1, .1, true);
+    expect(control.state.homestead!.distribution!.routes[4].flight).toBeDefined();
+    control.flushSave();
+    expect(control.toggleTrial()).toBe(true);
+    expect(control.state).toBe(original);
+    expect(control.inLineTrial).toBe(false);
+    expect(slots).toEqual(before);
+  });
+
   it('runs the two-leg delivery preview on independent stock and restores the real world untouched', () => {
     control.saveNow();
     const original = control.state;

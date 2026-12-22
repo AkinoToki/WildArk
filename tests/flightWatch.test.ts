@@ -1,0 +1,32 @@
+import { it, expect } from 'vitest';
+import { createLineTrial } from '../src/recovery/storage/deliveryTrial';
+import { advanceRecovery } from '../src/recovery/sim/engine';
+import { toggleRoute, dispatchBoard } from '../src/recovery/sim/distribution';
+import { flightReading } from '../src/recovery/view/FlightWatch';
+
+it('follows the same virtual flight on the watch through release, takeoff, cruise and final delivery', () => {
+  const s = createLineTrial();
+  const order = s.homestead!.distribution!.routes[4];
+  const before = JSON.stringify(s);
+  expect(flightReading(s, order)).toMatchObject({ queued: true, ratio: 0, visible: false });
+  expect(flightReading(s, order)?.label).toContain('5.0 s');
+  expect(JSON.stringify(s)).toBe(before);
+  advanceRecovery(s, dispatchBoard(s).release);
+  const start = flightReading(s, order)!;
+  expect(start.label).toContain('起飞');
+  expect(start.from).toBe(start.at);
+  toggleRoute(s, order.id);
+  advanceRecovery(s, Math.floor(order.flight!.duration / 2));
+  const cruise = flightReading(s, order)!;
+  expect(cruise.label).toContain('巡航');
+  expect(cruise.at).not.toBe(start.at);
+  expect(cruise.at).not.toBe(cruise.to);
+  advanceRecovery(s, order.flight!.duration - order.flight!.elapsed - 1);
+  const terminal = flightReading(s, order)!;
+  expect(terminal.label).toContain('进场');
+  expect(terminal.at).toBe(terminal.to);
+  expect(order.delivered).toBe(0);
+  advanceRecovery(s, 1);
+  expect(order.delivered).toBe(3);
+  expect(flightReading(s, order)).toMatchObject({ label: '已暂停', ratio: 1 });
+});

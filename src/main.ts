@@ -668,7 +668,7 @@ async function bootstrap(): Promise<void> {
   let beforeTrial = codex.tracking;
   recoveryHud.onTrialChange = active => {
     if (active) beforeTrial = codex.tracking;
-    codex.tracking = active ? 'garden' : beforeTrial;
+    codex.tracking = active ? recovery!.inLineTrial ? 'free' : 'garden' : beforeTrial;
   };
   recoveryHud.onNetwork = port => {
     const relock = restoreLook;

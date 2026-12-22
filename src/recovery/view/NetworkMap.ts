@@ -17,6 +17,7 @@ export interface NetworkMapOptions {
   plan: RoutePlan;
   survey?: Survey;
   selectedRoute?: number;
+  receivers?: string[];
   selectedPort?: string;
   editing: boolean;
   showPlan?: boolean;
@@ -313,7 +314,7 @@ function track(frame: Chart, points: Point[], style: 'saved' | 'paused' | 'plan'
   </g>`;
 }
 
-function plane(route: SupplyRoute, ports: PortIndex, frame: Chart) {
+function plane(route: SupplyRoute, ports: PortIndex, frame: Chart, labels: Point[]) {
   const from = ports.get(route.from)?.at,
     to = ports.get(route.to)?.at;
   if (!route.flight || !from || !to) return;
@@ -330,9 +331,20 @@ function plane(route: SupplyRoute, ports: PortIndex, frame: Chart) {
     [a, b] = t < 0.5 ? line.slice(0, 2) : line.slice(-2);
   }
   const angle = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
+  // Fan out IDs at a shared dock while keeping the aircraft at its real position.
+  const tag = [[16,-16],[-16,-16],[16,16],[-16,16],[0,-34],[0,34],[36,0],[-36,0]]
+    .map(([x,y]) => ({x: pt.x + x, y: pt.y + y}))
+    .find((spot) => frame.visible(spot, 12) && labels.every((other) => distance(spot,other) > 24));
+  if (tag) labels.push(tag);
+  const badge = tag ? `<g class="nm-call" pointer-events="none">
+    <path d="M${xy(pt)}L${xy(tag)}" stroke="#18252b"/>
+    <g transform="translate(${xy(tag)})">
+      <rect x="-10" y="-8" width="20" height="16" rx="2" fill="#142e33" stroke="#fff"/>
+      <text fill="#8bffda" text-anchor="middle" y="4">${String(route.id).padStart(2,'0')}</text>
+    </g></g>` : '';
   return {
     pt,
-    svg: `<g transform="translate(${xy(pt)}) rotate(${angle})" class="nm-aircraft">
+    svg: `${badge}<g transform="translate(${xy(pt)}) rotate(${angle})" class="nm-aircraft">
     <circle r="11" fill="#18252b" stroke="white" stroke-width="1.6"/>
     <path d="M-5-7H4L8 0 4 7H-5L-3 0Z" fill="#78f5de"/>
     <path d="M-7-7L8 0-7 7-3 0Z" fill="#fff" stroke="#132124" stroke-width="1.4"/>
@@ -547,10 +559,13 @@ function traffic(opts: NetworkMapOptions, frame: Chart, ports: PortIndex) {
     .map((from) => track(frame, routePoints({ ...opts.plan, from }, ports, frame), 'ghost')).join('') : '';
   const plan = showPlan ? track(frame, routePoints(opts.plan, ports, frame), 'plan') : '';
   const pilot = frame.project(opts.feet);
-  const flights = visible.flatMap((route) => plane(route, ports, frame) ?? []);
+  const tags: Point[] = [];
+  const flights = visible.flatMap((route) => plane(route, ports, frame, tags) ?? []);
+  const receivers = (opts.receivers ?? []).map((to) =>
+    track(frame, routePoints({ ...opts.plan, from: opts.plan.from || opts.plan.auto?.sources[0] || '', to }, ports, frame), 'ghost')).join('');
   const vias = showPlan ? opts.plan.via.map(frame.project) : [];
   const viaTags = waypointLabels(frame, vias, opts.ports);
-  const spots = markers(opts, frame, [pilot, ...vias, ...viaTags, ...flights.map((f) => f.pt)]);
+  const spots = markers(opts, frame, [pilot, ...vias, ...tags, ...viaTags, ...flights.map((f) => f.pt)]);
   const me = `<g transform="translate(${xy(pilot)})" class="nm-user">
     <circle r="9.5" fill="#107e7233" stroke="#126b66" stroke-width="1.5"/>
     <circle r="5.5" fill="#0f7162" stroke="white" stroke-width="2"/>
@@ -564,7 +579,7 @@ function traffic(opts: NetworkMapOptions, frame: Chart, ports: PortIndex) {
     )
     .join('');
   const svg =
-    spots.drawings + spots.leaders + routes + alternatives + plan + spots.pins + me + flights.map((f) => f.svg).join('') + stems;
+    spots.drawings + spots.leaders + routes + alternatives + receivers + plan + spots.pins + me + flights.map((f) => f.svg).join('') + stems;
   const waypoints = viaTags
     .map((pt, i) => {
       if (!frame.visible(vias[i])) return '';

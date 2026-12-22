@@ -1,3 +1,4 @@
+import { FlightWatch } from '../view/FlightWatch';
 import { NetworkTraffic } from './NetworkTraffic';
 import type { Object3D } from 'three';
 import { FreightFlight } from './FreightFlight';
@@ -82,6 +83,7 @@ export class FieldCamps {
   private readonly pin = document.createElement('div');
   private tick = -1;
   private readonly traffic: NetworkTraffic;
+  private readonly watch = new FlightWatch();
   private manifest = new Map<number, number>();
   private readonly drones: FreightFlight;
   private readonly ecosystem: SuccessionField;
@@ -114,14 +116,15 @@ export class FieldCamps {
     this.status.appendChild(this.routeStatus);
     this.pin.className = 'wa-field-pin';
     this.hide();
-    app.querySelector('#wa-hud')!.append(this.pin, this.status, this.cue);
+    app.querySelector('#wa-hud')!.append(this.pin, this.status, this.cue, this.watch.node);
   }
   hide() {
+    this.watch.update(this.controller.state);
     this.cue.hidden = this.status.hidden = this.pin.hidden = true;
   }
   sync(force = false, dt = 0) {
     const h = this.desk.h;
-    this.traffic.update(this.controller.state, dt, this.player.position);
+    this.traffic.update(this.controller.state, dt, this.player.position, this.desk.followed);
     this.drones.update(h, dt, this.player.position);
     this.ecosystem.update(h, dt, this.player.position);
     if (force || this.tick !== this.controller.state.header.tick) {
@@ -173,6 +176,7 @@ export class FieldCamps {
   update(eligible: boolean, canGuide: boolean, pressed: boolean, yaw: number): CompassLandmark | undefined {
     this.cue.hidden = true;
     this.status.hidden = !canGuide;
+    this.watch.update(this.controller.state, canGuide ? this.desk.followed : undefined);
     const h = this.desk.h,
       feet = this.player.position;
     const goal = this.desk.goal;

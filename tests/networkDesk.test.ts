@@ -396,3 +396,42 @@ it('recommends a fresh supply pool when changing destination, until a player pic
   change('to', 'post:shore');
   expect(chart().plan.auto!.sources).toEqual([]);
 });
+
+describe('R7 coordinated orders on the desk', () => {
+  it('opens independent replenishment orders for both lines with one edit and one save', () => {
+    const { h, click, chart, change, save, html, button } = fixture(true);
+    click('auto');
+    change('to', 'mill:3:2');
+    click('flow');
+    const pair = chart().ports.findIndex((p) => p.id === 'mill:3:8');
+    click('receiver', undefined, pair);
+    expect(chart().receivers).toEqual(['mill:3:8']);
+    expect(html()).toContain('启用 2 条协同线路');
+    expect(button('save')).not.toContain('disabled');
+    click('save');
+    expect(save).toHaveBeenCalledOnce();
+    const routes = h.distribution!.routes;
+    expect(routes.map((r) => r.to)).toEqual(['mill:3:2', 'mill:3:8']);
+    expect(routes.map((r) => r.auto?.strategy)).toEqual(['flow', 'flow']);
+    click('toggle', undefined, 2);
+    expect(routes.map((r) => r.enabled)).toEqual([true, false]);
+    expect(chart().selectedRoute).toBe(1);
+  });
+
+  it('clears group drafts on strategy changes and keeps tracking local to one world', () => {
+    const { s, desk, click, chart, change, html, h } = fixture(true);
+    click('auto');
+    change('to', 'mill:3:2');
+    click('flow');
+    click('receiver', undefined, chart().ports.findIndex((p) => p.id === 'mill:3:8'));
+    click('near');
+    expect(html()).not.toContain('增选收货站');
+    click('save');
+    expect(h.distribution!.routes).toHaveLength(1);
+    click('watch', undefined, 1);
+    expect(desk.followed(s)?.id).toBe(1);
+    expect(desk.followed(structuredClone(s))).toBeUndefined();
+    click('watch', undefined, 1);
+    expect(desk.followed(s)).toBeUndefined();
+  });
+});

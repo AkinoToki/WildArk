@@ -113,6 +113,23 @@ describe('user-defined air routes', () => {
     expect(batch('cases').parent!.visible).toBe(false);
   });
 
+  it('only draws the selected manifest trail and removes it at touchdown or cancellation', () => {
+    launch(['wood','seed']);
+    tick(25);
+    const route = s.homestead!.distribution!.routes[1];
+    const before = structuredClone(s);
+    traffic.update(s, .05, feet, route);
+    expect(batch('trace').visible).toBe(true);
+    expect(batch('trace').count).toBeGreaterThan(2);
+    expect(location('trace').y).toBeCloseTo(location('hull', 1).y + 1.25);
+    traffic.update(s, .05, feet);
+    expect(batch('trace').visible).toBe(false);
+    expect(s).toEqual(before);
+    tick(route.flight!.duration - route.flight!.elapsed);
+    traffic.update(s, .05, feet, route);
+    expect(batch('trace').visible).toBe(false);
+  });
+
   it('pools four simultaneous flights, shares station signals and only resolves ports once per tick', () => {
     launch(['wood', 'metal', 'seed', 'brick']);
     const before = structuredClone(s);

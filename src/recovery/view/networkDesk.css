@@ -467,3 +467,70 @@
 }
 .wa-network .nw-trial b { color: var(--nw-teal); }
 .wa-network .nw-trial small { font-size: 11px; }
+
+/* Dispatch order is shared with the live fleet. The paused desk never animates time. */
+.wa-network .nw-fleet { margin-top: 8px; background: #ffffffb0; }
+.wa-network .nw-manifests {
+  display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 3px;
+}
+.wa-fielddesk .wa-network .nw-manifests button[data-net='watch'],
+.wa-network .nw-idle {
+  position: relative; display: flex; flex-wrap: wrap; gap: 3px;
+  align-items: center; justify-content: space-between;
+  background: #204144; color:#fff; font-size: 12px;
+  border: none; padding: 6px 9px 8px; min-height: 34px;
+}
+.wa-network .nw-idle { background:#dde5e3; color:#526263; justify-content:center; }
+.wa-network .nw-manifests b, .wa-network .nw-manifests strong { font: 800 13px var(--font-mono); color: #84ffe1; }
+.wa-network .nw-manifests i { position:absolute; left:0; bottom:0; height:3px; background:#60e4c1; }
+.wa-fielddesk .wa-network .nw-manifests button[data-net='watch']:is([aria-pressed='true'],:hover) {
+  background:#153034; box-shadow:inset 0 0 0 2px var(--nw-sun); color:var(--nw-sun);
+}
+.wa-network .nw-queue { padding: 3px 8px; font-size:12px; display:flex; flex-wrap:wrap; align-items:center; gap:5px; min-height:30px; }
+.wa-network .nw-queue b { margin-right:8px; color:var(--nw-teal); }
+.wa-network .nw-queue :is(small,.nw-clear) { margin-left:auto; }
+.wa-fielddesk .wa-network .nw-queue button[data-net] {
+  min-height:22px; padding: 0 6px; font-size:12px; background:#fff1ac; border:0;
+}
+.wa-network .nw-extra { display:grid; gap:5px; font-size:12px; margin:2px 0; }
+.wa-network .nw-extra > div { display:flex; flex-wrap:wrap; gap:4px; max-height:91px; overflow:auto; }
+.wa-fielddesk .wa-network .nw-extra button[data-net] { min-height:25px; font-size:11px; padding:3px 6px; }
+.wa-fielddesk .wa-network .nw-extra button[data-net][aria-pressed='true'] { background:#087567; color:white; }
+.wa-fielddesk .wa-network .nw-options button[data-net] { padding-inline:3px; font-size:13px; }
+.wa-fielddesk .wa-network .nw-actions { flex-wrap:wrap; gap:4px; }
+.wa-fielddesk .wa-network .nw-actions button[data-net] { min-height:28px; padding:3px 6px; font-size:12px; }
+.wa-network .nw-layout:has(.nw-fleet) .nw-map { min-height:clamp(262px, min(38vh, 24vw), 475px); }
+@media(max-width: 1140px) {
+  .wa-fielddesk .wa-network .nw-manifests button[data-net='watch'] { flex-direction:column; padding-inline:3px; }
+  .wa-fielddesk .wa-network .nw-options button[data-net] { font-size:12px; }
+}
+@media(max-width: 590px) {
+  .wa-network .nw-manifests { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .wa-fielddesk .wa-network .nw-manifests button[data-net='watch'] { flex-direction:row; }
+  .wa-network .nw-queue small { display:none; }
+  .wa-network .nw-row { grid-template-columns:1fr 1fr; }
+}
+
+.wa-flight-watch:not([hidden]) {
+  position:absolute; top: max(164px,22%); left:2.5%; width:min(262px,42vw);
+  color:#f6ffff; background:#11222ae8; border-left:3px solid #78ead0;
+  padding:10px 12px; font-size:12px; font-weight:650; pointer-events:none;
+  clip-path:polygon(0 0,100% 0,100% calc(100% - 12px),calc(100% - 12px) 100%,0 100%);
+}
+.wa-flight-watch header,.wa-flight-watch footer { display:flex; align-items:center; justify-content:space-between; gap:6px; }
+.wa-flight-watch header b { color:#ffea24; white-space:nowrap; }
+.wa-flight-watch header strong { font-variant-numeric:tabular-nums; color:#8bfae2; text-align:right; }
+.wa-flight-watch.waiting { border-color:#ffe220; }
+.wa-flight-watch.waiting strong { color:#ffed9f; }
+.wa-flight-watch div { margin:5px 0; overflow-wrap:anywhere; }
+.wa-flight-watch svg {
+  display:block; width:100%; background-color:#122025;
+  background-image:radial-gradient(#447679 0.75px,transparent 1px);
+  background-size:9px 9px;
+}
+.wa-flight-watch i { display:block; height:2px; background:#ffe91b; }
+.wa-flight-watch footer { margin-top:7px; color:#b6ccc9; font-size:11px; }
+@media(max-height:580px),(max-width:620px){
+  .wa-flight-watch:not([hidden]) { top:35%; padding:6px; font-size:11px; }
+  .wa-flight-watch svg,.wa-flight-watch footer { display:none; }
+}

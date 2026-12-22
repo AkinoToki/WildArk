@@ -37,13 +37,17 @@ export function surveyNetwork(s: RecoverySnapshot, ports: NetworkPort[], item: S
   const readings = new Map<string, PortReading>();
   const result: Survey = { item, lens, readings, origins: new Map(), stock: 0, inbound: 0, need: 0, free: 0, matching: 0 };
   const jams = new Map<string, string>();
+  const byId = new Map(ports.map((p) => [p.id, p]));
   for (const r of routes) {
     if (!r.enabled || r.flight) continue;
-    const diagnosis = routeDiagnosis(s, r);
+    const diagnosis = routeDiagnosis(s, r, byId);
+    const jam = byId.get(r.to)?.backpressure;
+    if (r.item === item && r.auto?.strategy === 'flow' && jam && diagnosis.status === jam) jams.set(r.to, jam);
     const block = diagnosis.blocked;
     if (r.auto && diagnosis.source && !block) result.origins.set(r.id, diagnosis.source);
     if (block && (block.item === item || r.item === item))
-      jams.set(diagnosis.source ?? r.from, goods[block.item] + '缺 ' + block.shortage + ' 格');
+      jams.set(diagnosis.source ?? r.from, byId.get(diagnosis.source ?? r.from)?.kind === 'output'
+        ? '成品仓已满 · 可分流' : goods[block.item] + '缺 ' + block.shortage + ' 格');
   }
   for (const p of ports) {
     const stock = p.stock[item] ?? 0;
