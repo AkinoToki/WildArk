@@ -57,3 +57,9 @@
   .wa-watch-caption span {flex-basis:100%}
   .wa-east-read {padding:8px 9px;max-width:90vw;white-space:normal}
 }
+
+.wa-east-error {
+  position:fixed; inset:64px auto auto 50%; transform:translateX(-50%); z-index:28;
+  width:max-content; max-width:92vw; padding:9px 14px; pointer-events:none;
+  color:#fff; background:#141c20f2; border-left:4px solid #ffb94c; font:600 14px var(--font-ui);
+}

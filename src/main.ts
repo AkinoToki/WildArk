@@ -9,7 +9,7 @@ import { WhaleTrail, stations as passageSites } from './east/WhaleTrail';
 import { CourtView, courtHint } from './east/CourtView';
 import { WhaleView } from './east/WhaleView';
 import { Letters, eastStart, letters, nearReceiver } from './east/Letters';
-import type { EastLine } from './east/EastLine';
+import { EastLine } from './east/EastLine';
 import { EastHud } from './ui/EastHud';
 import { FieldCamps } from './recovery/world/FieldCamps';
 import { RecoveryController } from './recovery/world/RecoveryController';
@@ -74,7 +74,7 @@ import slugUrl from './assets/characters/wildark-slug/Web/WildArk-Slug-Web.glb?u
 import type { FieldGuide } from './player/FieldGuide';
 import adminUrl from './assets/characters/wildark-admin/Web/WildArk-Admin-Web.glb?url';
 import astraUrl from './assets/characters/wildark-astra/Web/WildArk-Astra-Web.glb?url';
-import { modelUrl } from './core/ModelAsset';
+import { loadModel } from './core/ModelAsset';
 import { AstraSupplies } from './combat/AstraSupplies';
 import { FieldEnemies } from './combat/FieldEnemies';
 import { AstraEncounter, astraLanding } from './combat/AstraEncounter';
@@ -188,7 +188,7 @@ async function bootstrap(): Promise<void> {
   let highEffects = settings.high;
   const input = new InputManager(renderer.domElement);
   const characterLoader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-  const rabbit = modelUrl(rabbitUrl).then(url => characterLoader.loadAsync(url, e => hud.desk.transfer(e))).catch(error => {
+  const rabbit = loadModel(characterLoader,rabbitUrl,e=>hud.desk.transfer(e)).catch(error => {
     console.warn('Unable to load the Web rabbit. Using the field operator.', error);
     return null;
   });
@@ -262,11 +262,11 @@ async function bootstrap(): Promise<void> {
   const verge=addRouteVerge(scene,mats);
   foliage.shadeStructures(verge);
   const enemies = new FieldEnemies(physics);
-  const loadGuard = async () => (await characterLoader.loadAsync(await modelUrl(guardUrl))).scene;
-  const loadSlug = async () => (await characterLoader.loadAsync(await modelUrl(slugUrl))).scene;
+  const loadGuard = async () => (await loadModel(characterLoader,guardUrl)).scene;
+  const loadSlug = async () => (await loadModel(characterLoader,slugUrl)).scene;
   const operatorLighting = { sun: atmosphere.sunLight, flash: feedback.light, lights: feedback.lights };
   const astraHud = new AstraHud(app, scene, records);
-  const loadAstra = astraModels(async progress => characterLoader.loadAsync(await modelUrl(astraUrl),progress));
+  const loadAstra = astraModels(progress=>loadModel(characterLoader,astraUrl,progress));
   const astra = new AstraEncounter(physics, async progress => {
     const [asset,{ AstraRig }] = await Promise.all([
       loadAstra(progress),
@@ -292,18 +292,26 @@ async function bootstrap(): Promise<void> {
   }
   const eastHud=new EastHud(app);
   let east: EastLine | undefined;
-  let eastLoading=false, fromEast=false, fromRecovery=false, fromMine=false;
-  // Keep the old title's first paint independent of the four new districts.
+  let eastFailed=false, fromEast=false, fromRecovery=false, fromMine=false;
+  // The city shell, physics and relays must be available even if the
+  // connection drops after boot. Defer construction and the detail GLBs
+  // until the first eastern preview or deployment, never the scene code.
   function enterEast() {
-    if(east || eastLoading) return;
-    eastLoading=true;
-    void import('./east/EastLine').then(({EastLine})=>{
+    if (east || eastFailed) return;
+    try {
       east=new EastLine(physics,mats,characterLoader,atmosphere.skyUniforms);
       aperture.add(east.root);
-    }).catch(error=>{
+    } catch (error) {
+      // Construction can already have added colliders. Do not run it twice
+      // in the same world or clear this warning when leaving the title.
+      eastFailed=true;
       console.error('East line unavailable',error);
-      hud.pushLog('未能载入东线旧城，请刷新后重试');
-    });
+      const warning=document.createElement('div');
+      warning.className='wa-east-error';
+      warning.setAttribute('role','alert');
+      warning.textContent='东线旧城初始化失败，请刷新页面重试';
+      app.append(warning);
+    }
   }
   const highlandBeacons = new HighlandBeacons(scene);
   const machines = new LakeMachinery(scene);
@@ -552,7 +560,6 @@ async function bootstrap(): Promise<void> {
 
   hud.onStartClick = (start) => {
     player.seated=false;
-    enterEast();
     void prepareVfxMasks();
     void import('./visuals/FieldEffects').then(({ FieldEffects }) => {
       effects ??= new FieldEffects(physics);
@@ -563,7 +570,7 @@ async function bootstrap(): Promise<void> {
     fromEast=start==='east';
     fromRecovery=start==='recovery';
     fromMine=start==='mine';
-    void Promise.all([import('./player/FieldGuide'),modelUrl(adminUrl).then(url=>characterLoader.loadAsync(url))])
+    void Promise.all([import('./player/FieldGuide'),loadModel(characterLoader,adminUrl)])
       .then(([{FieldGuide},asset])=>{
         guide=new FieldGuide(app,scene,asset,player,operatorLighting,start);
         if (guide.recruited) hud.pushLog('U　切换管理员');
@@ -584,6 +591,7 @@ async function bootstrap(): Promise<void> {
     player.group.rotation.y = player.yaw;
     input.requestLock();
     sound.playUiSwitch();
+    enterEast();
     if (records.astraUnlocked) hud.pushLog('B　切换干员 · Astra 已解锁');
     if (fromEast) hud.pushLog(trail.unlocked?'P 观鲸　·　J 路线图':'给明年的信　·　找四只黄匣　J 候鲸航线');
     if (fromRecovery) hud.pushLog(recovery?.state.rewards.firstIrrigation

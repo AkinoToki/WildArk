@@ -1,6 +1,6 @@
 import * as T from 'three';
 import type { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { modelUrl } from '../core/ModelAsset';
+import { loadModel } from '../core/ModelAsset';
 import { SurfacePaint } from '../visuals/Weathering';
 import ferryUrl from '../assets/environment/ferry/Ferry.glb?url';
 
@@ -12,7 +12,7 @@ export async function installFerry(root:T.Group,loader?:Pick<GLTFLoader,'loadAsy
   if (!(proxy instanceof T.Mesh) || !proxy.parent || proxy.parent instanceof T.LOD) return;
   const hull=proxy.parent;
   try {
-    const {scene}=await loader.loadAsync(await modelUrl(ferryUrl));
+    const {scene}=await loadModel(loader,ferryUrl);
     if (proxy.parent!==hull) return;
     // Use the same steel, rain and projected shaft uniforms as the hull.
     // The Blender source keeps both paints as independently editable slots.

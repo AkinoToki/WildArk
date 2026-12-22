@@ -1,7 +1,7 @@
 import * as T from 'three';
 import type { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import stationUrl from '../assets/environment/garden-station/GardenStation.glb?url';
-import { modelUrl } from '../core/ModelAsset';
+import { loadModel } from '../core/ModelAsset';
 import { PaintedParts } from '../visuals/CargoCase';
 import type { HouseTools } from './TreeHouse';
 import { windowDesk } from './HousePlan';
@@ -73,7 +73,7 @@ export function gardenStation({solid,shell}:Pick<HouseTools,'solid'|'shell'>,loa
   petal.name='Tree House · next spring';
   petal.visible=false;
   close.add(petal);
-  const ready=loader ? modelUrl(stationUrl).then(url=>loader.loadAsync(url)).then(({scene})=>{
+  const ready=loader ? loadModel(loader,stationUrl).then(({scene})=>{
     const model=prepareModel(scene);
     mount.clear().add(model);
   }).catch(error=>console.warn('Using the painted window desk',error)) : Promise.resolve();

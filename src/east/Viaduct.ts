@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { modelUrl } from '../core/ModelAsset';
+import { loadModel } from '../core/ModelAsset';
 import { SurfacePaint, weatherSurface } from '../visuals/Weathering';
 import bridgeUrl from '../assets/environment/viaduct/Viaduct.glb?url';
 
@@ -13,7 +13,7 @@ export async function installViaduct(root:THREE.Group, loader:Pick<GLTFLoader,'l
   const mount=root.getObjectByName(fasciaMount);
   if(!mount) return;
   try {
-    const {scene}=await loader.loadAsync(await modelUrl(bridgeUrl));
+    const {scene}=await loadModel(loader,bridgeUrl);
     scene.traverse(part=>{
       if(!(part instanceof THREE.Mesh)) return;
       const material=part.material as THREE.MeshStandardMaterial;
