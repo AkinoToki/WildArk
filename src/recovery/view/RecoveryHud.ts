@@ -262,6 +262,7 @@ export class RecoveryHud {
         <div class="wa-rec-actions">
           <button type="button" data-action="export_json">导出 JSON 存档</button>
           <button type="button" data-action="import_json">导入 JSON 存档</button>
+          <button type="button" data-action="previous_json">取回导入前备份</button>
         </div>
         <textarea class="wa-rec-io-area" aria-label="存档或蓝图 JSON" data-ref="io-box"
           placeholder="导出存档或产线蓝图后可在此复制。也可粘贴存档或蓝图 JSON 后导入。"></textarea>
@@ -500,6 +501,15 @@ export class RecoveryHud {
         setText(this.ioMsgEl, '已生成复苏存档 JSON（可复制保存或粘贴导入）');
         break;
       }
+      case 'previous_json': {
+        const backup = c.store.importBackup();
+        if (backup) {
+          this.ioBox.value = backup;
+          this.ioBox.select();
+        }
+        setText(this.ioMsgEl, backup ? '导入前的备份已放入文本框，可复制或点击导入恢复。' : '暂无导入前备份。');
+        break;
+      }
       case 'import_json': {
         const raw = this.ioBox.value.trim();
         if (!raw) {
@@ -510,7 +520,7 @@ export class RecoveryHud {
         setText(
           this.ioMsgEl,
           res.ok
-            ? '存档导入成功，已重新绑定矿脉与设备'
+            ? res.persisted ? '导入并保存成功，已保留导入前备份' : '仅在本次会话中导入，未写入本地。关闭前请导出 JSON'
             : `导入被拒绝：${res.error ?? '格式无效'}`
         );
         break;

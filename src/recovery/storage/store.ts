@@ -58,6 +58,7 @@ export interface SaveResult {
 }
 
 export interface ImportResult {
+  persisted?: boolean;
   ok: boolean;
   snapshot?: RecoverySnapshot;
   error?: string;
@@ -264,9 +265,8 @@ export function createIrrigatedTrial(): RecoverySnapshot {
 function defaultBackend(): StorageBackend | null {
   try {
     if (typeof localStorage === 'undefined') return null;
-    const probe = '__wildark_recovery_probe__';
-    localStorage.setItem(probe, '1');
-    localStorage.removeItem(probe);
+    // A full quota can still contain a perfectly readable world.
+    localStorage.getItem(META_KEY);
     return localStorage;
   } catch {
     return null;
@@ -292,15 +292,30 @@ export class RecoveryStore {
     }
   }
 
+  private read(key: string): string | null {
+    try {
+      return this.backend?.getItem(key) ?? null;
+    } catch {
+      // An unreadable slot is not evidence of a fresh world. Never overwrite it.
+      this.temporaryMode = true;
+      this.lastWarning = '无法读取本地存档，本次仅临时保存，请导出 JSON 备份';
+      return null;
+    }
+  }
+
+  importBackup(): string | null {
+    return this.read(BACKUP_KEY);
+  }
+
   private readMeta(): StoreMeta | null {
     if (!this.backend) return null;
     try {
-      const raw = this.backend.getItem(META_KEY);
+      const raw = this.read(META_KEY);
       if (!raw) return null;
       const parsed = JSON.parse(raw) as StoreMeta;
       if (
         (parsed.activeSlot !== 0 && parsed.activeSlot !== 1) ||
-        !Number.isSafeInteger(parsed.revision) ||
+        !Number.isSafeInteger(parsed.revision) || parsed.revision < 0 ||
         !Number.isSafeInteger(parsed.schemaVersion)
       ) {
         return null;
@@ -318,7 +333,7 @@ export class RecoveryStore {
   } {
     if (!this.backend) return { error: 'no backend' };
     try {
-      const raw = this.backend.getItem(SLOT_KEYS[slotIndex]);
+      const raw = this.read(SLOT_KEYS[slotIndex]);
       if (!raw) return { error: 'empty slot' };
       const env = JSON.parse(raw) as SlotEnvelope;
       if (!isPlainObject(env) || typeof env.checksum !== 'number' || !env.snapshot) {
@@ -350,58 +365,36 @@ export class RecoveryStore {
     }
 
     const meta = this.readMeta();
-    if (meta && meta.schemaVersion > SCHEMA_VERSION) {
+    const slots = [this.readSlot(0), this.readSlot(1)] as const;
+    const future = slots.find(slot => slot.futureVersion);
+    if ((meta && meta.schemaVersion > SCHEMA_VERSION) || future) {
       this.futureVersionLocked = true;
-      this.lastWarning = `检测到更高版本存档 v${meta.schemaVersion}，已转只读临时会话以避免覆盖`;
-      return {
-        snapshot: createRecoveryWorld(),
-        status: 'future_version',
-        warning: this.lastWarning,
-      };
+      this.lastWarning = future?.error ?? `检测到更高版本存档 v${meta?.schemaVersion}，已转只读临时会话以避免覆盖`;
+      return { snapshot: createRecoveryWorld(), status: 'future_version', warning: this.lastWarning };
     }
 
-    const primarySlot: 0 | 1 = meta ? meta.activeSlot : 0;
-    const backupSlot: 0 | 1 = primarySlot === 0 ? 1 : 0;
-
-    const primary = this.readSlot(primarySlot);
-    if (primary.snapshot) {
-      this.activeSlot = primarySlot;
-      this.knownRevision = meta?.revision ?? primary.snapshot.header.revision;
-      return { snapshot: primary.snapshot, status: 'loaded' };
+    // Only the pointer commits a write. A newer candidate in the other slot
+    // may belong to an interrupted write. Rank both only if the pointer is lost.
+    const primary = meta && slots[meta.activeSlot].snapshot;
+    const committed = meta && primary?.header.revision === meta.revision;
+    const newest = (slots[1].snapshot?.header.revision ?? -1) > (slots[0].snapshot?.header.revision ?? -1) ? 1 : 0;
+    this.activeSlot = committed ? meta.activeSlot : newest;
+    const snapshot = slots[this.activeSlot].snapshot;
+    // A reset after both slots failed must be able to supersede the broken
+    // pointer, while a later write from another tab still wins.
+    this.knownRevision = Math.max(meta?.revision ?? 0, snapshot?.header.revision ?? 0);
+    if (this.temporaryMode) {
+      return { snapshot: snapshot ?? createRecoveryWorld(), status: 'temporary_storage', warning: this.lastWarning };
     }
-    if (primary.futureVersion) {
-      this.futureVersionLocked = true;
-      this.lastWarning = primary.error ?? '更高版本存档禁止覆盖';
-      return {
-        snapshot: createRecoveryWorld(),
-        status: 'future_version',
-        warning: this.lastWarning,
-      };
-    }
-
-    const backup = this.readSlot(backupSlot);
-    if (backup.snapshot) {
-      this.activeSlot = backupSlot;
-      this.knownRevision = Math.max(meta?.revision ?? 0, backup.snapshot.header.revision);
-      this.lastWarning = '主存档槽损坏，已回退至上一个有效快照，可能丢失最近数秒进度';
-      return {
-        snapshot: backup.snapshot,
-        status: 'recovered_backup',
-        warning: this.lastWarning,
-      };
+    if (snapshot) {
+      if (committed) return { snapshot, status: 'loaded' };
+      this.lastWarning = meta && !primary
+        ? '主存档槽损坏，已回退至上一个有效快照，可能丢失最近数秒进度'
+        : '存档索引异常，已从双槽恢复最新有效进度';
+      return { snapshot, status: 'recovered_backup', warning: this.lastWarning };
     }
 
-    // Check if there was any stale corrupt data at all
-    let hadCorruptData = false;
-    try {
-      hadCorruptData =
-        this.backend.getItem(META_KEY) !== null ||
-        this.backend.getItem(SLOT_KEYS[0]) !== null ||
-        this.backend.getItem(SLOT_KEYS[1]) !== null;
-    } catch {
-      hadCorruptData = false;
-    }
-
+    const hadCorruptData = this.read(META_KEY) !== null || slots.some(slot => slot.error !== 'empty slot');
     if (hadCorruptData) {
       this.lastWarning = '本地复苏存档损坏且无可用备份，已启用新复苏世界';
       return {
@@ -415,6 +408,10 @@ export class RecoveryStore {
   }
 
   save(snapshot: RecoverySnapshot): SaveResult {
+    return this.commit(snapshot);
+  }
+
+  private commit(snapshot: RecoverySnapshot, beforeImport?: RecoverySnapshot): SaveResult {
     if (this.futureVersionLocked) {
       return {
         ok: false,
@@ -437,6 +434,7 @@ export class RecoveryStore {
 
     // Multi-tab conflict detection
     const remoteMeta = this.readMeta();
+    if (this.temporaryMode) return {ok:false, reason:'storage_error', warning:this.lastWarning};
     if (remoteMeta) {
       if (remoteMeta.schemaVersion > SCHEMA_VERSION) {
         this.futureVersionLocked = true;
@@ -461,12 +459,20 @@ export class RecoveryStore {
       snapshot: toPersist,
     };
 
+    const slotKey = SLOT_KEYS[nextSlot];
+    const candidate = JSON.stringify(envelope);
+    let previous: string | null = null;
+    let staged = false;
     try {
+      previous = this.backend.getItem(slotKey);
+      // Never let a stale tab replace the user’s import backup.
+      if (beforeImport) this.backend.setItem(BACKUP_KEY, this.exportJson(beforeImport));
       // 1. Write candidate slot
-      this.backend.setItem(SLOT_KEYS[nextSlot], JSON.stringify(envelope));
+      this.backend.setItem(slotKey, candidate);
+      staged = true;
       // 2. Read back and verify before flipping pointer
       const verify = this.readSlot(nextSlot);
-      if (!verify.snapshot) {
+      if (!verify.snapshot || verify.snapshot.header.revision !== nextRevision) {
         throw new Error(`Read-back verification failed: ${verify.error}`);
       }
       // 3. Flip active pointer
@@ -476,12 +482,23 @@ export class RecoveryStore {
         schemaVersion: toPersist.header.schemaVersion,
         tabId: this.tabId,
       };
-      this.backend.setItem(META_KEY, JSON.stringify(nextMeta));
+      const encoded = JSON.stringify(nextMeta);
+      this.backend.setItem(META_KEY, encoded);
+      staged = false;
+      if (this.backend.getItem(META_KEY) !== encoded) throw new Error('Pointer verification failed');
       this.activeSlot = nextSlot;
       this.knownRevision = nextRevision;
       snapshot.header.revision = nextRevision;
       return { ok: true, reason: 'saved' };
     } catch {
+      // In particular, a failed first import must not become a valid orphan
+      // that wins recovery on the next launch. Never undo another tab's write.
+      try {
+        if (staged && this.backend.getItem(slotKey) === candidate) {
+          if (previous === null) this.backend.removeItem(slotKey);
+          else this.backend.setItem(slotKey, previous);
+        }
+      } catch { /* Storage is no longer accessible. Leave both slots untouched. */ }
       this.temporaryMode = true;
       this.lastWarning = '存储空间不足或被拒绝，本次仅临时保存（可导出 JSON）';
       return { ok: false, reason: 'storage_error', warning: this.lastWarning };
@@ -526,15 +543,6 @@ export class RecoveryStore {
       return { ok: false, error: check.error ?? '存档校验未通过' };
     }
 
-    // Save backup before replacing
-    if (this.backend && !this.temporaryMode && currentSnapshot) {
-      try {
-        this.backend.setItem(BACKUP_KEY, this.exportJson(currentSnapshot));
-      } catch {
-        // Non-fatal
-      }
-    }
-
     const imported = migrateSnapshot(cloneSnapshot(candidate as RecoverySnapshot));
     // Bump revision & reset runtime physics epochs so imported world binds cleanly
     imported.header.revision = Math.max(this.knownRevision + 1, imported.header.revision + 1);
@@ -542,10 +550,11 @@ export class RecoveryStore {
       v.epoch += 1;
     }
 
-    if (this.backend && !this.temporaryMode && !this.readOnlyConflict && !this.futureVersionLocked) {
-      this.save(imported);
-    }
-
-    return { ok: true, snapshot: imported };
+    // Explicitly memory-only sessions still support migration previews. A
+    // failed persistent import must never swap the live scene to an unsaved world.
+    if (!this.backend) return { ok: true, persisted: false, snapshot: imported };
+    const saved = this.commit(imported, currentSnapshot);
+    if (!saved.ok) return { ok: false, persisted: false, error: '当前世界未替换。' + saved.warning };
+    return { ok: true, persisted: true, snapshot: imported };
   }
 }

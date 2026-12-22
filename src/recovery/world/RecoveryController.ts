@@ -919,12 +919,12 @@ export class RecoveryController {
     return this.store.exportJson(this.state);
   }
 
-  public importSaveJson(raw: string): { ok: boolean; error?: string } {
+  public importSaveJson(raw: string): { ok: boolean; persisted?: boolean; error?: string } {
     if (this.inTrial) return { ok: false, error: '请先返回自己的检修院' };
     const res = this.store.importJson(raw, this.state);
     if (!res.ok || !res.snapshot) return { ok: false, error: res.error };
     this.resume(res.snapshot, 0);
-    return { ok: true };
+    return { ok: true, persisted: res.persisted };
   }
 
   public get inTrial(): boolean {
