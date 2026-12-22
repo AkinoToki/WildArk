@@ -114,3 +114,47 @@ describe('R7 line scheduling', () => {
     expect(flightProgress(b,a,{ ...f, elapsed: 82 })).toEqual({ phase: '进场', ratio: .82, remaining: 18 });
   });
 });
+
+describe('R7 congestion controls', () => {
+  it('rotates express and ordinary queues independently and rejects a malformed turn', () => {
+    const { s, h, stage } = setup();
+    stage(hub, 10);
+    const at = distributionPorts(s).find((p) => p.id === hub)!.at;
+    for (const item of ['seed','metal'] as const) moveStock(s, at, hub, item, 3, true);
+    for (const item of ['wood','seed','metal'] as const) {
+      const p = order();
+      p.item = item; p.batch = 1;
+      p.auto!.urgent = item !== 'metal';
+      expect(saveWave(s, p, [lake, town, sky]).ok).toBe(true);
+    }
+    const net = h.distribution!;
+    net.lastExpress = 3;
+    net.lastRegular = 7;
+    net.cursor = 7;
+    expect(dispatchBoard(s).queue.slice(0, 4)).toEqual([4, 5, 6, 8]);
+    advanceRecovery(s, 1);
+    expect(net.routes.filter((r) => r.flight).map((r) => r.id)).toEqual([4, 5, 6, 8]);
+    expect(net.lastRegular).toBe(8);
+    expect(net.lastExpress).toBe(6);
+    expect(validateSnapshot(s).valid).toBe(true);
+    net.lastRegular = 222;
+    expect(validateSnapshot(s).valid).toBe(false);
+  });
+
+  it('maps a full bin to its actual upstream mill and suggests whole ingots for relief', () => {
+    const { s, h } = setup();
+    const f = s.factory!;
+    deployTwinLines(f);
+    advanceRecovery(s, 600);
+    const north = f.machines.find((m) => m.kind === 'outBin' && m.gz === 2)!;
+    // Construct a capacity boundary for the read-only troubleshooting view.
+    north.stock!.fe = f.outBinCap - (north.stock!.roadBrick ?? 0);
+    const ore = { ...order('mill:3:2'), item: 'ore' as const };
+    expect(saveWave(s, ore, [ore.to, 'mill:3:8']).ok).toBe(true);
+    const net = h.distribution!, board = dispatchBoard(s);
+    expect(board.reports.get(net.routes[0].id)).toMatchObject({ source: 'out:9:2', blocked: { item: 'metal', shortage: 2 } });
+    expect(board.reports.get(net.routes[1].id)?.blocked).toBeUndefined();
+    north.stock!.fe = north.stock!.fe! - 1;
+    expect(dispatchBoard(s).reports.get(1)?.blocked).toBeUndefined();
+  });
+});

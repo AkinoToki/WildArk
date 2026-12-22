@@ -11,6 +11,7 @@ export interface NetworkPort {
   blocked?: string;
   /** Only coordinated orders throttle a congested receiving crate. */
   backpressure?: string;
+  fullOutput?: string;
 }
 export interface Waypoint {
   x: number;
@@ -57,6 +58,9 @@ export interface DistributionState {
   nextId: number;
   cursor: number;
   expressRun?: number;
+  /** Last dispatched route in each queue. Older saves fall back to cursor. */
+  lastExpress?: number;
+  lastRegular?: number;
 }
 export interface NetworkResult {
   ok: boolean;

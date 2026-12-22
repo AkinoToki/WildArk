@@ -68,6 +68,17 @@ export function* departures(net: DistributionState) {
     const r = net.routes[index];
     if (r.enabled && !r.flight) (r.auto?.urgent ? express : normal).push(index);
   }
+  // A regular launch must not keep resetting the express queue to its
+  // first three entries (and vice versa) when routes are grouped by class.
+  function rotate(queue: number[], last?: number) {
+    if (last === undefined || !queue.length) return;
+    const start = net.routes.findIndex((r) => r.id === last);
+    if (start < 0) return;
+    const n = net.routes.length;
+    queue.sort((a, b) => (a - start - 1 + n) % n - (b - start - 1 + n) % n);
+  }
+  rotate(normal, net.lastRegular);
+  rotate(express, net.lastExpress);
   while (normal.length || express.length) {
     const queue = !express.length || (normal.length && (net.expressRun ?? 0) >= 3) ? normal : express;
     yield queue.shift()!;

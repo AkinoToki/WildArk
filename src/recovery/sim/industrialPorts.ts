@@ -31,7 +31,7 @@ function stockView(f: FactoryState) {
 export function industrialPorts(s: RecoverySnapshot): NetworkPort[] {
   const f = s.factory;
   if (!f?.machines.length) return [];
-  const { groups } = traceFactory(f);
+  const { groups, outputs } = traceFactory(f);
   const lines = new Map<PlacedMachine, LineGroup>();
   for (const line of groups) for (const m of line.members) lines.set(m, line);
   const view = stockView(f);
@@ -58,9 +58,19 @@ export function industrialPorts(s: RecoverySnapshot): NetworkPort[] {
     if (reason) port.blocked = reason;
     if (!bin) {
       const waiting = s.homestead?.distribution?.stores[port.id]?.ore ?? 0;
-      if (m.status === 'DISCONNECTED') port.backpressure = '破碎机断线 · 检查连接';
-      else if (line.members.some((other) => other.status === 'TAILINGS_FULL'))
-        port.backpressure = '尾料堵塞 · 清空尾料箱';
+      // Follow the actual outgoing belts. Parallel branches in the same
+      // plant group need not feed the same washer or finished goods bin.
+      const wash = outputs.get(m), furnace = wash && outputs.get(wash);
+      const out = furnace && outputs.get(furnace);
+      const binStock = out && view[f.machines.indexOf(out)].stock;
+      if (!wash || !furnace || !out || m.status === 'DISCONNECTED')
+        port.backpressure = '产线断线 · 检查连接';
+      else if ((binStock?.fe ?? 0) + (binStock?.roadBrick ?? 0) >= f.outBinCap) {
+        port.backpressure = '成品仓已满 · 等待外运';
+        port.fullOutput = machinePortId(out);
+      }
+      else if (wash.status === 'TAILINGS_FULL') port.backpressure = '尾料堵塞 · 检查尾料箱';
+      else if (wash.status === 'NO_WATER') port.backpressure = '洗矿缺水 · 检查水泵';
       else if (waiting && (stock?.feOre ?? 0) >= hopperCapacity)
         port.backpressure = '料斗已满 · 待消耗收货箱';
     }

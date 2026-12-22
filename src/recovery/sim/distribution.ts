@@ -273,6 +273,8 @@ export function removeRoute(s: RecoverySnapshot, id: number) {
   if (!r || !net) return fail('未找到线路');
   if (r.flight) return fail('等本趟抵达后再删除');
   net.routes.splice(net.routes.indexOf(r), 1);
+  if (net.lastRegular === id) delete net.lastRegular;
+  if (net.lastExpress === id) delete net.lastExpress;
   net.cursor %= net.routes.length || 1;
   return ok('已移除线路，仓内物资保留');
 }
@@ -295,6 +297,8 @@ export function validateDistribution(s: RecoverySnapshot, expected: Cargo) {
     net.routes.some((r) => !record(r) || typeof r.from !== 'string' || typeof r.to !== 'string')
   )
     return false;
+  for (const id of [net.lastRegular, net.lastExpress])
+    if (id !== undefined && (!whole(id, 1, net.nextId - 1) || !net.routes.some((r) => r.id === id))) return false;
   const ports = portIndex(s);
   for (const [id, stock] of Object.entries(net.stores)) {
     const p = ports.get(id);
@@ -487,6 +491,14 @@ export function routeDiagnosis(s: RecoverySnapshot, r: SupplyRoute, ports = port
   if (!net || !a || !b) return { status: '请检查端点' };
   if (r.auto) {
     const preview = autoPreview(s, r, r.id, ports)!;
+    if (preview.reason && preview.reason === b.backpressure && b.fullOutput) {
+      const stock = ports.get(b.fullOutput)?.stock;
+      const item = (stock?.metal ?? 0) >= 2 ? 'metal' : 'brick';
+      const unit = item === 'metal' ? 2 : 1;
+      return { status: preview.reason, source: b.fullOutput, blocked: {
+        item, shortage: unit, batch: unit, reserved: stock?.[item] ?? 0,
+      } };
+    }
     if (preview.reason) return { status: preview.reason, blocked: preview.blocked, source: preview.blocked?.source };
     const best = preview.winner!;
     const busy = net.routes.filter((p) => p.flight).length >= convoyLimit;
@@ -630,8 +642,13 @@ export function tickDistribution(s: RecoverySnapshot): boolean {
       if (receiving(routes, b, r).gap) r.filling = true;
       else delete r.filling;
     }
-    if (r.auto?.urgent) net.expressRun = Math.min(3, (net.expressRun ?? 0) + 1);
-    else delete net.expressRun;
+    if (r.auto?.urgent) {
+      net.lastExpress = r.id;
+      net.expressRun = Math.min(3, (net.expressRun ?? 0) + 1);
+    } else {
+      net.lastRegular = r.id;
+      delete net.expressRun;
+    }
     inAir++;
     changed = true;
     net.cursor = (index + 1) % routes.length;
