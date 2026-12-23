@@ -1,3 +1,4 @@
+import { studioConflict, validateStudioData, type Plan, type StudioHouse } from './studio';
 import { hasGear, validateGear, type GearState } from './gear';
 import { lakeIrrigates } from './lakeChannel';
 import type { DistributionState } from './distributionTypes';
@@ -57,6 +58,8 @@ export interface HomesteadState {
   version: 1;
   pieces: Piece[];
   tiles?: Tile[];
+  studios?: StudioHouse[];
+  plans?: Plan[];
   gear?: GearState;
   freight?: FreightState;
   distribution?: DistributionState;
@@ -169,6 +172,7 @@ export function siteError(h: HomesteadState, kind: Structure | 'base', at: Locat
   for (const [x, z, w, d, label] of exclusions) {
     if (intersects(at, kind, { x, z, y: 0 }, w, d)) return label + '需保留通道';
   }
+  if (studioConflict(h, at, size)) return '请避开图纸建筑和门前通道';
   if (stairConflict(h, at, size)) return '请给楼梯和落脚处留出通道';
   for (const base of h.tiles ?? []) {
     if (!base?.at) return '地基数据异常';
@@ -461,6 +465,7 @@ export function validateHomestead(state: RecoverySnapshot): boolean {
     if (node.restored) add(cargo, d.need, -1);
   }
   if (
+    !validateStudioData(h, cargo) ||
     !validateGear(h, cargo) ||
     (h.tiles !== undefined && (!Array.isArray(h.tiles) || h.tiles.length > tileLimit))
   )

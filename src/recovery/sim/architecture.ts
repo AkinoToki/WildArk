@@ -1,3 +1,4 @@
+import { studioConflict } from './studio';
 import spec from '../../../data/recovery/architecture.json';
 import {
   exclusions,
@@ -141,6 +142,7 @@ function stairError(h: HomesteadState, tile: Tile): string {
   if (tile.sides[turn] === 'door') return '楼梯会挡住一层门框，请按 R 换边';
   if (tile.upper?.sides[turn] && tile.upper.sides[turn] !== 'door') return '二层梯口需留空或安装门框';
   const a = stairArea(tile.at, turn);
+  if (studioConflict(h,a,{x:a.hx,z:a.hz})) return '请避开图纸建筑和门前通道';
   if (a.x - a.hx < -48 || a.x + a.hx > 192 || Math.abs(a.z) + a.hz > 48) return '楼梯超出施工范围';
   for (const [x, z, w, d, name] of exclusions) {
     if (overlaps(a, { x, z }, w, d)) return name + '需保留通道';
