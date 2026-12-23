@@ -21,6 +21,9 @@ import {
   approachEnd,
 } from '../sim/stairLayout';
 import { buildKitPart, kitSolids } from './KitArchitecture';
+import { enclosed, studioDoor, studioSiteError, studioSize, type StudioDesign, type StudioHouse } from '../sim/studio';
+import { buildExterior, exteriorSolids } from './StudioExterior';
+import { disposeYardParts } from './YardFinish';
 import * as T from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import type { PhysicsWorld, SandboxBody } from '../../physics/PhysicsWorld';
@@ -54,6 +57,8 @@ const heights: Record<Structure | 'base', number> = {
   warehouse: 1.85,
 };
 type Mount = { root: T.Group; bodies: SandboxBody[]; label: string };
+// Stations use negative keys, ordinary pieces 1–64 and legacy tiles 101–132.
+const STUDIO_BASE = 200;
 export const snap = (n: number) => Math.round(n * 4) / 4;
 
 /** Match the hero camera and physics, including the moving authority boundary on reset. */
@@ -96,6 +101,7 @@ export class HomesteadScene {
     }),
   ).computeLineDistances();
   private viewKey = '';
+  private studioPreview?: T.Group;
   private readonly removeTint = new T.MeshBasicMaterial({
     color: 0xffb84a,
     transparent: true,
@@ -125,6 +131,7 @@ export class HomesteadScene {
   previewAt(kind: Structure, at: Location, invalid: boolean, removing = false) {
     const next = kind + invalid + removing;
     if (this.viewKey !== next) {
+      this.releaseStudioPreview();
       this.preview.clear();
       const material = invalid ? this.blocked : this.green;
       this.base.material = material;
@@ -159,6 +166,7 @@ export class HomesteadScene {
   previewKit({ at, kind, remove, level = 0 }: KitAction, invalid: boolean) {
     const key = 'part' + kind + at.turn + !!remove + invalid;
     if (key !== this.viewKey) {
+      this.releaseStudioPreview();
       this.preview.clear();
       const model = this.prototype('kit' + kind + at.turn, () => buildKitPart(kind, at.turn));
       model.traverse((obj) => {
@@ -201,8 +209,65 @@ export class HomesteadScene {
     return best;
   }
 
+  /** Unique designs own their GPU resources. Never retain every random seed in the kit cache. */
+  private releaseStudioPreview() {
+    if (!this.studioPreview) return;
+    disposeYardParts(this.studioPreview);
+    this.preview.clear();
+    this.viewKey = '';
+    this.studioPreview = undefined;
+  }
+  previewStudio(d: StudioDesign, at: Location, invalid: boolean) {
+    const key = 'studio:' + JSON.stringify(d);
+    if (this.viewKey !== key || !this.studioPreview) {
+      this.releaseStudioPreview();
+      this.preview.clear();
+      const ghost = buildExterior(d);
+      ghost.traverse((part) => {
+        if (!(part instanceof T.Mesh)) return;
+        part.castShadow = false;
+        for (const material of [part.material].flat()) {
+          material.transparent = true;
+          material.opacity *= 0.8;
+        }
+      });
+      this.studioPreview = ghost;
+      this.viewKey = key;
+      const half = studioSize(d, 0);
+      this.base.scale.set(half.x * 2 + 0.42, 1, half.z * 2 + 0.42);
+      this.base.position.y = 0.055;
+      this.preview.add(ghost, this.base);
+      if (enclosed(d)) {
+        // A yellow arrow on the landing points to the front door in all four rotations.
+        const arrow = new T.Shape();
+        arrow.moveTo(0, 0);
+        arrow.lineTo(-0.52, 0.57);
+        arrow.lineTo(-0.19, 0.57);
+        arrow.lineTo(-0.19, 1.02);
+        arrow.lineTo(0.19, 1.02);
+        arrow.lineTo(0.19, 0.57);
+        arrow.lineTo(0.52, 0.57);
+        arrow.closePath();
+        const marker = new T.Mesh(new T.ShapeGeometry(arrow), new T.MeshBasicMaterial({
+          color: 0xffdf3e, side: T.DoubleSide, toneMapped: false,
+        }));
+        marker.rotation.x = Math.PI / 2;
+        marker.position.set(0, 0.14, d.depth / 2 + 0.32);
+        ghost.add(marker);
+      }
+    }
+    this.base.material = invalid ? this.blocked : this.green;
+    this.studioPreview.traverse((part) => {
+      if (part instanceof T.Mesh && part.material instanceof T.MeshStandardMaterial)
+        part.material.color.setHex(invalid ? 0xff574b : 0xffffff);
+    });
+    this.preview.position.copy(at);
+    this.preview.rotation.y = at.turn * Math.PI / 2;
+    this.preview.visible = true;
+  }
   clearPreview() {
     this.preview.visible = false;
+    this.releaseStudioPreview();
   }
 
   private ground(x: number, z: number, baseY: number) {
@@ -250,9 +315,12 @@ export class HomesteadScene {
         if (sample === null || Math.abs(sample - at.y) > tolerance)
           return { at, reason: '地基不平或边角悬空' };
       }
-    const height = heights[kind];
+    return { at, reason: this.blockedVolume(at, size, heights[kind], tolerance) };
+  }
+
+  private blockedVolume(at: Location, size: {x: number; z: number}, height: number, tolerance: number) {
     const overlap = this.physics.world.intersectionWithShape(
-      { x, y: at.y + tolerance + height * 0.5, z },
+      { x: at.x, y: at.y + tolerance + height * 0.5, z: at.z },
       identity,
       new RAPIER.Cuboid(size.x - 0.01, height * 0.5, size.z - 0.01),
       undefined,
@@ -261,7 +329,37 @@ export class HomesteadScene {
       undefined,
       (c) => !this.physics.bodyByHandle.get(c.handle)?.state.traits.has('Regrowable'),
     );
-    return { at, reason: overlap ? '有物体挡住施工空间' : '' };
+    return overlap ? '有物体挡住施工空间' : '';
+  }
+
+  probeStudio(h: HomesteadState, feet: Vec3Like, d: StudioDesign, x: number, z: number, turn: number) {
+    x = snap(x);
+    z = snap(z);
+    const floor = this.ground(x, z, feet.y);
+    const at = { x, z, turn, y: Math.round((floor ?? feet.y) * 100) / 100 || 0 };
+    const reason = studioSiteError(h, d, at, feet);
+    if (reason) return { at, reason };
+    if (floor === null) return { at, reason: '请选择稳定的地面' };
+    const size = studioSize(d, turn);
+    const height = enclosed(d) ? d.floors * 3 + 2.3 : d.kind === 'gallery' ? 3.8 : 1.55;
+    const blocked = this.blockedVolume(at, size, height, 0.16);
+    if (blocked) return { at, reason: blocked };
+    const supported = (px: number, pz: number) => {
+      const y = this.ground(px, pz, at.y);
+      return y !== null && Math.abs(y - at.y) <= 0.16;
+    };
+    // Wide plans can bridge a cut in the ground even when all corners touch.
+    const nx = Math.ceil(size.x), nz = Math.ceil(size.z);
+    for (let i = 0; i <= nx; i++)
+      for (let j = 0; j <= nz; j++)
+        if (!supported(x + (size.x - 0.05) * (2*i/nx - 1), z + (size.z - 0.05) * (2*j/nz - 1)))
+          return { at, reason: '地基不平或下方悬空' };
+    if (enclosed(d)) {
+      const p = studioDoor({ design: d, at });
+      if (!supported(p.x, p.z) || !this.canArrive({ ...p, turn }))
+        return { at, reason: '门前无法落脚，请旋转建筑或更换位置' };
+    }
+    return { at, reason: '' };
   }
 
   /** Live checks in addition to kitError. No Rapier handles are serialized.
@@ -447,10 +545,36 @@ export class HomesteadScene {
     this.kitMap.set(id, { signature, location: { ...tile.at } });
     return true;
   }
+  private mountStudio({ id, at, design }: StudioHouse) {
+    const key = STUDIO_BASE + id;
+    // Furniture and interior changes must not invalidate exterior collision handles.
+    const label = JSON.stringify([at, design]);
+    if (this.mounted.get(key)?.label === label) return false;
+    this.detach(key);
+    const root = buildExterior(design);
+    root.name = '营造工坊 ' + id;
+    root.position.copy(at);
+    root.rotation.y = at.turn * Math.PI / 2;
+    this.shade?.(root);
+    this.physics.scene.add(root);
+    root.updateMatrixWorld(true);
+    const bodies = exteriorSolids(design).map(({ x, y, z, w, h, d, yaw = 0, roll = 0 }) => {
+      const center = new T.Vector3(x, y, z).applyQuaternion(root.quaternion).add(root.position);
+      const local = new T.Quaternion().setFromEuler(new T.Euler(0, yaw, roll, 'YXZ'));
+      return this.physics.addStaticBox(
+        center, new T.Vector3(w / 2, h / 2, d / 2), null,
+        '营建 · ' + root.name, enclosed(design) && h > 2 ? ['ClimbableWall'] : [],
+        root.quaternion.clone().multiply(local),
+      );
+    });
+    this.mounted.set(key, { root, bodies, label });
+    return true;
+  }
   private detach(id: number) {
     const old = this.mounted.get(id);
     if (!old) return;
     old.root.removeFromParent();
+    if (id > STUDIO_BASE) disposeYardParts(old.root);
     // clearDynamicWorld frees the previous Rapier world in its entirety.
     if (this.world === this.physics.world) old.bodies.forEach((b) => this.physics.retireBody(b));
     this.mounted.delete(id);
@@ -462,11 +586,16 @@ export class HomesteadScene {
       for (const id of this.mounted.keys()) this.detach(id);
       this.world = this.physics.world;
     }
-    for (const id of this.mounted.keys())
-      if (id > 0 && (id > 100 ? !builtTiles(h).some((t) => t.id === id - 100) : !h.pieces[id - 1]?.at)) {
+    for (const id of this.mounted.keys()) {
+      if (id <= 0) continue;
+      const present = id > STUDIO_BASE
+        ? h.studios?.some((s) => s.id === id - STUDIO_BASE)
+        : id > 100 ? builtTiles(h).some((t) => t.id === id - 100) : h.pieces[id - 1]?.at;
+      if (!present) {
         this.detach(id);
         changed = true;
       }
+    }
     stations.forEach((s, i) => {
       const key = -i - 1,
         label = s.id + h.stops[i].restored;
@@ -498,6 +627,7 @@ export class HomesteadScene {
       changed = true;
     }
     for (const t of builtTiles(h)) if (this.mountTile(t)) changed = true;
+    for (const studio of h.studios ?? []) if (this.mountStudio(studio)) changed = true;
     if (changed) this.physics.world.updateSceneQueries();
   }
 }

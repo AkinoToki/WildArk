@@ -1,6 +1,7 @@
 import * as T from 'three';
 import type { PhysicsWorld, SandboxBody } from '../../physics/PhysicsWorld';
 import { stairConflict } from '../sim/architecture';
+import { studioConflict } from '../sim/studio';
 import { halfSize, newHomestead, type HomesteadState } from '../sim/homestead';
 import { ChannelView } from './ChannelView';
 import { buildRangeStone } from '../../visuals/RangeStone';
@@ -26,6 +27,8 @@ export function vacant(h: HomesteadState | undefined, at: Site, width: number, d
   const intersects = (p: Site, x: number, z: number) =>
     Math.abs(p.x-at.x) < width+x+.12 && Math.abs(p.z-at.z) < depth+z+.12;
   if (stairConflict(h, {...at,y:0,turn:0}, {x:width+.12,z:depth+.12})) return false;
+  // studioConflict already includes 8 cm between occupied areas.
+  if (studioConflict(h, at, {x:width+.04,z:depth+.04})) return false;
   if (h.tiles?.some(t => intersects(t.at,1.75,1.75))) return false;
   return !h.pieces.some(p => {
     if (!p.at || p.at.y > 3.45) return false;
