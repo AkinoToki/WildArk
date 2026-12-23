@@ -1,4 +1,6 @@
-import { enclosed, studioDoor, templates } from '../sim/studio';
+import { DoorWalk, inHome, nearEntrance } from './HomePassage';
+import type { InputSnapshot } from '../../core/InputManager';
+import { enclosed, templates } from '../sim/studio';
 import { FlightWatch } from '../view/FlightWatch';
 import { NetworkTraffic } from './NetworkTraffic';
 import type { Object3D } from 'three';
@@ -106,6 +108,7 @@ export class FieldCamps {
     this.desk.onTravel = log;
     this.desk.onEdit = () => this.sync(true);
     controller.onStateChange = () => {
+      this.walk = undefined;
       this.desk.reset();
       this.tick = -1;
       this.sync();
@@ -159,6 +162,23 @@ export class FieldCamps {
       this.tick = this.controller.state.header.tick;
     }
   }
+  private walk?: DoorWalk;
+  get currentHome(){
+    return this.desk.h.studios?.find(s=>enclosed(s.design)&&inHome(s,this.player.position));
+  }
+  guideWalk(input:InputSnapshot,dt:number,locked:boolean){
+    if(locked || (this.walk && !this.desk.h.studios?.includes(this.walk.home)))this.walk=undefined;
+    if(this.walk){
+      const guided=this.walk.steer(this.player,input,dt);
+      if(guided)return guided;
+      this.walk=undefined;
+    }
+    if(!locked&&this.currentHome&&!input.sprint)return {...input,walkSpeed:3.25};
+    return input;
+  }
+  homeView(dt:number){
+    return this.scene.homeFrame(this.player,dt,this.walk?.home.id);
+  }
   grow(point: Vec3Like, r: number) {
     if (encourage(this.desk.h, point, r)) this.log('生息 · 枝芽和幼穗加速生长');
   }
@@ -187,11 +207,22 @@ export class FieldCamps {
       write(this.pin, `◇　${goal.name}　${guide.direction} ${guide.distance} m　·　O 地图`);
     }
     if (eligible) {
-      const home = h.studios?.find(s => enclosed(s.design) && within(studioDoor(s), feet, 1.85));
+      const interior = this.currentHome;
+      const home = interior ?? h.studios?.find(s => enclosed(s.design) && nearEntrance(s,feet));
       const index = stations.findIndex((s) => within(s, feet, 3));
       if (home) {
-        this.prompt('F　进入' + templates[home.design.kind], '室内漫游 · 布置家具');
-        if (pressed) this.desk.open('studio', String(home.id));
+        const name=templates[home.design.kind];
+        if(this.walk){
+          this.prompt(this.walk.leaving?'走出'+name:'进入'+name,'WASD 接管移动');
+        }else if(nearEntrance(home, feet)){
+          this.prompt(interior?'F　出门 · '+name:'F　进入'+name,interior?'I　布置家具　·　也可直接走出':'自动门　·　也可直接走入');
+          if(pressed){
+            this.walk=new DoorWalk(home,!!interior);
+            this.player.sound.playUiSwitch();
+          }
+        }else if(interior){
+          this.prompt('室内　·　'+name,'I　布置家具　·　走到门边离开');
+        }
       } else if (index !== -1) {
         const node = h.stops[index],
           def = stations[index];

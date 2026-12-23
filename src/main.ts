@@ -893,7 +893,9 @@ async function bootstrap(): Promise<void> {
       else if (snap.buildPressed && !fieldDesk.canBuild) {
         hud.pushLog('请在地表站稳后建造，O 可查看地图');
       } else {
-        fieldDesk.open(snap.networkPressed ? 'network' : snap.freightPressed ? 'freight' : snap.inventoryPressed ? 'pack' : snap.atlasPressed ? 'atlas' : 'build');
+        const home = snap.buildPressed && fieldCamps.currentHome;
+        if (home) fieldDesk.open('studio',String(home.id));
+        else fieldDesk.open(snap.networkPressed ? 'network' : snap.freightPressed ? 'freight' : snap.inventoryPressed ? 'pack' : snap.atlasPressed ? 'atlas' : 'build');
         queueFrame();
         return;
       }
@@ -978,7 +980,7 @@ async function bootstrap(): Promise<void> {
     effects?.flashes.update(scaledDt, rawDt);
     player.trailBoots = !astra.engaged && hasGear(recovery!.state.homestead,'boots');
     player.fieldRation = !astra.engaged && (recovery!.state.ecology?.buffTicks ?? 0) > 0;
-    player.update(rawDt, snap, wheelOpen, poseDt);
+    player.update(rawDt, fieldCamps.guideWalk(snap,rawDt,!!fighting || wheelOpen || !!astra.pending), wheelOpen, poseDt);
     if (reviewing) frameSurvey?.();
     astral?.prepare(scaledDt,snap);
     operators.update(poseDt, feedback.operatorLight(atmosphere.liveSunColor, player.position), rig);
@@ -1152,6 +1154,7 @@ async function bootstrap(): Promise<void> {
     const atLane = canGuide && inBowlingLane(player.position) &&
       (pin==='slope' || pin==='auto' || pin==='free' || arena.bowling.canReset(player));
     bowlingHud.update(arena.bowling,player,atLane);
+    const homeView = fieldCamps.homeView(rawDt);
     const outdoor = fieldCamps.update(recEligible && !recCandidate,canGuide && !atLane,interact,hudState.yawDeg);
     const routeMarker = highlandHud.update(route,player,codex.tracking,canGuide && !atLane && !outdoor);
     const tracking = outdoor ?? routeMarker;
@@ -1166,7 +1169,7 @@ async function bootstrap(): Promise<void> {
     const localLake = !tracking || tracking.id==='lake' || (trial.online && trial.restored<1);
     lakeHud.update(trial, player.position, camera, (localLake || !!cutaway) && !wheelOpen && player.locomotion !== 'defeated', !!cutaway, hudState.yawDeg);
     contextHint.update(player,!recCandidate && !cutaway && !wheelOpen && !snap.aimHeld,astral?.placing && astral.placementValid);
-    draw(elapsed, cutaway, cutaway ? 0 : feedback.speedFeel);
+    draw(elapsed, cutaway ?? (snap.aimHeld ? undefined : homeView), cutaway || homeView ? 0 : feedback.speedFeel);
     feedback.restoreCamera(camera);
     queueFrame();
   }

@@ -1,0 +1,110 @@
+import { describe, it, expect, vi } from 'vitest';
+import { Vector3, Scene, PerspectiveCamera } from 'three';
+import { SoundSynth } from '../src/core/SoundSynth';
+import { EnergyCircuit } from '../src/arts/EnergyCircuit';
+import type { InputSnapshot } from '../src/core/InputManager';
+import { PhysicsWorld } from '../src/physics/PhysicsWorld';
+import { PlayerController } from '../src/player/PlayerController';
+import { newHomestead } from '../src/recovery/sim/homestead';
+import { arrange, preset, studioDoor, type StudioHouse } from '../src/recovery/sim/studio';
+import { DoorWalk, inHome, localFeet, nearEntrance, coversVisitor } from '../src/recovery/world/HomePassage';
+import { HomesteadScene } from '../src/recovery/world/HomesteadScene';
+
+const idle = { moveX: 0, moveZ: 0, mouseDX: 0, mouseDY: 0, selectSlot: null } as InputSnapshot;
+const vec = (x: number, y: number, z: number) => new Vector3(x, y, z);
+async function sample(turn: number) {
+  const p = new PhysicsWorld(new Scene(), {
+    onFloatingNumber: vi.fn(),
+    onReactionLog: vi.fn(),
+    onSound: vi.fn(),
+    onImpact: vi.fn(),
+    onSpRefill: vi.fn(),
+  });
+  await p.init();
+  p.addStaticBox(vec(14, -0.5, 28), vec(20, 0.5, 20), null, '地面');
+  const scene = new HomesteadScene(p),
+    h = newHomestead();
+  const sound = new SoundSynth();
+  sound.enabled = false;
+  const hero = new PlayerController(p.scene, new PerspectiveCamera(), p, new EnergyCircuit(), sound);
+  const design = preset();
+  const house: StudioHouse = { id: 1, design, items: arrange(design), at: { x: 14, y: 0, z: 28, turn } };
+  h.studios = [house];
+  scene.sync(h);
+  hero.position.copy(studioDoor(house));
+  hero.yaw = 1.32;
+  hero.camera.position.copy(hero.position).add(vec(0, 4, 5));
+  const frame = (input: InputSnapshot, dt: number, walking = false) => {
+    hero.update(dt, input, false);
+    p.step(dt, hero.damage);
+    return scene.homeFrame(hero, dt, walking ? 1 : undefined);
+  };
+  return { hero, house, p, frame, scene, h };
+}
+
+describe('地面层真实通行', () => {
+  it.each([0, 1, 2, 3])(
+    'moves through the doorway with the real capsule in both directions, turn %i',
+    async (turn) => {
+      const { hero, house, p, frame, scene } = await sample(turn);
+      try {
+        hero.position.add(vec(1.14, 0, 0.58).applyAxisAngle(vec(0, 1, 0), (turn * Math.PI) / 2));
+        expect(nearEntrance(house, hero.position)).toBe(true);
+        for (const leaving of [false, true]) {
+          const walk = new DoorWalk(house, leaving);
+          const dt = turn % 2 ? 0.05 : 1 / 60;
+          let view;
+          for (let i = 0; i < 1.75 / dt; i++) {
+            const before = hero.position.clone();
+            const guided = walk.steer(hero, idle, dt);
+            view = frame(guided ?? idle, dt, !!guided);
+            expect(before.distanceTo(hero.position)).toBeLessThan(0.25);
+          }
+          expect(inHome(house, hero.position)).toBe(!leaving);
+          expect(nearEntrance(house, hero.position)).toBe(true);
+          expect(Boolean(view)).toBe(!leaving);
+          expect(hero.locomotion).toBe('grounded');
+        }
+        scene.sync(newHomestead());
+        expect(p.scene.getObjectByName('实景室内 1')).toBeUndefined();
+      } finally {
+        p.world.free();
+      }
+    },
+  );
+  it('accepts manual entry, stops at a table and refreshes the occupied floor when it is removed', async () => {
+    const { hero, p, frame, scene, h, house } = await sample(0);
+    try {
+      hero.yaw = 0;
+      const forward = { ...idle, moveZ: -1, walkSpeed: 3 };
+      for (let i = 0; i < 44; i++) frame(forward, 0.03);
+      expect(inHome(house, hero.position)).toBe(true);
+      expect(localFeet(house, hero.position).z).toBeGreaterThan(0.84);
+      expect(coversVisitor(house, [{ kind: 'chair', x: 0, z: 1, turn: 0, level: 0 }], hero.position)).toBe(
+        true,
+      );
+      house.items = [];
+      scene.sync(h);
+      for (let i = 0; i < 22; i++) frame(forward, 0.03);
+      expect(localFeet(house, hero.position).z).toBeLessThan(0.1);
+      for (let i = 0; i < 50; i++) frame({ ...idle, moveZ: 1, walkSpeed: 3 }, 0.03);
+      expect(inHome(house, hero.position)).toBe(false);
+    } finally {
+      p.world.free();
+    }
+  });
+  it('cancels assistance on input and never warps through a blocked landing', async () => {
+    const { hero, p, frame, house } = await sample(0);
+    try {
+      const w = new DoorWalk(house, false);
+      expect(w.steer(hero, { ...idle, moveX: 1 }, 0.05)).toBeUndefined();
+      p.addStaticBox(vec(14, 1, 30.36), vec(0.88, 1, 0.11), null, '堵住入口');
+      p.world.updateSceneQueries();
+      for (let i = 0; i < 48; i++) frame(w.steer(hero, idle, 0.05) ?? idle, 0.05);
+      expect(w.steer(hero, idle, 0.05)).toBeUndefined();
+      expect(inHome(house, hero.position)).toBe(false);
+    } finally {
+      p.world.free();
+    }
+  });
+});

@@ -206,7 +206,7 @@ export class PlayerLocomotion {
       return;
     }
 
-    if (!crouching && input.moveZ < 0 && !input.jumpPressed && !input.aimHeld &&
+    if (!input.walkSpeed && !crouching && input.moveZ < 0 && !input.jumpPressed && !input.aimHeld &&
         elapsed >= this.nextGrabAt && this.traversal.grab(player.position, moveDir, player.group)) {
       player.locomotion = 'climbing';
       player.velocity.set(0, 0, 0);
@@ -227,7 +227,7 @@ export class PlayerLocomotion {
       ? Math.max(0,.8*moveDir.x-.6*moveDir.z)*player.physics.climate.state.wind : 0;
     const sprintSpeed = grounded && !onIce && !player.lockedTarget
       ? 12.2 * (player.fieldRation ? 1.15 : player.trailBoots ? 1.10 : 1) : 12.2;
-    const maxSpeed = this.hovering ? 6.4 : (crouching ? 3.1 : input.sprint ? sprintSpeed : 8.2) + 4*tailwind;
+    const maxSpeed = grounded && input.walkSpeed ? input.walkSpeed : this.hovering ? 6.4 : (crouching ? 3.1 : input.sprint ? sprintSpeed : 8.2) + 4*tailwind;
     const accel = this.hovering ? 9 : onIce ? 2.8 : grounded ? 18.0 : 7.5;
     const targetVx = moveDir.x * (onIce ? maxSpeed * 1.45 : maxSpeed);
     const targetVz = moveDir.z * (onIce ? maxSpeed * 1.45 : maxSpeed);

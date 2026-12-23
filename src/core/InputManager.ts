@@ -4,6 +4,8 @@ import type { GraphicsSettings } from './GraphicsSettings';
 const AIM_RELEASE_GRACE_MS = 90;
 
 export interface InputSnapshot {
+  /** Optional ground pace for assisted traversal. */
+  walkSpeed?: number;
   moveX: number;
   moveZ: number;
   sprint: boolean;

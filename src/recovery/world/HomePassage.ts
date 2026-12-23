@@ -1,0 +1,243 @@
+import * as T from 'three';
+import type { PhysicsWorld, SandboxBody } from '../../physics/PhysicsWorld';
+import type { InputSnapshot } from '../../core/InputManager';
+import type { PlayerController } from '../../player/PlayerController';
+import { furnitureSize, type StudioHouse, type Furnishing } from '../sim/studio';
+import type { Vec3Like } from '../sim/types';
+import { buildFurniture, buildInterior } from './StudioInterior';
+import { setDoorOpen, walkableDoor } from './StudioExterior';
+import { disposeYardParts } from './YardFinish';
+
+const quarter = Math.PI / 2;
+const floor = 0.11;
+const furnitureHeights = {
+  bed: 0.64,
+  sofa: 0.91,
+  table: 0.55,
+  chair: 0.94,
+  shelf: 2.1,
+  plant: 0.56,
+  lamp: 1.5,
+  desk: 0.84,
+  stove: 1.35,
+  cabinet: 1.08,
+  radio: 1.02,
+};
+
+export function localFeet(s: StudioHouse, p: Vec3Like) {
+  const x = p.x - s.at.x,
+    z = p.z - s.at.z;
+  const a = s.at.turn * quarter,
+    c = Math.round(Math.cos(a)),
+    t = Math.round(Math.sin(a));
+  return { x: c * x - t * z, z: c * z + t * x, y: p.y - s.at.y };
+}
+
+export function inHome(s: StudioHouse, p: Vec3Like) {
+  const { x, z, y } = localFeet(s, p);
+  return y > -0.26 && y < 2.78 && Math.abs(x) < s.design.width / 2 && Math.abs(z) < s.design.depth / 2;
+}
+
+/** Resolve furniture edits against the live capsule, even while the workshop pauses time. */
+export function coversVisitor(s: StudioHouse, items: Furnishing[], p: Vec3Like) {
+  if (!inHome(s, p)) return false;
+  const { x, z } = localFeet(s, p);
+  return items.some((f) => {
+    if (f.level || f.kind === 'rug') return false;
+    const size = furnitureSize(f);
+    return (
+      Math.hypot(Math.max(0, Math.abs(f.x - x) - size.w / 2), Math.max(0, Math.abs(f.z - z) - size.d / 2)) <
+      0.4
+    );
+  });
+}
+
+export function nearEntrance(s: StudioHouse, p: Vec3Like) {
+  const { x, z, y } = localFeet(s, p);
+  const gap = z - s.design.depth / 2;
+  return (
+    Math.abs(y) < 0.85 && (gap < 0 ? Math.abs(x) < 0.78 && gap >= -1.4 : Math.hypot(x, gap - 0.85) <= 1.85)
+  );
+}
+
+/** F steers a short ordinary walk. A live obstacle, player input or lost footing can interrupt it. */
+export class DoorWalk {
+  private remaining = 1.85;
+  constructor(
+    readonly home: StudioHouse,
+    readonly leaving: boolean,
+  ) {}
+  steer(player: Pick<PlayerController, 'position' | 'yaw' | 'locomotion'>, input: InputSnapshot, dt: number) {
+    this.remaining -= dt;
+    if (
+      this.remaining <= 0 ||
+      input.moveX ||
+      input.moveZ ||
+      input.rollPressed ||
+      input.jumpPressed ||
+      input.ridePressed ||
+      input.resetPressed ||
+      input.lmbPressed ||
+      input.aimHeld ||
+      !['grounded', 'crouching'].includes(player.locomotion)
+    )
+      return;
+    const { x, z } = localFeet(this.home, player.position);
+    const gap = z - this.home.design.depth / 2;
+    if (Math.abs(gap) > 3 || Math.abs(x) > 2) return;
+    const goal = this.leaving ? 1.46 : -0.88;
+    if (Math.abs(x) < 0.11 && Math.abs(gap - goal) < 0.12) return;
+    // Approach squarely, rather than pressing the capsule against the jamb.
+    const side = this.leaving ? -1 : 1;
+    const dz = (Math.abs(x) > 0.19 && side * gap > 0 ? side * 0.72 : goal) - gap;
+    const angle = this.home.at.turn * quarter - player.yaw;
+    const length = Math.hypot(x, dz);
+    return {
+      ...input,
+      moveX: (-x * Math.cos(angle) + dz * Math.sin(angle)) / length,
+      moveZ: (x * Math.sin(angle) + dz * Math.cos(angle)) / length,
+      sprint: false,
+      walkSpeed: Math.min(3.6, length * 9),
+    };
+  }
+}
+
+/** A furnished ground floor lives in world coordinates. Only the near house needs interior meshes. */
+export class HomePassage {
+  private door: SandboxBody;
+  private furniture: SandboxBody[] = [];
+  private signature = '';
+  private room?: T.Group;
+  private opening = 0;
+  private blend = 0;
+  private readonly view = new T.PerspectiveCamera();
+  private readonly target = new T.Vector3();
+  private readonly eye = new T.Vector3();
+  private readonly materials = new Set<T.Material>();
+  constructor(
+    private physics: PhysicsWorld,
+    readonly home: StudioHouse,
+    private shell: T.Group,
+  ) {
+    const d = home.design,
+      gate = walkableDoor(d);
+    this.door = this.box(gate.x, gate.y, gate.z, gate.w, gate.h, gate.d, '门扇');
+    shell.traverse((o) => {
+      if (o instanceof T.Mesh) for (const m of [o.material].flat()) this.materials.add(m);
+    });
+    this.sync(home.items);
+  }
+  private box(x: number, y: number, z: number, w: number, h: number, d: number, name: string) {
+    const centre = new T.Vector3(x, y, z).applyQuaternion(this.shell.quaternion).add(this.shell.position);
+    return this.physics.addStaticBox(
+      centre,
+      new T.Vector3(w / 2, h / 2, d / 2),
+      null,
+      '室内 · ' + name,
+      [],
+      this.shell.quaternion,
+    );
+  }
+  sync(items: Furnishing[]) {
+    const signature = JSON.stringify(items);
+    if (signature === this.signature) return false;
+    this.signature = signature;
+    this.home.items = items;
+    this.releaseRoom();
+    for (const b of this.furniture) this.physics.retireBody(b);
+    this.furniture = [];
+    for (const f of items) {
+      if (f.level || f.kind === 'rug') continue;
+      const { w, d } = furnitureSize(f),
+        h = furnitureHeights[f.kind];
+      this.furniture.push(this.box(f.x, floor + h / 2, f.z, w, h, d, f.kind));
+    }
+    return true;
+  }
+  private mountRoom() {
+    const room = buildInterior(this.home.design, 0, true);
+    room.position.copy(this.shell.position);
+    room.position.y += floor;
+    room.quaternion.copy(this.shell.quaternion);
+    for (const f of this.home.items) {
+      if (f.level) continue;
+      const model = buildFurniture(f.kind);
+      model.position.set(f.x, 0, f.z);
+      model.rotation.y = f.turn * quarter;
+      room.add(model);
+    }
+    room.name = '实景室内 ' + this.home.id;
+    this.physics.scene.add(room);
+    room.updateMatrixWorld(true);
+    return (this.room = room);
+  }
+  private releaseRoom() {
+    if (!this.room) return;
+    this.room.removeFromParent();
+    disposeYardParts(this.room);
+    this.room = undefined;
+  }
+  dispose(live: boolean) {
+    this.releaseRoom();
+    if (live) for (const b of [this.door, ...this.furniture]) this.physics.retireBody(b);
+  }
+  update(feet: Vec3Like, dt: number, walking: boolean) {
+    const { x, y, z } = localFeet(this.home, feet);
+    const gap = z - this.home.design.depth / 2;
+    const inside = inHome(this.home, feet);
+    const crossing = Math.abs(x) < 1.04 && Math.abs(gap + 0.17) < 0.68 && y < 2.52 && y > -0.4;
+    const near = walking || crossing || (Math.abs(x) < 1.04 && Math.abs(gap) < 1.6 && Math.abs(y) < 1.4);
+    if (!near && !inside && !this.opening && !this.blend) return;
+    const value = crossing ? 1 : T.MathUtils.clamp(this.opening + (near ? 1 : -1) * dt * 5, 0, 1);
+    if (value !== this.opening) {
+      setDoorOpen(this.shell, value);
+      this.opening = value;
+      if (this.door.collider.isEnabled() !== value < 0.67) {
+        this.door.collider.setEnabled(value < 0.67);
+        this.physics.world.updateSceneQueries();
+      }
+    }
+    const goal = inside ? 1 : near ? 0.72 * T.MathUtils.smoothstep(0.8 - gap, 0, 0.8) : 0;
+    this.blend = T.MathUtils.damp(this.blend, goal, 12, dt);
+    if (this.blend < 0.003) this.blend = 0;
+    if (this.blend > 0.997) this.blend = 1;
+    const opacity = 1 - T.MathUtils.smoothstep(this.blend, 0.03, 0.72);
+    this.shell.visible = opacity > 0;
+    for (const m of this.materials) {
+      if (m.transparent !== opacity < 1) {
+        m.transparent = opacity < 1;
+        m.needsUpdate = true;
+      }
+      m.opacity = opacity;
+    }
+    if (inside || this.opening || this.blend) {
+      const room = this.room ?? this.mountRoom();
+      room.visible = true;
+    } else if (this.room) this.room.visible = false;
+  }
+  frame(player: Pick<PlayerController, 'camera' | 'yaw' | 'position' | 'pitch'>) {
+    if (!this.room?.visible) return;
+    const { camera, yaw, position } = player;
+    const d = this.home.design;
+    const view = this.view.copy(camera);
+    const distance = Math.max(5.1, (Math.hypot(d.width, d.depth) * 0.95) / Math.min(1, camera.aspect));
+    this.target.copy(position).lerp(this.shell.position, 0.65);
+    this.target.y += 0.85;
+    this.eye
+      .setFromSphericalCoords(distance, 1.02 - T.MathUtils.clamp(player.pitch, -0.34, 0.78) * 0.6, yaw)
+      .add(this.target);
+    view.position.copy(this.eye);
+    view.lookAt(this.target);
+    view.position.lerp(camera.position, 1 - this.blend);
+    view.quaternion.slerp(camera.quaternion, 1 - this.blend);
+    view.updateMatrixWorld();
+    const local = localFeet(this.home, view.position);
+    for (const wall of this.room.children) {
+      const side = wall.userData.wall;
+      if (side === undefined) continue;
+      const behind = [local.z, local.x, -local.z, -local.x][side] > (side % 2 ? d.width : d.depth) / 2 - 0.12;
+      wall.visible = this.blend < 0.1 || !behind;
+    }
+    if (this.blend) return view;
+  }
+}

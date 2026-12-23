@@ -1,3 +1,5 @@
+import { HomePassage } from './HomePassage';
+import type { PlayerController } from '../../player/PlayerController';
 import {
   builtTiles,
   components,
@@ -22,7 +24,7 @@ import {
 } from '../sim/stairLayout';
 import { buildKitPart, kitSolids } from './KitArchitecture';
 import { enclosed, studioDoor, studioSiteError, studioSize, type StudioDesign, type StudioHouse } from '../sim/studio';
-import { buildExterior, exteriorSolids } from './StudioExterior';
+import { buildExterior, buildWalkableExterior, walkableSolids } from './StudioExterior';
 import { disposeYardParts } from './YardFinish';
 import * as T from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
@@ -270,7 +272,7 @@ export class HomesteadScene {
     this.releaseStudioPreview();
   }
 
-  private ground(x: number, z: number, baseY: number) {
+  ground(x: number, z: number, baseY: number) {
     const hit = this.physics.world.castRayAndGetNormal(
       new RAPIER.Ray({ x, y: baseY + 2.2, z }, down),
       4.35,
@@ -545,20 +547,32 @@ export class HomesteadScene {
     this.kitMap.set(id, { signature, location: { ...tile.at } });
     return true;
   }
-  private mountStudio({ id, at, design }: StudioHouse) {
+  private readonly homes = new Map<number, HomePassage>();
+
+  homeFrame(player: Pick<PlayerController,'position'|'camera'|'yaw'|'pitch'>, dt: number, walking?: number) {
+    let camera: T.PerspectiveCamera | undefined;
+    for (const [id,home] of this.homes) {
+      home.update(player.position, dt, walking === id);
+      camera = home.frame(player) ?? camera;
+    }
+    return camera;
+  }
+
+  private mountStudio(house: StudioHouse) {
+    const { id, at, design } = house;
     const key = STUDIO_BASE + id;
     // Furniture and interior changes must not invalidate exterior collision handles.
     const label = JSON.stringify([at, design]);
-    if (this.mounted.get(key)?.label === label) return false;
+    if (this.mounted.get(key)?.label === label) return this.homes.get(id)?.sync(house.items) ?? false;
     this.detach(key);
-    const root = buildExterior(design);
+    const root = enclosed(design) ? buildWalkableExterior(design) : buildExterior(design);
     root.name = '营造工坊 ' + id;
     root.position.copy(at);
     root.rotation.y = at.turn * Math.PI / 2;
     this.shade?.(root);
     this.physics.scene.add(root);
     root.updateMatrixWorld(true);
-    const bodies = exteriorSolids(design).map(({ x, y, z, w, h, d, yaw = 0, roll = 0 }) => {
+    const bodies = walkableSolids(design).map(({ x, y, z, w, h, d, yaw = 0, roll = 0 }) => {
       const center = new T.Vector3(x, y, z).applyQuaternion(root.quaternion).add(root.position);
       const local = new T.Quaternion().setFromEuler(new T.Euler(0, yaw, roll, 'YXZ'));
       return this.physics.addStaticBox(
@@ -567,6 +581,11 @@ export class HomesteadScene {
         root.quaternion.clone().multiply(local),
       );
     });
+    if (enclosed(design)) {
+      bodies.push(this.physics.addStaticBox(root.position.clone().add(new T.Vector3(0,.035,0)),
+        new T.Vector3(design.width/2-.08,.075,design.depth/2-.08),null,'室内 · 地板',[],root.quaternion));
+      this.homes.set(id,new HomePassage(this.physics,house,root));
+    }
     this.mounted.set(key, { root, bodies, label });
     return true;
   }
@@ -574,7 +593,11 @@ export class HomesteadScene {
     const old = this.mounted.get(id);
     if (!old) return;
     old.root.removeFromParent();
-    if (id > STUDIO_BASE) disposeYardParts(old.root);
+    if (id > STUDIO_BASE) {
+      this.homes.get(id-STUDIO_BASE)?.dispose(this.world===this.physics.world);
+      this.homes.delete(id-STUDIO_BASE);
+      disposeYardParts(old.root);
+    }
     // clearDynamicWorld frees the previous Rapier world in its entirety.
     if (this.world === this.physics.world) old.bodies.forEach((b) => this.physics.retireBody(b));
     this.mounted.delete(id);

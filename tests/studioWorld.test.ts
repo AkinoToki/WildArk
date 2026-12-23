@@ -4,7 +4,7 @@ import { PhysicsWorld } from '../src/physics/PhysicsWorld';
 import { newHomestead } from '../src/recovery/sim/homestead';
 import { buildStudio, preset, studioDoor, type StudioDesign, type StudioHouse } from '../src/recovery/sim/studio';
 import { HomesteadScene } from '../src/recovery/world/HomesteadScene';
-import { exteriorSolids } from '../src/recovery/world/StudioExterior';
+import { walkableSolids } from '../src/recovery/world/StudioExterior';
 import { ShoreChannel, shoreMouth, vacant } from '../src/recovery/world/ShoreChannel';
 import { RecoveryController } from '../src/recovery/world/RecoveryController';
 import { SandboxArena } from '../src/sandbox/SandboxArena';
@@ -113,7 +113,7 @@ describe('Studio plans in the live Rapier world', () => {
       const house: StudioHouse = { id: 1, at, design: { ...cabin }, items: [] };
       h.studios = [house];
       scene.sync(h);
-      const count = initialCount + exteriorSolids(cabin).length;
+      const count = initialCount + walkableSolids(cabin).length + 2;
       expect(physics.world.colliders.len()).toBe(count);
       expect(scene.canArrive({ ...studioDoor(house), turn })).toBe(true);
       const front = point(0, 1.2, 4, turn);
