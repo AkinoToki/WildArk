@@ -106,7 +106,7 @@ with sync_playwright() as pw:
     page.set_viewport_size({'width': 390, 'height': 844})
     capture('phone')
     page.set_viewport_size({'width': 720, 'height': 480})
-    click('walk')
+    page.get_by_role('button', name='完成布置', exact=True).click()
     click('leave')
     capture('outdoors')
     page.reload(wait_until='domcontentloaded')
