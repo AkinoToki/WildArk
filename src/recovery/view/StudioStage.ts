@@ -1,3 +1,5 @@
+import { courtyardModel } from '../world/Courtyard';
+import type { Courtyard } from '../sim/courtyard';
 import * as T from 'three';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { buildExterior } from '../world/StudioExterior';
@@ -110,7 +112,7 @@ export class StudioStage {
     box.getCenter(this.centre);
     return box;
   }
-  show(d: StudioDesign, items: Furnishing[] | undefined, level = 0, walk = false) {
+  show(d: StudioDesign, items: Furnishing[] | undefined, level = 0, walk = false, yard?: Courtyard) {
     const inside = !!items;
     if (inside !== this.inside) this.resetCamera(inside);
     this.clear();
@@ -120,7 +122,7 @@ export class StudioStage {
     this.renderer.domElement.hidden = false;
     this.ground.visible = !inside;
     this.sun.position.set(inside ? 4 : -5, 10, 6);
-    this.model = inside ? buildInterior(d, level) : buildExterior(d);
+    this.model = yard ? courtyardModel(yard) : inside ? buildInterior(d, level) : buildExterior(d);
     this.scene.add(this.model);
     const box = this.frameModel(this.model);
     if (!inside) {
@@ -195,7 +197,7 @@ export class StudioStage {
     const c = this.camera;
     Object.assign(c, { left: -half * a, right: half * a, top: half, bottom: -half });
     c.far = Math.max(100, Math.hypot(x, z) * 2.5);
-    c.position.setFromSphericalCoords(Math.max(32, Math.hypot(x,z)), quarter - pitch, yaw).add(this.centre);
+    c.position.setFromSphericalCoords(Math.max(32, Math.hypot(x, z)), quarter - pitch, yaw).add(this.centre);
     c.lookAt(this.centre);
     c.updateProjectionMatrix();
     c.updateMatrixWorld(true);
@@ -222,12 +224,20 @@ export class StudioStage {
     this.renderer.render(this.scene, this.camera);
     this.needsDraw = false;
   }
-  thumb(design: StudioDesign | FurnitureKind) {
+  thumb(design: StudioDesign | Courtyard | FurnitureKind) {
     const key = JSON.stringify(design);
     const cached = this.cache.get(key);
     if (cached) return cached;
-    const item = typeof design === 'string' ? buildFurniture(design) : design.kitPlan ? buildInterior(design,0) : buildExterior(design);
-    for(const o of item.children)if(o.userData.wall!==undefined)o.visible=Math.cos(defaultYaw-o.userData.wall*quarter)<-.02;
+    const item =
+      typeof design === 'string'
+        ? buildFurniture(design)
+        : 'parts' in design
+          ? courtyardModel(design)
+          : design.kitPlan
+            ? buildInterior(design, 0)
+            : buildExterior(design);
+    for (const o of item.children)
+      if (o.userData.wall !== undefined) o.visible = Math.cos(defaultYaw - o.userData.wall * quarter) < -0.02;
     const box = this.dimensions.clone(),
       centre = this.centre.clone();
     const visible = this.scene.children.filter((o) => !(o instanceof T.Light) && o.visible);

@@ -100,7 +100,7 @@ describe('Courtyard generation and settlement', () => {
     h.studios![0].items.length = 0;
     const store = new RecoveryStore(null);
     const restored = store.importJson(store.exportJson(state)).snapshot?.homestead;
-    expect(restored).toEqual(JSON.parse(JSON.stringify(h)));
+    expect(restored).toEqual(h);
     expect(restored!.studios![1].items.length).toBeGreaterThan(0);
     expect(restored!.cargo).toMatchObject({ wood: 0, metal: 2, brick: 0 });
   });

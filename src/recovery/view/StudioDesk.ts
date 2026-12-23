@@ -1,3 +1,11 @@
+import {
+  courtyard,
+  courtyardNames,
+  courtyardCost,
+  type Courtyard,
+  type CourtyardKind,
+} from '../sim/courtyard';
+import { findCourtyard, probeCourtyard, buildCourtyard } from '../world/Courtyard';
 import * as T from 'three';
 import { describe, flat, reach, shortages, type HomesteadState, type Location } from '../sim/homestead';
 import {
@@ -60,6 +68,7 @@ export class StudioDesk {
   private stage!: StudioStage;
   private view: HTMLElement;
   private mode: Mode = 'design';
+  private yard?: Courtyard;
   private history = new DraftHistory();
   private original?: Draft;
   private target?: StudioHouse;
@@ -215,6 +224,7 @@ export class StudioDesk {
   hide() {
     if (this.root.hidden) return;
     this.root.hidden = true;
+    this.yard = undefined;
     this.scene.clearPreview();
     this.stage.clear();
     this.keys.clear();
@@ -235,7 +245,8 @@ export class StudioDesk {
   private houses() {
     return [...(this.h.studios ?? []), ...kitRooms(this.h)];
   }
-  private visit(s: StudioHouse, edit=false) {
+  private visit(s: StudioHouse, edit = false) {
+    this.yard = undefined;
     this.overlay();
     this.original ??= this.draft;
     this.target = s;
@@ -261,18 +272,41 @@ export class StudioDesk {
   }
   private caption() {
     const d = this.d;
+    if (this.yard) {
+      this.el('.st-label').innerHTML = `<strong>${courtyardNames[this.yard.kind]}</strong>
+        <small>${this.placing ? '整院选址' : '院落预览'}<i></i>${this.yard.width} × ${this.yard.depth} m　${this.yard.parts.length} 栋</small>`;
+      return;
+    }
     this.el('.st-label').innerHTML =
       `<strong>${this.target ? studioName(this.target) : templates[d.kind]}</strong>
       <small>${this.mode === 'site' ? '选择落点' : this.inside ? (this.mode === 'walk' ? '室内漫游' : '家具布置') : enclosed(d) ? '建筑预览' : '沿线生成'}<i></i>${enclosed(d) ? d.width + ' × ' + d.depth + ' m　' + (this.inside ? this.level + 1 + 'F' : d.floors + ' 层') : '跨度 ' + d.width + ' m'}</small>`;
   }
   private historyBar() {
     this.el('.st-history').innerHTML =
-      this.mode === 'walk' || this.placing
+      this.yard || this.mode === 'walk' || this.placing
         ? ''
         : btn('undo', '↶ 撤销', undefined, !this.history.canUndo) +
           btn('redo', '↷ 重做', undefined, !this.history.canRedo);
   }
+  private yardControls(plan: Courtyard) {
+    const cards = (Object.keys(courtyardNames) as CourtyardKind[])
+      .map((k) => {
+        const model = courtyard(k, plan.seed, plan.palette);
+        return `<button data-st="yard:${k}" aria-pressed="${k === plan.kind}"><img alt="" src="${this.stage.thumb(model)}"><span>${courtyardNames[k]}</span></button>`;
+      })
+      .join('');
+    const count = new Map<StudioKind, number>();
+    for (const p of plan.parts) count.set(p.design.kind, (count.get(p.design.kind) ?? 0) + 1);
+    return `<div class="st-section"><div class="st-catalogue">${cards}</div>
+      <h3>${courtyardNames[plan.kind]}</h3>
+      <p>${['双侧灯篱围合前庭，留出向阳的入口。', '长廊沿院边展开，雨天也能从屋前走到篱边。', '主屋与工坊各有独立室内，长廊和双侧门篱围合中庭。'][['garden', 'veranda', 'compound'].indexOf(plan.kind)]}</p>
+      ${Array.from(count, ([kind, n]) => `<div class="st-row"><b>${templates[kind]}</b><small>× ${n}</small></div>`).join('')}</div>
+      <div class="st-section"><div class="st-row st-colors">${colors.map((c, i) => `<button data-st="yardColor:${i}" aria-pressed="${i === plan.palette}"><i></i>${c}</button>`).join('')}</div>
+      <div class="st-row">${btn('prevYard', '‹')}<b>设计种子　${plan.seed}</b>${btn('nextYard', '›')}</div>
+      <p>整体旋转、选址并一次建造。建成后可分别布置、套用或拆除各栋建筑。</p></div>`;
+  }
   private controls() {
+    if (this.yard) return this.yardControls(this.yard);
     const d = this.d;
     const swatches = colors
       .map(
@@ -360,7 +394,10 @@ export class StudioDesk {
         ? btn('back', this.target ? '我的建筑' : '‹ 外观') +
           btn('room', '布置', this.mode === 'room') +
           btn('walk', '漫游', this.mode === 'walk')
-        : btn('back', '建筑图鉴', true) + btn('houses', '我的建筑') + btn('share', '图纸');
+        : btn('single', '单栋', !this.yard) +
+          btn('yards', '院落', !!this.yard) +
+          btn('houses', '我的建筑') +
+          (this.yard ? '' : btn('share', '图纸'));
     rail.innerHTML = this.placing
       ? `<div class="st-section"><h3>选择建造位置</h3><p>点击地面选址，方向键微调。黄色箭头指向正门。</p><div class="st-row">${btn('turn', 'R 旋转')}${btn('find', '寻找空地')}</div><div class="st-site-info"></div></div>`
       : this.inside
@@ -376,7 +413,13 @@ export class StudioDesk {
       (this.placing ? '' : btn('top', '俯视')) +
       btn('reset', '复位');
     if (!this.placing) {
-      this.stage.show(this.d, this.inside ? this.draft.items : undefined, this.level, this.mode === 'walk');
+      this.stage.show(
+        this.d,
+        this.inside ? this.draft.items : undefined,
+        this.level,
+        this.mode === 'walk',
+        this.yard,
+      );
       this.stage.draw(true);
     } else this.refreshSite();
     this.footer();
@@ -390,6 +433,16 @@ export class StudioDesk {
   }
   private footer() {
     const d = this.d;
+    if (this.yard) {
+      const cost = courtyardCost(this.yard),
+        lack = shortages(this.h.cargo, cost);
+      const free = studioLimit - (this.h.studios?.length ?? 0);
+      const full = this.yard.parts.length > free;
+      this.el('.st-bottom').innerHTML = `<small>总用料　${describe(cost)}</small>
+        ${lack ? `<small>还缺　${lack}</small>` : ''}
+        <div class="st-row">${btn(this.placing ? 'build' : 'site', full ? '建筑名额不足' : this.placing ? '一键建造整院' : '整院选址', true, full || !!lack || (this.placing && !!this.reason))}</div>`;
+      return;
+    }
     const plan = needPlan(this.h, d);
     const cost = studioCost(d),
       lack = shortages(this.h.cargo, cost);
@@ -419,7 +472,13 @@ export class StudioDesk {
             btn('drop', '放置', true, !!this.issue())
           : this.mode === 'walk'
             ? btn('decorate', '布置家具') +
-              (this.target ? btn('leave', this.target.id<1000 && inHome(this.target,this.feet)?'返回现场':'返回世界', true) : btn('new', '返回设计', true))
+              (this.target
+                ? btn(
+                    'leave',
+                    this.target.id < 1000 && inHome(this.target, this.feet) ? '返回现场' : '返回世界',
+                    true,
+                  )
+                : btn('new', '返回设计', true))
             : this.target
               ? btn('walk', '完成布置', true)
               : btn('new', '返回外观', true)
@@ -462,6 +521,28 @@ export class StudioDesk {
     const s = () => this.houses().find((h) => h.id === i);
     const d = this.d;
     switch (cmd) {
+      case 'single':
+        this.yard = undefined;
+        this.stage.resetCamera(false);
+        break;
+      case 'yards':
+        this.yard ??= courtyard('garden', this.d.seed, this.d.palette);
+        this.stage.resetCamera(false);
+        break;
+      case 'yard':
+        this.yard = courtyard(arg as CourtyardKind, this.yard!.seed, this.yard!.palette);
+        break;
+      case 'yardColor':
+        this.yard = courtyard(this.yard!.kind, this.yard!.seed, i as StudioDesign['palette']);
+        break;
+      case 'prevYard':
+      case 'nextYard':
+        this.yard = courtyard(
+          this.yard!.kind,
+          (this.yard!.seed + (cmd === 'prevYard' ? 999999 : 1)) % 1000000,
+          this.yard!.palette,
+        );
+        break;
       case 'decorate':
         return this.act('room');
       case 'new':
@@ -489,6 +570,7 @@ export class StudioDesk {
       case 'copy': {
         const house = s();
         if (!house) return;
+        this.yard = undefined;
         this.toDesign();
         this.history.push(structuredClone({ design: house.design, items: house.items }));
         break;
@@ -509,8 +591,8 @@ export class StudioDesk {
       case 'undo':
       case 'redo':
         if (this.history.travel(cmd === 'redo')) {
-          if(this.obstructs(this.draft.items)){
-            this.history.travel(cmd==='undo');
+          if (this.obstructs(this.draft.items)) {
+            this.history.travel(cmd === 'undo');
             return this.notify('请先移开室内的角色');
           }
           if (!enclosed(this.d)) this.mode = 'design';
@@ -668,6 +750,17 @@ export class StudioDesk {
       case 'build': {
         this.refreshSite();
         if (this.reason) return this.notify(this.reason);
+        if (this.yard) {
+          const yard = this.yard;
+          const error = buildCourtyard(this.scene, this.h, this.feet, yard, this.pos);
+          if (error) return this.notify(error);
+          this.scene.clearPreview();
+          this.save(courtyardNames[yard.kind] + ' 已建成 · ' + yard.parts.length + ' 栋');
+          this.yard = undefined;
+          this.toDesign();
+          this.catalogue();
+          return;
+        }
         const error = buildStudio(this.h, d, this.pos, this.feet, this.draft.items);
         if (error) return this.notify(error);
         this.scene.clearPreview();
@@ -691,10 +784,10 @@ export class StudioDesk {
     this.save('已更新室内布置');
   }
   private obstructs(items: Furnishing[]) {
-    return !!this.target && this.target.id<1000 && coversVisitor(this.target,items,this.feet);
+    return !!this.target && this.target.id < 1000 && coversVisitor(this.target, items, this.feet);
   }
   private changeItems(items: Furnishing[]) {
-    if(this.obstructs(items))return this.notify('请给室内的角色留出站位');
+    if (this.obstructs(items)) return this.notify('请给室内的角色留出站位');
     if (!validLayout(this.d, items)) return;
     this.history.push({ ...this.draft, items });
     this.persist();
@@ -704,8 +797,11 @@ export class StudioDesk {
     this.changeItems(this.draft.items.filter((_, idx) => idx !== index));
   }
   private issue() {
-    if(!this.held)return '';
-    return furnishedError(this.d,this.draft.items,this.held,this.moving)||(this.obstructs([this.held])?'这里是角色的站位':'');
+    if (!this.held) return '';
+    return (
+      furnishedError(this.d, this.draft.items, this.held, this.moving) ||
+      (this.obstructs([this.held]) ? '这里是角色的站位' : '')
+    );
   }
   private selectItem(kind: FurnitureKind) {
     this.cancelHeld();
@@ -832,9 +928,19 @@ export class StudioDesk {
   }
   private reason = '';
   private probe(x: number, z: number, turn: number) {
-    return this.scene.probeStudio(this.h, this.feet, this.d, x, z, turn);
+    return this.yard
+      ? probeCourtyard(this.scene, this.h, this.feet, this.yard, x, z, turn)
+      : this.scene.probeStudio(this.h, this.feet, this.d, x, z, turn);
   }
   private findSite() {
+    if (this.yard) {
+      this.pos = findCourtyard(this.scene, this.h, this.feet, this.yard).at;
+      this.centre.copy(this.pos);
+      this.centre.y += 1.2;
+      this.orbit = this.pos.turn * quarter;
+      this.frame(true);
+      return;
+    }
     const { x, z } = this.feet;
     const candidates: number[][] = [];
     for (const [dx, dz, t] of [
@@ -868,7 +974,7 @@ export class StudioDesk {
     const { at, reason } = this.probe(this.pos.x, this.pos.z, this.pos.turn);
     this.pos = at;
     this.reason = reason;
-    this.scene.previewStudio(this.d, at, !!reason);
+    this.scene.previewStudio(this.d, at, !!reason, this.yard);
     this.siteDirty = true;
     this.el('.st-site-info').innerHTML =
       `<small>朝${names[at.turn]}　距你 ${flat(this.feet, at).toFixed(1)} m</small><p>${reason || '地基可用'}</p>${reason ? '换个方向、缩小尺寸或走到开阔处再试。' : ''}`;
@@ -900,7 +1006,9 @@ export class StudioDesk {
     this.siteDirty = true;
     const v = new T.Vector3(0, 16, 10)
       .multiplyScalar(
-        this.distance * Math.max(1, h / Math.max(1, r.width), (h / Math.max(1, r.height)) * 0.85),
+        this.distance *
+          (this.yard ? Math.max(1.08, this.yard.depth / 10) : this.d.floors === 2 ? 1.2 : 1) *
+          Math.max(1, h / Math.max(1, r.width), (h / Math.max(1, r.height)) * 0.85),
       )
       .applyAxisAngle(T.Object3D.DEFAULT_UP, this.orbit);
     this.camera.position.copy(this.centre).add(v);
@@ -924,7 +1032,7 @@ export class StudioDesk {
     if (code === 'Tab') return;
     if ((e.ctrlKey || e.metaKey) && code === 'KeyZ') {
       e.preventDefault();
-      if ((this.mode === 'design' || this.mode === 'room') && this.el('.st-overlay').hidden)
+      if (!this.yard && (this.mode === 'design' || this.mode === 'room') && this.el('.st-overlay').hidden)
         this.act(e.shiftKey ? 'redo' : 'undo');
       return;
     }

@@ -1,3 +1,5 @@
+import { courtyardModel } from './Courtyard';
+import type { Courtyard } from '../sim/courtyard';
 import { HomePassage } from './HomePassage';
 import type { PlayerController } from '../../player/PlayerController';
 import {
@@ -219,12 +221,12 @@ export class HomesteadScene {
     this.viewKey = '';
     this.studioPreview = undefined;
   }
-  previewStudio(d: StudioDesign, at: Location, invalid: boolean) {
-    const key = 'studio:' + JSON.stringify(d);
+  previewStudio(d: StudioDesign, at: Location, invalid: boolean, yard?: Courtyard) {
+    const key = 'studio:' + JSON.stringify(yard ?? d);
     if (this.viewKey !== key || !this.studioPreview) {
       this.releaseStudioPreview();
       this.preview.clear();
-      const ghost = buildExterior(d);
+      const ghost = yard ? courtyardModel(yard) : buildExterior(d);
       ghost.traverse((part) => {
         if (!(part instanceof T.Mesh)) return;
         part.castShadow = false;
@@ -235,11 +237,11 @@ export class HomesteadScene {
       });
       this.studioPreview = ghost;
       this.viewKey = key;
-      const half = studioSize(d, 0);
+      const half = yard ? {x:yard.width / 2, z:yard.depth / 2} : studioSize(d, 0);
       this.base.scale.set(half.x * 2 + 0.42, 1, half.z * 2 + 0.42);
       this.base.position.y = 0.055;
       this.preview.add(ghost, this.base);
-      if (enclosed(d)) {
+      if (yard || enclosed(d)) {
         // A yellow arrow on the landing points to the front door in all four rotations.
         const arrow = new T.Shape();
         arrow.moveTo(0, 0);
@@ -254,7 +256,7 @@ export class HomesteadScene {
           color: 0xffdf3e, side: T.DoubleSide, toneMapped: false,
         }));
         marker.rotation.x = Math.PI / 2;
-        marker.position.set(0, 0.14, d.depth / 2 + 0.32);
+        marker.position.set(0, 0.14, yard ? yard.depth / 2 - .62 : d.depth / 2 + .32);
         ghost.add(marker);
       }
     }

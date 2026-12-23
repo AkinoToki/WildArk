@@ -248,7 +248,7 @@ export function arrange(d: StudioDesign, level = 0, variant = d.seed) {
     b = d.depth / 2,
     mirror = (variant + level) % 2 ? -1 : 1;
   function put(kind: FurnitureKind, x: number, z: number, turn = 0) {
-    const f = { kind, x: x * mirror, z, turn: mirror < 0 ? (4 - turn) % 4 : turn, level };
+    const f = { kind, x: x * mirror || 0, z, turn: mirror < 0 ? (4 - turn) % 4 : turn, level };
     if (!furnishedError(d, out, f)) out.push(f);
   }
   const sleep = level === 1 || (d.kind === 'cabin' && d.floors === 1 && variant % 3 === 1);
