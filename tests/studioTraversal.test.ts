@@ -177,3 +177,55 @@ describe('Stair and furnishing collision', () => {
     }
   });
 });
+
+it('follows the existing external staircase to an L-shaped upper room and keeps its supporting tiles', async () => {
+  const { hero, scene, p, frame, h } = await sample(0);
+  try {
+    h.studios = [];
+    h.tiles = [
+      [14, 28],
+      [17.5, 28],
+      [14, 31.5],
+    ].map(([x, z], i) => ({
+      id: i + 1,
+      at: { x, z, turn: 0, y: 0 },
+      roof: 'terrace',
+      ridge: 0,
+      sides:
+        i === 0
+          ? [null, null, 'wall', 'wall']
+          : i === 1
+            ? ['wall', 'wall', 'window', null]
+            : ['door', 'window', null, 'wall'],
+      stairs: i === 1 ? 0 : undefined,
+      upper: {
+        roof: 'roof',
+        ridge: 0,
+        sides:
+          i === 0
+            ? [null, null, 'wall', 'wall']
+            : i === 1
+              ? ['door', 'wall', 'window', null]
+              : ['wall', 'window', null, 'wall'],
+      },
+    }));
+    scene.sync(h);
+    const [lower, upper] = scene.liveElbows;
+    expect(upper.id).toBe(1101);
+    const tile = p.scene.getObjectByName('自建屋 2')!;
+    hero.position.set(17.5, 0, 35.4);
+    hero.yaw = 0;
+    for (const sign of [-1, 1]) {
+      for (let i = 0; i < 88; i++) frame({ ...idle, moveZ: sign, walkSpeed: 3.25 }, 1 / 45);
+      for (let i = 0; i < 30; i++) frame(idle, 1 / 45);
+      expect(inHome(lower, hero.position)).toBe(false);
+      expect(inHome(upper, hero.position)).toBe(sign < 0);
+      expect(hero.position.y).toBeCloseTo(sign < 0 ? 2.8 : 0, 1);
+      expect(tile.visible).toBe(true);
+      expect(tile.children.find((n) => n.userData.part === 'stairs')?.visible).toBe(true);
+      expect(tile.children.find((n) => n.userData.level === 1)?.visible).toBe(sign > 0);
+    }
+  } finally {
+    p.world.free();
+  }
+});

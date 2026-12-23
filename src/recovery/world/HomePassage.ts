@@ -37,7 +37,9 @@ export function localFeet(s: StudioHouse, p: Vec3Like) {
 
 export function inHome(s: StudioHouse, p: Vec3Like) {
   const { x, z, y } = localFeet(s, p);
-  return y > -0.26 && y < (hasStairs(s.design) ? 5.78 : 2.78) && roomContains(s.design, x, z, 0.001);
+  // Terrace and downstairs volumes must never compete for the same camera.
+  const ceiling = s.design.kitPlan ? 2.36 : hasStairs(s.design) ? 5.78 : 2.78;
+  return y > -0.26 && y < ceiling && roomContains(s.design, x, z, 0.001);
 }
 
 export function homeLevel(s: StudioHouse, p: Vec3Like) {
@@ -49,10 +51,9 @@ export function homeLevel(s: StudioHouse, p: Vec3Like) {
 export function stairAction(s: StudioHouse, p: Vec3Like) {
   if (!hasStairs(s.design)) return;
   const { x, z, y } = localFeet(s, p);
-  const { startZ, endX } = studioStairs(s.design);
+  const { startZ, endX, innerZ } = studioStairs(s.design);
   if (x > 0.78 && z >= startZ - 0.15 && Math.abs(y - floor) < 0.25) return 'up';
-  if (x <= endX + 0.15 && z <= studioStairs(s.design).innerZ + 0.25 && Math.abs(y - upperFloor) < 0.25)
-    return 'down';
+  if (x <= endX + 0.15 && z <= innerZ + 0.25 && Math.abs(y - upperFloor) < 0.25) return 'down';
 }
 
 /** Resolve furniture edits against the live capsule, even while the workshop pauses time. */

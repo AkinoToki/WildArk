@@ -475,8 +475,7 @@ export class StudioDesk {
               (this.target
                 ? btn(
                     'leave',
-                    (this.target.id < 1000 ||
-                      (this.target.id < 1100 && this.target.design.kitPlan !== undefined)) &&
+                    (this.target.id < 1000 || this.target.design.kitPlan !== undefined) &&
                       inHome(this.target, this.feet)
                       ? '返回现场'
                       : '返回世界',
@@ -579,7 +578,10 @@ export class StudioDesk {
         this.history.push(structuredClone({ design: house.design, items: house.items }));
         break;
       }
-      case 'remove':
+      case 'remove': {
+        const building = s();
+        if (building && building.design.floors === 2 && inHome(building, this.feet))
+          return this.notify('请先走出二层建筑再拆除');
         if (this.confirmId !== i) {
           this.confirmId = i;
           this.catalogue();
@@ -592,6 +594,7 @@ export class StudioDesk {
           this.catalogue();
         } else this.notify('请靠近后再拆除');
         return;
+      }
       case 'undo':
       case 'redo':
         if (this.history.travel(cmd === 'redo')) {
@@ -790,7 +793,7 @@ export class StudioDesk {
   private obstructs(items: Furnishing[]) {
     return (
       !!this.target &&
-      (this.target.id < 1000 || (this.target.id < 1100 && this.target.design.kitPlan !== undefined)) &&
+      (this.target.id < 1000 || this.target.design.kitPlan !== undefined) &&
       coversVisitor(this.target, items, this.feet)
     );
   }

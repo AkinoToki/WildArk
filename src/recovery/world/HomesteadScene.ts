@@ -588,12 +588,19 @@ export class HomesteadScene {
     this.kitSignature = signature;
     this.furnishingSignature = layout;
     if (!signature) return true;
-    this.elbows = kitRooms(h).filter((r) => r.design.kitPlan && r.id < 1100);
+    this.elbows = kitRooms(h).filter((r) => r.design.kitPlan);
     for (const room of this.elbows) {
       const tiles: T.Group[] = [];
+      const above = room.id>=1100;
       for (const [id, entry] of this.kitMap) {
-        if (Math.abs(room.at.y - 0.16 - entry.location.y) < 0.13 && inHome(room, entry.location))
-          tiles.push(this.mounted.get(id)!.root);
+        const point={...entry.location,y:entry.location.y+(above?stairRise:.16)};
+        if (Math.abs(room.at.y-point.y)>=.13 || !inHome(room,point)) continue;
+        const root=this.mounted.get(id)!.root;
+        // Keep the supporting terrace, stairs and lower walls in the world
+        // while the upper room is cut away.
+        if(above) {
+          for(const part of root.children) if(part instanceof T.Group && part.userData.level===1)tiles.push(part);
+        }else tiles.push(root);
       }
       const frame = new T.Group();
       frame.position.copy(room.at);

@@ -237,7 +237,11 @@ export class FieldCamps {
         this.scene.liveElbows.find((s) => nearEntrance(s, feet));
       const index = stations.findIndex((s) => within(s, feet, 3));
       if (home) {
-        const name = home.design.kitPlan ? 'L 形居室' : templates[home.design.kind];
+        const name = home.design.kitPlan
+          ? home.id >= 1100
+            ? 'L 形居室 · 二层'
+            : 'L 形居室'
+          : templates[home.design.kind];
         const stairs = interior && stairAction(home, feet);
         if (this.walk instanceof StairWalk) {
           this.prompt(this.walk.descending ? '下楼 · 前往一层' : '上楼 · 前往二层', 'WASD 接管移动');
