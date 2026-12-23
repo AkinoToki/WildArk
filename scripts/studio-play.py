@@ -1,4 +1,5 @@
 """Offline browser acceptance for the building workshop. Uses a new, isolated profile."""
+import json
 import os
 import sys
 from pathlib import Path
@@ -13,7 +14,7 @@ errors = []
 
 with sync_playwright() as pw:
     browser = pw.chromium.launch(executable_path=os.getenv('CHROMIUM') or None,
-                                 args=['--enable-unsafe-swiftshader'])
+                                 args=['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-dev-shm-usage'])
     context = browser.new_context(viewport={'width': 720, 'height': 480}, offline=True,
                                   locale='zh-CN', service_workers='block')
     page = context.new_page()
@@ -26,6 +27,7 @@ with sync_playwright() as pw:
         JSON.stringify({pointer:'free',high:false,clouds:false,fps:30}));""")
 
     def click(action):
+        print(action, flush=True)
         page.locator(f'[data-st="{action}"]').click()
 
     def capture(name):
@@ -35,15 +37,18 @@ with sync_playwright() as pw:
         assert not errors, errors
 
     def enter():
+        print('Entering 07', flush=True)
         page.locator('#wa-recovery-btn:enabled').evaluate('button => button.click()')
+        print('Opening field kit', flush=True)
         for _ in range(24):
             page.wait_for_timeout(600)
             page.keyboard.press('i')
             page.wait_for_timeout(600)
             if page.locator('.wa-fielddesk').is_visible():
                 break
+        # Leave the continuously rendered outdoor construction mode before resizing.
+        page.locator('.wa-fielddesk [data-mode="studio"]').evaluate('button => button.click()')
         page.set_viewport_size({'width': 1160, 'height': 750})
-        page.locator('.wa-fielddesk [data-mode="studio"]').click()
         page.locator('.wa-studio .st-model canvas').wait_for(state='visible')
 
     page.goto(source.resolve().as_uri(), wait_until='domcontentloaded')
@@ -51,10 +56,12 @@ with sync_playwright() as pw:
     capture('catalogue')
     click('compare')
     assert page.locator('.st-compare button').count() == 6
+    assert page.locator('.wa-fielddesk').get_attribute('data-view') == 'studio'
     capture('choices')
     click('dismiss')
     click('kind:gallery')
     click('curve')
+    page.locator('canvas[data-path]').scroll_into_view_if_needed()
     path = page.locator('canvas[data-path]').bounding_box()
     x, y = path['x'] + path['width'] / 2, path['y'] + path['height'] / 2
     page.mouse.move(x, y)
@@ -62,6 +69,10 @@ with sync_playwright() as pw:
     page.mouse.move(x, y - 22, steps=3)
     page.mouse.up()
     capture('gallery')
+    click('share')
+    design = json.loads(page.locator('.st-modal textarea').input_value())['design']
+    assert design['smooth'] and design['path'][2] < 0
+    click('dismiss')
     click('kind:cabin')
     click('floors:2')
     click('study')

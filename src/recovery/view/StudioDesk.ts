@@ -351,8 +351,8 @@ export class StudioDesk {
     this.caption();
     this.historyBar();
     const rail = this.el('.st-scroll');
-    const pos = rail.dataset.mode === this.mode ? rail.scrollTop : 0;
-    rail.dataset.mode = this.mode;
+    const pos = rail.dataset.studioPanel === this.mode ? rail.scrollTop : 0;
+    rail.dataset.studioPanel = this.mode;
     this.el('.st-tabs').innerHTML = this.placing
       ? btn('back', '‹ 返回设计')
       : this.inside
