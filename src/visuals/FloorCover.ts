@@ -1,10 +1,13 @@
 import { InstancedMesh, type Group } from 'three';
+import type { Tile } from '../recovery/sim/architecture';
+import { span } from '../recovery/sim/stairLayout';
 import { enclosed, studioSize, type StudioHouse } from '../recovery/sim/studio';
 
 /** Keep the original meadow and reaction field intact. Reproject only on construction / removal. */
 export class FloorCover {
   private readonly beds = new Map<InstancedMesh, Map<number, number>>();
   private last: StudioHouse[] = [];
+  private tiles: Tile[] = [];
 
   constructor(...groups: Group[]) {
     for (const group of groups) {
@@ -14,15 +17,23 @@ export class FloorCover {
     }
   }
 
-  sync(houses: readonly StudioHouse[] = []) {
-    if (houses.length === this.last.length && houses.every((h, i) => h === this.last[i])) return;
+  sync(houses: readonly StudioHouse[] = [], tiles: readonly Tile[] = []) {
+    if (
+      tiles.length === this.tiles.length &&
+      tiles.every((t, i) => t.at === this.tiles[i].at) &&
+      houses.length === this.last.length &&
+      houses.every((h, i) => h === this.last[i])
+    )
+      return;
     this.last = houses.slice();
+    this.tiles = tiles.slice();
     const floors = houses
       .filter((s) => enclosed(s.design))
       .map((s) => ({
         at: s.at,
         size: studioSize(s.design, s.at.turn),
       }));
+    for (const tile of tiles) floors.push({ at: tile.at, size: { x: span / 2, z: span / 2 } });
     for (const [bed, hidden] of this.beds) {
       const data = bed.instanceMatrix.array;
       const restored = hidden.size;

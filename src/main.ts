@@ -1006,7 +1006,7 @@ async function bootstrap(): Promise<void> {
     enemies.afterStep(scaledDt, player);
     recovery!.update(scaledDt, rawDt, true, true);
     fieldCamps.sync(false,rawDt);
-    clearings.sync(recovery?.state.homestead?.studios);
+    clearings.sync(recovery?.state.homestead?.studios, recovery?.state.homestead?.tiles);
     const beacons=east?.step(trail,scaledDt,player)??0;
     const grew=east?.observe(journal)??false;
     if(beacons){

@@ -475,7 +475,11 @@ export class StudioDesk {
               (this.target
                 ? btn(
                     'leave',
-                    this.target.id < 1000 && inHome(this.target, this.feet) ? '返回现场' : '返回世界',
+                    (this.target.id < 1000 ||
+                      (this.target.id < 1100 && this.target.design.kitPlan !== undefined)) &&
+                      inHome(this.target, this.feet)
+                      ? '返回现场'
+                      : '返回世界',
                     true,
                   )
                 : btn('new', '返回设计', true))
@@ -784,7 +788,11 @@ export class StudioDesk {
     this.save('已更新室内布置');
   }
   private obstructs(items: Furnishing[]) {
-    return !!this.target && this.target.id < 1000 && coversVisitor(this.target, items, this.feet);
+    return (
+      !!this.target &&
+      (this.target.id < 1000 || (this.target.id < 1100 && this.target.design.kitPlan !== undefined)) &&
+      coversVisitor(this.target, items, this.feet)
+    );
   }
   private changeItems(items: Furnishing[]) {
     if (this.obstructs(items)) return this.notify('请给室内的角色留出站位');

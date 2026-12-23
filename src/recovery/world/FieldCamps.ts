@@ -163,21 +163,30 @@ export class FieldCamps {
     }
   }
   private walk?: DoorWalk;
-  get currentHome(){
-    return this.desk.h.studios?.find(s=>enclosed(s.design)&&inHome(s,this.player.position));
+  get currentHome() {
+    return (
+      this.desk.h.studios?.find((s) => enclosed(s.design) && inHome(s, this.player.position)) ??
+      this.scene.liveElbows.find((s) => inHome(s, this.player.position))
+    );
   }
-  guideWalk(input:InputSnapshot,dt:number,locked:boolean){
-    if(locked || (this.walk && !this.desk.h.studios?.includes(this.walk.home)))this.walk=undefined;
-    if(this.walk){
-      const guided=this.walk.steer(this.player,input,dt);
-      if(guided)return guided;
-      this.walk=undefined;
+  guideWalk(input: InputSnapshot, dt: number, locked: boolean) {
+    if (
+      locked ||
+      (this.walk &&
+        !this.desk.h.studios?.includes(this.walk.home) &&
+        !this.scene.liveElbows.includes(this.walk.home))
+    )
+      this.walk = undefined;
+    if (this.walk) {
+      const guided = this.walk.steer(this.player, input, dt);
+      if (guided) return guided;
+      this.walk = undefined;
     }
-    if(!locked&&this.currentHome&&!input.sprint)return {...input,walkSpeed:3.25};
+    if (!locked && this.currentHome && !input.sprint) return { ...input, walkSpeed: 3.25 };
     return input;
   }
-  homeView(dt:number){
-    return this.scene.homeFrame(this.player,dt,this.walk?.home.id);
+  homeView(dt: number) {
+    return this.scene.homeFrame(this.player, dt, this.walk?.home.id);
   }
   grow(point: Vec3Like, r: number) {
     if (encourage(this.desk.h, point, r)) this.log('生息 · 枝芽和幼穗加速生长');
@@ -209,20 +218,30 @@ export class FieldCamps {
     if (eligible) {
       const interior = this.currentHome;
       this.cue.toggleAttribute('data-home', !!interior);
-      const home = interior ?? h.studios?.find(s => enclosed(s.design) && nearEntrance(s,feet));
+      const home =
+        interior ??
+        h.studios?.find((s) => enclosed(s.design) && nearEntrance(s, feet)) ??
+        this.scene.liveElbows.find((s) => nearEntrance(s, feet));
       const index = stations.findIndex((s) => within(s, feet, 3));
       if (home) {
-        const name=templates[home.design.kind];
-        if(this.walk){
-          this.prompt(this.walk.leaving?'走出'+name:'进入'+name,'WASD 接管移动');
-        }else if(nearEntrance(home, feet)){
-          this.prompt(interior?'F　出门 · '+name:'F　进入'+name,interior?'I　布置家具　·　也可直接走出':'自动门　·　也可直接走入');
-          if(pressed){
-            this.walk=new DoorWalk(home,!!interior);
+        const name = home.design.kitPlan ? 'L 形居室' : templates[home.design.kind];
+        if (this.walk) {
+          this.prompt(this.walk.leaving ? '走出' + name : '进入' + name, 'WASD 接管移动');
+        } else if (nearEntrance(home, feet)) {
+          this.prompt(
+            interior ? 'F　出门 · ' + name : 'F　进入' + name,
+            interior
+              ? 'I　布置家具　·　也可直接走出'
+              : home.design.kitPlan
+                ? '主门　·　也可直接走入'
+                : '自动门　·　也可直接走入',
+          );
+          if (pressed) {
+            this.walk = new DoorWalk(home, !!interior);
             this.player.sound.playUiSwitch();
           }
-        }else if(interior){
-          this.prompt('室内　·　'+name,'I　布置家具　·　走到门边离开');
+        } else if (interior) {
+          this.prompt('室内　·　' + name, 'I　布置家具　·　走到门边离开');
         }
       } else if (index !== -1) {
         const node = h.stops[index],
@@ -261,7 +280,7 @@ export class FieldCamps {
           this.prompt('F　' + camp.name + ' · 营地路网', 'Shift + L 营地仓储　·　可前往另一座营地');
           if (pressed) this.desk.open('atlas');
         } else if (candidate) {
-          const [title, detail] = fieldHint(candidate,h);
+          const [title, detail] = fieldHint(candidate, h);
           this.prompt(title, detail);
           if (pressed) {
             if (candidate.kind === 'shelter') this.desk.open('atlas');

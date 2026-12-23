@@ -213,7 +213,7 @@ function panel(d: StudioDesign, level: number, side: number, open = false, bays?
   if (bays) {
     for (const [i, bay] of bays.entries()) {
       const x = -(bay.x - root.position.x) * Math.cos(yaw) + (bay.z - root.position.z) * Math.sin(yaw);
-      if (bay.kind === 'door') doorway(b, light, theme, d.lamps, x);
+      if (bay.kind === 'door') { if (!open) doorway(b, light, theme, d.lamps, x); }
       else if (bay.kind === 'window') {
         windowBay(b, light, x, 2.15, theme, seed + i, d.awning, side === 2);
         if ((seed + i) % 2) greenery(b, x + .18, .944, .155, .234);
@@ -337,7 +337,12 @@ export function buildInterior(d: StudioDesign, level: number, open = false) {
       if (!runs.has(key)) runs.set(key, []);
       runs.get(key)!.push(bay);
     }
-    for (const bays of runs.values()) root.add(panel(d, level, bays[0].side, false, bays));
+    for (const bays of runs.values()) {
+      if (open && bays.some(b => b.kind === 'door')) {
+        // An entrance may sit off-centre or on the recessed return.
+        for (const b of bays) root.add(panel(d, level, b.side, b.kind === 'door', [b]));
+      } else root.add(panel(d, level, bays[0].side, false, bays));
+    }
   } else {
     for (let i = 0; i < 4; i++) root.add(panel(d, level, i, open && i === 0 && level === 0));
   }

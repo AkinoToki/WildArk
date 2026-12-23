@@ -3,6 +3,7 @@ import type { PhysicsWorld, SandboxBody } from '../../physics/PhysicsWorld';
 import type { InputSnapshot } from '../../core/InputManager';
 import type { PlayerController } from '../../player/PlayerController';
 import { furnitureSize, type StudioHouse, type Furnishing } from '../sim/studio';
+import { roomContains, roomDoor } from '../sim/roomPlan';
 import type { Vec3Like } from '../sim/types';
 import { buildFurniture, buildInterior } from './StudioInterior';
 import { setDoorOpen, walkableDoor } from './StudioExterior';
@@ -35,7 +36,7 @@ export function localFeet(s: StudioHouse, p: Vec3Like) {
 
 export function inHome(s: StudioHouse, p: Vec3Like) {
   const { x, z, y } = localFeet(s, p);
-  return y > -0.26 && y < 2.78 && Math.abs(x) < s.design.width / 2 && Math.abs(z) < s.design.depth / 2;
+  return y > -0.26 && y < 2.78 && roomContains(s.design, x, z, 0.001);
 }
 
 /** Resolve furniture edits against the live capsule, even while the workshop pauses time. */
@@ -52,9 +53,14 @@ export function coversVisitor(s: StudioHouse, items: Furnishing[], p: Vec3Like) 
   });
 }
 
+function gateOffset(s: StudioHouse, feet: Vec3Like) {
+  const point = localFeet(s, feet),
+    door = roomDoor(s.design);
+  return { x: point.x - door.x, gap: point.z - door.z, y: point.y };
+}
+
 export function nearEntrance(s: StudioHouse, p: Vec3Like) {
-  const { x, z, y } = localFeet(s, p);
-  const gap = z - s.design.depth / 2;
+  const { x, gap, y } = gateOffset(s, p);
   return (
     Math.abs(y) < 0.85 && (gap < 0 ? Math.abs(x) < 0.78 && gap >= -1.4 : Math.hypot(x, gap - 0.85) <= 1.85)
   );
@@ -82,8 +88,7 @@ export class DoorWalk {
       !['grounded', 'crouching'].includes(player.locomotion)
     )
       return;
-    const { x, z } = localFeet(this.home, player.position);
-    const gap = z - this.home.design.depth / 2;
+    const { x, gap } = gateOffset(this.home, player.position);
     if (Math.abs(gap) > 3 || Math.abs(x) > 2) return;
     const goal = this.leaving ? 1.46 : -0.88;
     if (Math.abs(x) < 0.11 && Math.abs(gap - goal) < 0.12) return;
@@ -104,7 +109,7 @@ export class DoorWalk {
 
 /** A furnished ground floor lives in world coordinates. Only the near house needs interior meshes. */
 export class HomePassage {
-  private door: SandboxBody;
+  private door?: SandboxBody;
   private furniture: SandboxBody[] = [];
   private signature = '';
   private items: Furnishing[] = [];
@@ -119,10 +124,11 @@ export class HomePassage {
     private physics: PhysicsWorld,
     readonly home: StudioHouse,
     private shell: T.Group,
+    private tiles?: T.Group[],
   ) {
     const d = home.design,
       gate = walkableDoor(d);
-    this.door = this.box(gate.x, gate.y, gate.z, gate.w, gate.h, gate.d, '门扇');
+    if (!tiles) this.door = this.box(gate.x, gate.y, gate.z, gate.w, gate.h, gate.d, '门扇');
     shell.traverse((o) => {
       if (o instanceof T.Mesh) for (const m of [o.material].flat()) this.materials.add(m);
     });
@@ -180,21 +186,25 @@ export class HomePassage {
   }
   dispose(live: boolean) {
     this.releaseRoom();
-    if (live) for (const b of [this.door, ...this.furniture]) this.physics.retireBody(b);
+    if (this.tiles) for (const tile of this.tiles) tile.visible = true;
+    if (live) {
+      if (this.door) this.physics.retireBody(this.door);
+      for (const b of this.furniture) this.physics.retireBody(b);
+    }
   }
   update(feet: Vec3Like, dt: number, walking: boolean) {
-    const { x, y, z } = localFeet(this.home, feet);
-    const gap = z - this.home.design.depth / 2;
+    const { x, gap, y } = gateOffset(this.home, feet);
     const inside = inHome(this.home, feet);
     const crossing = Math.abs(x) < 1.04 && Math.abs(gap + 0.17) < 0.68 && y < 2.52 && y > -0.4;
     const near = walking || crossing || (Math.abs(x) < 1.04 && Math.abs(gap) < 1.6 && Math.abs(y) < 1.4);
     if (!near && !inside && !this.opening && !this.blend) return;
     const value = crossing ? 1 : T.MathUtils.clamp(this.opening + (near ? 1 : -1) * dt * 5, 0, 1);
     if (value !== this.opening) {
-      setDoorOpen(this.shell, value);
+      if (this.door) setDoorOpen(this.shell, value);
       this.opening = value;
-      if (this.door.collider.isEnabled() !== value < 0.67) {
-        this.door.collider.setEnabled(value < 0.67);
+      const closed = value < 0.67;
+      if (this.door && this.door.collider.isEnabled() !== closed) {
+        this.door.collider.setEnabled(closed);
         this.physics.world.updateSceneQueries();
       }
     }
@@ -205,19 +215,26 @@ export class HomePassage {
     const opacity = 1 - T.MathUtils.smoothstep(this.blend, 0.03, 0.72);
     this.shell.visible = opacity > 0;
     for (const m of this.materials) {
-      if (m.transparent !== opacity < 1) {
-        m.transparent = opacity < 1;
+      const fading = opacity < 1;
+      if (m.transparent !== fading) {
+        m.transparent = fading;
         m.needsUpdate = true;
       }
       m.opacity = opacity;
     }
     if (inside || this.opening || this.blend) {
       const room = this.room ?? this.mountRoom();
-      room.visible = true;
-    } else if (this.room) this.room.visible = false;
+      // Kit tiles share their materials with neighbouring rooms. Swap only these
+      // roots, keeping their original solids and permanently open door frames.
+      room.visible = !this.tiles || this.blend > 0.2;
+      if (this.tiles) for (const tile of this.tiles) tile.visible = !room.visible;
+    } else if (this.room) {
+      this.room.visible = false;
+      if (this.tiles) for (const tile of this.tiles) tile.visible = true;
+    }
   }
   frame(player: Pick<PlayerController, 'camera' | 'yaw' | 'position' | 'pitch'>) {
-    if (!this.room?.visible) return;
+    if (!this.room || !this.blend) return;
     const { camera, yaw, position } = player;
     const d = this.home.design;
     const view = this.view.copy(camera);
@@ -236,7 +253,9 @@ export class HomePassage {
     for (const wall of this.room.children) {
       const side = wall.userData.wall;
       if (side === undefined) continue;
-      const behind = [local.z, local.x, -local.z, -local.x][side] > (side % 2 ? d.width : d.depth) / 2 - 0.12;
+      const dx = local.x - wall.position.x,
+        dz = local.z - wall.position.z;
+      const behind = [dz, dx, -dz, -dx][side] > -0.12;
       wall.visible = this.blend < 0.1 || !behind;
     }
     if (this.blend) return view;

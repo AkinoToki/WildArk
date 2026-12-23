@@ -5,6 +5,7 @@ import { EnergyCircuit } from '../src/arts/EnergyCircuit';
 import type { InputSnapshot } from '../src/core/InputManager';
 import { PhysicsWorld } from '../src/physics/PhysicsWorld';
 import { PlayerController } from '../src/player/PlayerController';
+import { kitRooms, furnishKitRoom } from '../src/recovery/sim/kitRoom';
 import { newHomestead } from '../src/recovery/sim/homestead';
 import { arrange, preset, studioDoor, type StudioHouse } from '../src/recovery/sim/studio';
 import { DoorWalk, inHome, localFeet, nearEntrance, coversVisitor } from '../src/recovery/world/HomePassage';
@@ -72,6 +73,69 @@ describe('地面层真实通行', () => {
       }
     },
   );
+  it('enters the recessed L doorway, leaves the cutout outside, restores kit roofs and retires the room when a wall opens', async () => {
+    const { hero, p, scene, h } = await sample(0);
+    try {
+      h.studios = [];
+      h.tiles = [
+        {
+          id: 1,
+          at: { x: 14, y: 0, z: 28, turn: 0 },
+          sides: [null, null, 'wall', 'wall'],
+          roof: 'roof',
+          ridge: 0,
+        },
+        {
+          id: 2,
+          at: { x: 17.5, y: 0, z: 28, turn: 0 },
+          sides: ['door', 'wall', 'window', null],
+          roof: 'roof',
+          ridge: 0,
+        },
+        {
+          id: 3,
+          at: { x: 14, y: 0, z: 31.5, turn: 0 },
+          sides: ['wall', 'window', null, 'wall'],
+          roof: 'roof',
+          ridge: 0,
+        },
+      ];
+      scene.sync(h);
+      const [room] = kitRooms(h);
+      hero.position.copy(studioDoor(room));
+      expect(inHome(room, hero.position)).toBe(false);
+      const tile = p.scene.getObjectByName('自建屋 2')!;
+      for (const leaving of [false, true]) {
+        const walk = new DoorWalk(room, leaving);
+        for (let i = 0; i < 65; i++) {
+          const guided = walk.steer(hero, idle, 0.03);
+          hero.update(0.03, guided ?? idle, false);
+          p.step(0.03, hero.damage);
+          scene.homeFrame(hero, 0.03, guided ? room.id : undefined);
+        }
+        expect(nearEntrance(room, hero.position)).toBe(true);
+        expect(inHome(room, hero.position)).toBe(!leaving);
+        expect(tile.visible).toBe(leaving);
+        if (!leaving) {
+          const active = scene.liveElbows[0];
+          expect(furnishKitRoom(h, room.id, [])).toBe(true);
+          scene.sync(h);
+          expect(scene.liveElbows[0]).toBe(active);
+          expect(active.items).toHaveLength(0);
+          expect(scene.homeFrame(hero, 0.03)).toBeDefined();
+          expect(tile.visible).toBe(false);
+        }
+        expect(hero.position.x).toBeCloseTo(17.5, 1);
+      }
+      h.tiles[2].sides[0] = null;
+      scene.sync(h);
+      expect(scene.liveElbows).toHaveLength(0);
+      expect(p.scene.getObjectByName('实景室内 1001')).toBeUndefined();
+    } finally {
+      p.world.free();
+    }
+  });
+
   it('accepts manual entry, stops at a table and refreshes the occupied floor when it is removed', async () => {
     const { hero, p, frame, scene, h, house } = await sample(0);
     try {

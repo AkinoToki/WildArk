@@ -25,6 +25,8 @@ it('clears ground plants only under rotated homes and restores their heights on 
   cover.sync([{ ...cabin, design: preset('fence') }]);
   expect(heights()).toEqual([0.25, 1.25, 2.25]);
   cover.sync([cabin]);
+  cover.sync([], [{ id: 1, at: cabin.at, sides: [null, null, null, null], roof: null, ridge: 0 }]);
+  expect(heights()).toEqual([-1000, 1.25, 2.25]);
   cover.sync();
   expect(heights()).toEqual([0.25, 1.25, 2.25]);
 });
