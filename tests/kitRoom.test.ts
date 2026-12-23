@@ -108,7 +108,7 @@ describe('Furnishing legacy kit rooms without changing camp travel', () => {
     expect(reload()).toEqual(h);
   });
 
-  it('rotates long rooms to the main door, clamps dimensions and skips nonrectangular footprints', () => {
+  it('preserves clamped rectangles and rotates a new L footprint to the main door', () => {
     const { h } = session();
     function room(id: number, x: number, z: number, sides: Tile['sides']): Tile {
       return { id, at: { x, y: 0, z, turn: 0 }, sides, roof: 'roof', ridge: 0 };
@@ -121,7 +121,8 @@ describe('Furnishing legacy kit rooms without changing camp travel', () => {
     expect(kitRooms(h)).toMatchObject([{ id: 1001, at: { turn: 1 }, design: { depth: 8, width: 4 } }]);
     h.tiles[0].sides[0] = null;
     h.tiles.push(room(4, 21, 31.5, ['wall', 'wall', null, 'wall']));
-    expect(kitRooms(h)).toHaveLength(0);
+    expect(kitRooms(h)).toMatchObject([{ id: 1001, at: { turn: 1 },
+      design: { depth: 10.5, width: 7, kitPlan: { cut: { x: -1.75, z: -1.75, width: 3.5, depth: 7 } } } }]);
   });
 
   it('rejects bad room identities, forged envelopes, duplicates and blocked doorways', () => {

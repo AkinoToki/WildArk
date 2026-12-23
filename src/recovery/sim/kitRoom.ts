@@ -1,4 +1,5 @@
-import { builtTiles, neighbor, span, stairRise, tileLimit, type Tile } from './architecture';
+import { elbowPlan } from './roomPlan';
+import { builtTiles, neighbor, span, stairRise, tileLimit, type Tile, type Side } from './architecture';
 import type { HomesteadState } from './homestead';
 import { arrange, preset, validLayout, type Furnishing, type StudioHouse } from './studio';
 
@@ -24,7 +25,7 @@ function rooms(h: HomesteadState) {
     for (const first of tiles) {
       if (visited.has(first) || !floor(first)?.roof) continue;
       const group = new Set([first]);
-      const doors: { tile: Tile; turn: number }[] = [];
+      const edges: { tile: Tile; turn: number; kind: Side }[] = [];
       const separated = new Set<Tile>();
       let closed = true,
         windows = 0;
@@ -36,13 +37,14 @@ function rooms(h: HomesteadState) {
           const boundary = floor(tile)!.sides[turn] ?? (other && floor(other)?.sides[(turn + 2) % 4]);
           if (boundary) {
             if (other) separated.add(other);
-            if (boundary === 'door') doors.push({ tile, turn });
+            edges.push({ tile, turn, kind: boundary });
             if (boundary === 'window') windows++;
           } else if (other && floor(other)?.roof) group.add(other);
           else closed = false;
         }
       }
-      // Do not invent floor under an L-shaped wing or erase an internal divider.
+      // An internal partial divider would be lost in an exterior contour.
+      const doors = edges.filter((edge) => edge.kind === 'door');
       if (!closed || !doors.length || [...separated].some((t) => group.has(t))) continue;
       const cells = [...group].sort((a, b) => a.id - b.id);
       const xs = cells.map((t) => t.at.x),
@@ -53,26 +55,38 @@ function rooms(h: HomesteadState) {
         front = Math.max(...zs);
       const cols = 1 + (right - left) / span,
         rows = 1 + (front - back) / span;
-      if (cols * rows !== cells.length) continue;
+      const origin = { x: (left + right) / 2, z: (back + front) / 2 };
       const { turn } = doors.sort((a, b) => a.tile.id - b.tile.id || a.turn - b.turn)[0];
       const id = 1000 + 100 * level + cells[0].id;
       const design = preset('cabin', id);
-      design.width = scale(turn % 2 ? rows : cols, 10);
-      design.depth = scale(turn % 2 ? cols : rows, 8);
+      const wide = turn % 2 ? rows : cols, deep = turn % 2 ? cols : rows;
+      // Preserve the exact frame used in R9 saves. L rooms have no legacy
+      // coordinates, so retain full tile spans including the recessed walls.
+      if (cols * rows === cells.length) {
+        design.width = scale(wide, 10);
+        design.depth = scale(deep, 8);
+      } else {
+        design.width = wide * span;
+        design.depth = deep * span;
+        design.kitPlan = elbowPlan(cells, edges, origin, turn, design.width, design.depth);
+        if (!design.kitPlan) continue;
+      }
       design.windows = Math.max(1, Math.min(3, windows));
       design.roof = floor(cells[0])!.roof === 'terrace' ? 'flat' : 'gable';
       out.push({
         id,
         design,
         at: {
-          x: (left + right) / 2,
+          ...origin,
           y: cells[0].at.y + (level ? stairRise : 0.16),
-          z: (back + front) / 2,
           turn,
         },
         // Numeric tile IDs are recycled. Also bind the saved layout to its
         // actual footprint so splitting and joining rooms cannot reuse an old plan.
-        footprint: JSON.stringify([turn, ...cells.map((t) => [t.id, t.at.x, t.at.y, t.at.z])]),
+        footprint: JSON.stringify([
+          turn, ...cells.map((t) => [t.id, t.at.x, t.at.y, t.at.z]),
+          ...(design.kitPlan ? doors.map((edge) => [edge.tile.id, edge.turn]) : []),
+        ]),
       });
     }
   }

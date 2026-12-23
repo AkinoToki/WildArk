@@ -1,3 +1,4 @@
+import { blocksDoor, roomContains, roomDoor, type KitPlan } from './roomPlan';
 import type { HomesteadState, Location, Cargo } from './homestead';
 
 export type StudioKind = 'cabin' | 'atelier' | 'lodge' | 'gallery' | 'fence';
@@ -16,6 +17,8 @@ export interface StudioDesign {
   spacing: number;
   path?: number[];
   smooth?: boolean;
+  /** Derived from assembled kit tiles only, never accepted in a portable blueprint. */
+  kitPlan?: KitPlan;
 }
 export const furniture = {
   bed: { name: '绒被单床', w: 1.5, d: 2 },
@@ -90,6 +93,7 @@ export function preset(kind: StudioKind = 'cabin', seed = 2418): StudioDesign {
 export function validDesign(d: StudioDesign) {
   return (
     record(d) &&
+    d.kitPlan === undefined &&
     own(templates, d.kind) &&
     int(d.seed, 0, 999999) &&
     int(d.width, 4, 10) &&
@@ -133,8 +137,10 @@ export function studioSize(d: StudioDesign, turn: number) {
   return turn % 2 ? { x: l, z: w } : { x: w, z: l };
 }
 export function studioDoor({ design, at }: Pick<StudioHouse, 'design' | 'at'>): Vec3Like {
-  const dist = design.depth / 2 + 0.85;
-  return { x: at.x + [0, 1, 0, -1][at.turn] * dist, z: at.z + [1, 0, -1, 0][at.turn] * dist, y: at.y };
+  const door = roomDoor(design);
+  const dx = [0, 1, 0, -1][at.turn], dz = [1, 0, -1, 0][at.turn];
+  const dist = door.z + 0.85;
+  return { x: at.x + dx * dist + dz * door.x, z: at.z + dz * dist - dx * door.x, y: at.y };
 }
 type Area = { x: number; z: number };
 function footprints(d: StudioDesign, at: Location) {
@@ -192,8 +198,8 @@ export function furnishedError(d: StudioDesign, items: Furnishing[], f: Furnishi
   )
     return '家具或楼层无效';
   const { w, d: depth } = furnitureSize(f);
-  if (Math.abs(f.x) + w / 2 > d.width / 2 || Math.abs(f.z) + depth / 2 > d.depth / 2) return '家具超出墙边';
-  if (f.kind !== 'rug' && Math.abs(f.x) < w / 2 + 0.75 && f.z + depth / 2 > d.depth / 2 - 1.5)
+  if (!roomContains(d, f.x, f.z, w / 2, depth / 2)) return '家具超出墙边';
+  if (f.kind !== 'rug' && blocksDoor(d, f.x, f.z, w / 2, depth / 2))
     return '入口需要留出通道';
   let n = 0;
   for (let i = 0; i < items.length; i++) {
@@ -212,6 +218,32 @@ export function furnishedError(d: StudioDesign, items: Furnishing[], f: Furnishi
 export function arrange(d: StudioDesign, level = 0, variant = d.seed) {
   const out: Furnishing[] = [];
   if (!enclosed(d)) return out;
+  if (d.kitPlan) {
+    // Keep a clear path down the centre of each 3.5 m wing. Alternate the two
+    // wall directions, so even a long wing cannot consume the entire allowance.
+    const palette: FurnitureKind[] = ['sofa', 'desk', 'shelf', 'bed', 'plant', 'lamp', 'cabinet', 'radio'];
+    const bays = d.kitPlan.bays.filter((b) => b.kind !== 'door');
+    const groups = [0, 1].map((axis) => bays.filter((b) => b.side % 2 === axis));
+    for (let i = 0; i < Math.max(...groups.map((g) => g.length)); i++) {
+      for (const group of groups) {
+        const bay = group[i];
+        if (!bay || out.length >= itemLimit) continue;
+        const nx = [0, 1, 0, -1][bay.side], nz = [1, 0, -1, 0][bay.side];
+        const pick = (kind: FurnitureKind, distance: number, quarter = 0) => {
+          const f = { kind, x: bay.x - nx * distance, z: bay.z - nz * distance,
+            turn: (bay.side + 2 + quarter) % 4, level };
+          if (furnishedError(d, out, f)) return false;
+          out.push(f);
+          return true;
+        };
+        const kind = palette[(variant + out.length) % palette.length];
+        if (kind === 'bed') pick(kind, .75, 1);
+        else pick(kind, .5);
+        if (kind === 'sofa' || kind === 'bed') pick('rug', 1.75);
+      }
+    }
+    return out;
+  }
   const a = d.width / 2,
     b = d.depth / 2,
     mirror = (variant + level) % 2 ? -1 : 1;
