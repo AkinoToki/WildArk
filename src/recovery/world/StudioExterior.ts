@@ -1,3 +1,4 @@
+import { hasStairs, studioStairs, upperPanels, studioFloor, upperFloor } from '../sim/studioStairs';
 import * as T from 'three';
 import type { StudioDesign } from '../sim/studio';
 import { PaintedBatch } from './PaintedBatch';
@@ -230,11 +231,43 @@ function perimeter(w: number, depth: number, thickness: number, h: number): Exte
   ];
   for (const side of sides) {
     walls.push(
-      { x: side * (w - thickness) / 2, y: h / 2, z: 0, w: thickness, h, d: depth - 2 * thickness },
+      { x: (side * (w - thickness)) / 2, y: h / 2, z: 0, w: thickness, h, d: depth - 2 * thickness },
       { x: side * (doorHalf + wing / 2), y: h / 2, z, w: wing, h, d: thickness },
     );
   }
   return walls;
+}
+
+// Use one smooth support surface per flight. A separate solid along the inner edge
+// follows the rail, keeping the capsule off the vertical sides and out of the void.
+function stairSolids(d: StudioDesign): ExteriorSolid[] {
+  const { innerX, innerZ, cx, cz, lane, mid, startZ, endX, rise } = studioStairs(d);
+  const runZ = startZ - innerZ,
+    runX = innerX - endX;
+  const flight = (upper: boolean): ExteriorSolid => {
+    const length = upper ? runX : runZ,
+      lift = upper ? rise - mid : mid;
+    const angle = Math.atan2(lift, length),
+      offset = 0.06 * Math.sin(angle);
+    return {
+      x: upper ? (innerX + endX) / 2 - offset : cx,
+      z: upper ? cz : (innerZ + startZ) / 2 - offset,
+      y: studioFloor + (upper ? mid : 0) + lift / 2 - 0.06 * Math.cos(angle),
+      w: Math.hypot(length, lift),
+      h: 0.12,
+      d: lane,
+      yaw: upper ? 0 : -Math.PI / 2,
+      roll: -angle,
+    };
+  };
+  return [
+    flight(false),
+    flight(true),
+    { x: cx, y: studioFloor + mid - 0.07, z: cz, w: lane, h: 0.14, d: lane },
+    { x: innerX, y: 1.98, z: (innerZ + startZ) / 2, w: 0.07, h: 3.82, d: runZ + 0.04 },
+    { x: (innerX + endX) / 2, y: 1.98, z: innerZ, w: runX + 0.04, h: 3.82, d: 0.07 },
+    { x: cx, y: upperFloor + 0.44, z: startZ, w: lane, h: 0.89, d: 0.07 },
+  ];
 }
 
 export function walkableSolids(d: StudioDesign): ExteriorSolid[] {
@@ -245,6 +278,13 @@ export function walkableSolids(d: StudioDesign): ExteriorSolid[] {
   // The first floor uses the terrain already verified when placing the house.
   // The second floor and attic need actual ceilings even under pitched roofs.
   for (let i = 1; i <= d.floors; i++) {
+    if (i === 1 && hasStairs(d)) {
+      boxes.push(
+        ...upperPanels(d, -0.08).map((p) => ({ ...p, y: upperFloor - 0.07, h: 0.14 })),
+        ...stairSolids(d),
+      );
+      continue;
+    }
     boxes.push({ x: 0, y: i * 3 - 0.07, z: 0, w: shell.w, h: 0.14, d: shell.d });
   }
   return boxes;
@@ -285,7 +325,10 @@ class Exterior {
   private state: number;
   private hasLight = false;
 
-  constructor(private spec: StudioDesign, private walkable = false) {
+  constructor(
+    private spec: StudioDesign,
+    private walkable = false,
+  ) {
     this.colors = palettes[spec.palette];
     this.state = spec.seed;
   }
@@ -349,7 +392,7 @@ class Exterior {
         for (const side of sides) {
           const edge = side * x + w / 2;
           if (edge > doorHalf)
-            stamp('box', color, side * (doorHalf + edge) / 2, y, z, edge - doorHalf, h, depth);
+            stamp('box', color, (side * (doorHalf + edge)) / 2, y, z, edge - doorHalf, h, depth);
         }
       } else stamp('box', color, x, y, z, w, h, depth, angle);
     };
@@ -447,10 +490,10 @@ class Exterior {
     if (front) {
       if (this.walkable) {
         for (const side of sides) {
-          plank(dark, side * (doorHalf + 0.05), doorHeight / 2, 0.061, 0.10, doorHeight, 0.13);
+          plank(dark, side * (doorHalf + 0.05), doorHeight / 2, 0.061, 0.1, doorHeight, 0.13);
           plank(honey, side * (doorHalf + 0.045), doorHeight / 2, 0.146, 0.071, doorHeight, 0.075);
         }
-        plank(dark, 0, doorHeight + 0.075, 0.077, 1.70, 0.15, 0.166);
+        plank(dark, 0, doorHeight + 0.075, 0.077, 1.7, 0.15, 0.166);
         plank(brass, 0, doorHeight + 0.042, 0.172, 1.65, 0.026, 0.028);
         stamp('bud', gold, 0, doorHeight + 0.105, 0.186, 0.119, 0.181, 0.067);
       } else {
@@ -526,10 +569,13 @@ class Exterior {
       depth = d.depth - 0.42;
     const color = d.kind === 'atelier' ? 0xabbab2 : plaster;
     if (this.walkable) {
-      for (const p of perimeter(w, depth, 0.13, h))
-        b.add('box', color, p.x, p.y, p.z, p.w, p.h, p.d);
-      for (let i = 1; i <= d.floors; i++)
-        b.add('box', wood, 0, i * 3 - 0.07, 0, w, 0.14, depth);
+      for (const p of perimeter(w, depth, 0.13, h)) b.add('box', color, p.x, p.y, p.z, p.w, p.h, p.d);
+      for (let i = 1; i <= d.floors; i++) {
+        if (i === 1 && hasStairs(d)) {
+          for (const p of upperPanels(d, -0.21))
+            b.add('box', wood, p.x, upperFloor - 0.07, p.z, p.w, 0.14, p.d);
+        } else b.add('box', wood, 0, i * 3 - 0.07, 0, w, 0.14, depth);
+      }
     } else b.add('box', color, 0, h / 2, 0, w, h, depth);
     for (let i = 0; i < d.floors; i++) {
       for (let j = 0; j < 4; j++) this.facade(j, i * 3);
@@ -580,7 +626,10 @@ class Exterior {
         }
       if (this.walkable && (i || d.kind === 'lodge')) {
         // A projecting belt around the slab, never a solid block at ankle height.
-        for (const [tint, height, trim, inset] of [[deep, 0.181, 0.152, 0.088], [pale, 0.238, 0.042, 0.048]]) {
+        for (const [tint, height, trim, inset] of [
+          [deep, 0.181, 0.152, 0.088],
+          [pale, 0.238, 0.042, 0.048],
+        ]) {
           const y = i * 3 + height;
           const z = (d.depth - inset) / 2 - 0.1;
           const width = d.width - inset;
@@ -681,7 +730,8 @@ class Exterior {
         b.add('round', dark, 0, y, z, 0.61, 0.146, 0.61, 0, pi / 2);
         b.add('round', brass, 0, y, z + s * 0.079, 0.524, 0.026, 0.524, 0, pi / 2);
         b.add('round', deep, 0, y, z + s * 0.104, 0.446, 0.03, 0.446, 0, pi / 2);
-        for (let i = -1; i <= 1; i++) b.add('box', gold, 0, y + i * 0.095, z + s * 0.126, 0.303, 0.034, 0.021);
+        for (let i = -1; i <= 1; i++)
+          b.add('box', gold, 0, y + i * 0.095, z + s * 0.126, 0.303, 0.034, 0.021);
       }
     }
     if (d.roof === 'flat') {
@@ -725,7 +775,8 @@ class Exterior {
       if (d.kind === 'atelier') {
         b.add('box', ink, x, h + c.h / 2 - 0.26, z, 0.532, c.h - 0.52, 0.532);
         for (const y of [top - 0.89, top - 0.552]) b.add('box', gold, x, y, z, 0.558, 0.054, 0.558);
-        for (let i = 0; i < 3; i++) b.add('box', mid, x, top - 0.791 + i * 0.075, z + 0.27, 0.387, 0.044, 0.05);
+        for (let i = 0; i < 3; i++)
+          b.add('box', mid, x, top - 0.791 + i * 0.075, z + 0.27, 0.387, 0.044, 0.05);
         for (const s of sides) {
           const u = x + s * 0.154,
             t = top - (s === -1 ? 0.172 : 0);

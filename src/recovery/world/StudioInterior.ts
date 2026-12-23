@@ -1,3 +1,5 @@
+import { hasStairs, upperPanels } from '../sim/studioStairs';
+import { buildStairModel } from './StudioStairModel';
 import * as T from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { furniture, type FurnitureKind, type StudioDesign } from '../sim/studio';
@@ -224,7 +226,8 @@ function panel(d: StudioDesign, level: number, side: number, open = false, bays?
         vista(b, x, 1.72, .119, 1.54, .943, seed + i);
       }
     }
-  } else if (!side && !open) doorway(b, light, theme, d.lamps);
+  } else if (!side && level && hasStairs(d)) windowBay(b,light,0,2.15,theme,seed,d.awning,false);
+  else if (!side && !open) doorway(b, light, theme, d.lamps);
   else if (side === 2 || side === 3) {
     const windows = Math.max(1, Math.min(d.windows, Math.floor(w / 1.75)));
     const bay = w / windows;
@@ -302,7 +305,12 @@ export function buildInterior(d: StudioDesign, level: number, open = false) {
   const wideDepth = depth - (cut?.depth ?? 0);
   const wideZ = cut ? -Math.sign(cut.z) * cut.depth / 2 : 0;
   const wingX = cut ? -Math.sign(cut.x) * cut.width / 2 : 0;
+  const upstairs = level === 1 && hasStairs(d);
   function plate(color: number, height: number, thickness: number, pad: number) {
+    if (upstairs) {
+      for (const p of upperPanels(d,pad/2)) b.add('box',color,p.x,height,p.z,p.w,thickness,p.d);
+      return;
+    }
     b.add('box', color, 0, height, wideZ, w + pad, thickness, wideDepth + pad);
     if (cut) b.add('box', color, wingX, height, cut.z + Math.sign(cut.z) * pad / 2,
       w - cut.width + pad, thickness, cut.depth);
@@ -311,7 +319,9 @@ export function buildInterior(d: StudioDesign, level: number, open = false) {
   plate(oak, -.103, .092, .506);
   plate(brass, -.283, .025, .49);
   plate(cedar, -.032, .054, .432);
-  floorBoards(b, level, d.seed, 0, wideZ, w, wideDepth);
+  if (upstairs) {
+    for (const p of upperPanels(d)) floorBoards(b,level,d.seed,p.x,p.z,p.w,p.d);
+  } else floorBoards(b, level, d.seed, 0, wideZ, w, wideDepth);
   if (cut) floorBoards(b, level, d.seed + 71, wingX, cut.z, w - cut.width, cut.depth);
   const floor = mount(root, b)!;
   floor.name = 'floor';
@@ -346,6 +356,7 @@ export function buildInterior(d: StudioDesign, level: number, open = false) {
   } else {
     for (let i = 0; i < 4; i++) root.add(panel(d, level, i, open && i === 0 && level === 0));
   }
+  if (hasStairs(d)) root.add(buildStairModel(d,level));
   return root;
 }
 
