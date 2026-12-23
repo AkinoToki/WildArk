@@ -24,6 +24,7 @@ import {
 } from '../sim/studio';
 import { kitRooms, furnishKitRoom } from '../sim/kitRoom';
 import { type HomesteadScene, snap } from '../world/HomesteadScene';
+import { coversVisitor, inHome } from '../world/HomePassage';
 import { studioPathZ } from '../world/StudioExterior';
 import { StudioStage } from './StudioStage';
 import { alternatives, DraftHistory, makeDraft, parseDraft, type Draft } from './StudioDraft';
@@ -39,7 +40,7 @@ const range = (key: string, label: string, v: number, min: number, max: number, 
   `<label class="st-range">${label}<input aria-label="${label}" type="range" data-tune="${key}" value="${v}" min="${min}" max="${max}"><output>${v}${unit}</output></label>`;
 const studioName = (s: StudioHouse) =>
   s.id >= 1000
-    ? '拼装房 ' + (s.id % 100) + (s.id >= 1100 ? ' · 二层' : ' · 一层')
+    ? (s.design.kitPlan ? 'L 形居室 ' : '拼装房 ') + (s.id % 100) + (s.id >= 1100 ? ' · 二层' : ' · 一层')
     : templates[s.design.kind] + ' ' + s.id;
 const layout = `
 <div class="st-view">
@@ -208,7 +209,7 @@ export class StudioDesk {
     this.level = 0;
     this.stage.resetCamera(false);
     const target = id ? this.houses().find((s) => s.id === id) : undefined;
-    if (target) this.visit(target);
+    if (target) this.visit(target, true);
     else this.paint();
   }
   hide() {
@@ -234,11 +235,11 @@ export class StudioDesk {
   private houses() {
     return [...(this.h.studios ?? []), ...kitRooms(this.h)];
   }
-  private visit(s: StudioHouse) {
+  private visit(s: StudioHouse, edit=false) {
     this.overlay();
     this.original ??= this.draft;
     this.target = s;
-    this.mode = 'walk';
+    this.mode = edit ? 'room' : 'walk';
     this.level = 0;
     this.history.reset({ design: s.design, items: s.items });
     this.stage.resetCamera(true);
@@ -418,7 +419,7 @@ export class StudioDesk {
             btn('drop', '放置', true, !!this.issue())
           : this.mode === 'walk'
             ? btn('decorate', '布置家具') +
-              (this.target ? btn('leave', '出门', true) : btn('new', '返回设计', true))
+              (this.target ? btn('leave', this.target.id<1000 && inHome(this.target,this.feet)?'返回现场':'返回世界', true) : btn('new', '返回设计', true))
             : this.target
               ? btn('walk', '完成布置', true)
               : btn('new', '返回外观', true)
@@ -451,7 +452,7 @@ export class StudioDesk {
         ${legacy ? '' : btn('remove:' + id, this.confirmId === id ? '确认拆除' : '拆除', undefined, !near)}</div></div>`;
               })
               .join('') + '<p>靠近建筑可入室或拆除。拆除返还全部用料，清除该屋布置。</p>'
-          : '<p>选取一张图纸进行建造，或用房屋拼装搭出有门、有顶的封闭矩形房间。</p>'),
+          : '<p>选取一张图纸进行建造，或用房屋拼装搭出有门有顶、四周闭合的矩形或 L 形房间。</p>'),
     );
     this.stage.draw(true);
   }
@@ -508,6 +509,10 @@ export class StudioDesk {
       case 'undo':
       case 'redo':
         if (this.history.travel(cmd === 'redo')) {
+          if(this.obstructs(this.draft.items)){
+            this.history.travel(cmd==='undo');
+            return this.notify('请先移开室内的角色');
+          }
           if (!enclosed(this.d)) this.mode = 'design';
           if (this.level >= this.d.floors) this.level = 0;
           if (this.target) this.persist();
@@ -685,7 +690,11 @@ export class StudioDesk {
     } else t.items = structuredClone(items);
     this.save('已更新室内布置');
   }
+  private obstructs(items: Furnishing[]) {
+    return !!this.target && this.target.id<1000 && coversVisitor(this.target,items,this.feet);
+  }
   private changeItems(items: Furnishing[]) {
+    if(this.obstructs(items))return this.notify('请给室内的角色留出站位');
     if (!validLayout(this.d, items)) return;
     this.history.push({ ...this.draft, items });
     this.persist();
@@ -695,7 +704,8 @@ export class StudioDesk {
     this.changeItems(this.draft.items.filter((_, idx) => idx !== index));
   }
   private issue() {
-    return this.held ? furnishedError(this.d, this.draft.items, this.held, this.moving) : '';
+    if(!this.held)return '';
+    return furnishedError(this.d,this.draft.items,this.held,this.moving)||(this.obstructs([this.held])?'这里是角色的站位':'');
   }
   private selectItem(kind: FurnitureKind) {
     this.cancelHeld();

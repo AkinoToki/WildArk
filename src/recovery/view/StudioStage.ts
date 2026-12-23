@@ -2,6 +2,7 @@ import * as T from 'three';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { buildExterior } from '../world/StudioExterior';
 import { buildFurniture, buildInterior } from '../world/StudioInterior';
+import { roomContains, roomDoor } from '../sim/roomPlan';
 import { furnitureSize, type Furnishing, type StudioDesign, type FurnitureKind } from '../sim/studio';
 
 const up = new T.Vector3(0, 1, 0);
@@ -141,7 +142,8 @@ export class StudioStage {
   }
   private addHero() {
     const a = clone(this.hero);
-    a.position.set(0, 0, this.design!.depth / 2 - 0.85);
+    const door = roomDoor(this.design!);
+    a.position.set(door.x, 0, door.z - 0.85);
     a.rotation.set(0, Math.PI * 0.86, 0);
     a.visible = true;
     a.scale.setScalar(0.88);
@@ -150,7 +152,7 @@ export class StudioStage {
   }
   private passable(x: number, z: number) {
     const d = this.design!;
-    if (Math.abs(x) > d.width / 2 - 0.35 || Math.abs(z) > d.depth / 2 - 0.35) return false;
+    if (!roomContains(d, x, z, 0.35)) return false;
     return !this.layout.some((f) => {
       if (f.level !== this.level || f.kind === 'rug') return false;
       const s = furnitureSize(f);
@@ -192,7 +194,8 @@ export class StudioStage {
       (Math.max(visibleHeight, visibleWidth / a) * (preview ? 0.56 : 0.64)) / (preview ? 1 : this.zoom);
     const c = this.camera;
     Object.assign(c, { left: -half * a, right: half * a, top: half, bottom: -half });
-    c.position.setFromSphericalCoords(32, quarter - pitch, yaw).add(this.centre);
+    c.far = Math.max(100, Math.hypot(x, z) * 2.5);
+    c.position.setFromSphericalCoords(Math.max(32, Math.hypot(x,z)), quarter - pitch, yaw).add(this.centre);
     c.lookAt(this.centre);
     c.updateProjectionMatrix();
     c.updateMatrixWorld(true);
@@ -223,7 +226,8 @@ export class StudioStage {
     const key = JSON.stringify(design);
     const cached = this.cache.get(key);
     if (cached) return cached;
-    const item = typeof design === 'string' ? buildFurniture(design) : buildExterior(design);
+    const item = typeof design === 'string' ? buildFurniture(design) : design.kitPlan ? buildInterior(design,0) : buildExterior(design);
+    for(const o of item.children)if(o.userData.wall!==undefined)o.visible=Math.cos(defaultYaw-o.userData.wall*quarter)<-.02;
     const box = this.dimensions.clone(),
       centre = this.centre.clone();
     const visible = this.scene.children.filter((o) => !(o instanceof T.Light) && o.visible);
