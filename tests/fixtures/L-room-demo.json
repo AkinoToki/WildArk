@@ -1,0 +1,778 @@
+{
+  "format": "wildark.recovery.export",
+  "schemaVersion": 1,
+  "checksum": 976613919,
+  "snapshot": {
+    "header": {
+      "schemaVersion": 1,
+      "generatorVersion": 1,
+      "worldId": "recovery-202607",
+      "regionId": "service",
+      "seed": 202607,
+      "tick": 1370,
+      "revision": 1384,
+      "mode": "cave"
+    },
+    "veins": [
+      {
+        "veinId": "service.a",
+        "depositId": "a",
+        "anchorId": "grotto_w1",
+        "itemId": "feOre",
+        "label": "赤铁矿脉 A",
+        "originalUnits": 4,
+        "remainingUnits": 0,
+        "claimedCells": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "epoch": 1,
+        "position": {
+          "x": 49.4,
+          "y": -6.25,
+          "z": -31.8
+        }
+      },
+      {
+        "veinId": "service.b",
+        "depositId": "b",
+        "anchorId": "grotto_n1",
+        "itemId": "feOre",
+        "label": "赤铁矿脉 B",
+        "originalUnits": 4,
+        "remainingUnits": 0,
+        "claimedCells": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "epoch": 1,
+        "position": {
+          "x": 53,
+          "y": -6.25,
+          "z": -40.8
+        }
+      },
+      {
+        "veinId": "service.c",
+        "depositId": "c",
+        "anchorId": "grotto_w2",
+        "itemId": "cuOre",
+        "label": "青铜矿脉 C",
+        "originalUnits": 4,
+        "remainingUnits": 0,
+        "claimedCells": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "epoch": 1,
+        "position": {
+          "x": 49.2,
+          "y": -6.25,
+          "z": -37.2
+        }
+      }
+    ],
+    "pendingDrops": [],
+    "seenReceipts": [
+      "fx:service.a:e1:s1",
+      "fx:service.b:e1:s2",
+      "fx:service.c:e1:s3"
+    ],
+    "bag": {
+      "maxSlots": 8,
+      "stackMax": 20,
+      "slots": [
+        {
+          "itemId": "flowerSeedBag",
+          "qty": 1
+        },
+        {
+          "itemId": "fe",
+          "qty": 20
+        },
+        {
+          "itemId": "fe",
+          "qty": 20
+        },
+        {
+          "itemId": "fe",
+          "qty": 7
+        },
+        {
+          "itemId": "roadBrick",
+          "qty": 9
+        },
+        null,
+        null,
+        null
+      ]
+    },
+    "bench": {
+      "queue": [],
+      "activeJob": null,
+      "output": {},
+      "outputCap": 16,
+      "paused": false,
+      "lastReason": "IDLE",
+      "lastDetail": "待机中",
+      "nextJobSeq": 15
+    },
+    "battery": {
+      "energyJ": 16000,
+      "capJ": 240000,
+      "maxW": 6000,
+      "crankW": 3000,
+      "switchOn": true,
+      "totalCrankedJ": 0,
+      "totalSpentJ": 164000,
+      "lastDrawW": 0
+    },
+    "pump": {
+      "installedKits": 2,
+      "requiredKits": 2,
+      "powerOn": true,
+      "valveOpen": true,
+      "pipeConnected": true,
+      "watts": 2000,
+      "rateMlPerTick": 100,
+      "lastReason": "SEEDBED_FULL",
+      "lastDetail": "苗床已达 10.0 L，水泵已自动停机"
+    },
+    "tank": {
+      "waterMl": 20000,
+      "capacityMl": 30000,
+      "initialMl": 30000
+    },
+    "seedbed": {
+      "waterMl": 10000,
+      "capacityMl": 10000,
+      "stage": 3
+    },
+    "rewards": {
+      "firstIrrigation": true,
+      "firstIrrigationTick": 420,
+      "unlocks": [
+        "seeding_blueprint"
+      ],
+      "grantedReceipts": [
+        "reward:first_irrigation"
+      ]
+    },
+    "ledger": {
+      "mined": {
+        "feOre": 8,
+        "cuOre": 4
+      },
+      "produced": {
+        "fe": 56,
+        "cu": 4,
+        "kit": 2,
+        "roadBrick": 10
+      },
+      "granted": {
+        "flowerSeedBag": 1
+      },
+      "consumed": {
+        "feOre": 8,
+        "cuOre": 4,
+        "fe": 9,
+        "cu": 4,
+        "roadBrick": 1
+      },
+      "transferred": {
+        "roadBrick": 1,
+        "fe": 1
+      }
+    },
+    "diagnostics": [],
+    "layoutFallbackUsed": false,
+    "factory": {
+      "unlocked": true,
+      "sourceW": 24000,
+      "requestedW": 22000,
+      "allocatedW": 22000,
+      "tick": 950,
+      "seamMode": "sample",
+      "sampleSeamRemaining": 2,
+      "branchIronRemaining": 12,
+      "branchCopperRemaining": 4,
+      "waterBufferMl": 20000,
+      "waterBufferCapMl": 10000,
+      "buffers": {
+        "feOre": 0,
+        "feSand": 0,
+        "feConc": 0,
+        "tailings": 0,
+        "fe": 0,
+        "roadBrick": 0
+      },
+      "tailBinCap": 10,
+      "outBinCap": 200,
+      "machines": [
+        {
+          "id": "loan:drill",
+          "kind": "drill",
+          "gx": 1,
+          "gz": 2,
+          "rot": 90,
+          "loaned": true,
+          "enabled": true,
+          "ticksDone": 30,
+          "inProgress": true,
+          "escrow": {
+            "feOre": 1
+          },
+          "status": "RUNNING",
+          "detail": "运转中 · 75%"
+        },
+        {
+          "id": "loan:belt1",
+          "kind": "belt",
+          "gx": 2,
+          "gz": 2,
+          "rot": 90,
+          "loaned": true,
+          "enabled": true,
+          "ticksDone": 0,
+          "inProgress": false,
+          "escrow": {},
+          "status": "RUNNING",
+          "detail": "输送中"
+        },
+        {
+          "id": "loan:mill",
+          "kind": "mill",
+          "gx": 3,
+          "gz": 2,
+          "rot": 90,
+          "loaned": true,
+          "enabled": true,
+          "ticksDone": 0,
+          "inProgress": false,
+          "escrow": {},
+          "status": "STARVED",
+          "detail": "等待本线浅钻送矿",
+          "stock": {
+            "feOre": 0
+          }
+        },
+        {
+          "id": "loan:belt2",
+          "kind": "belt",
+          "gx": 4,
+          "gz": 2,
+          "rot": 90,
+          "loaned": true,
+          "enabled": true,
+          "ticksDone": 0,
+          "inProgress": false,
+          "escrow": {},
+          "status": "IDLE",
+          "detail": "输送带已接通，等待来料"
+        },
+        {
+          "id": "loan:wash",
+          "kind": "wash",
+          "gx": 5,
+          "gz": 2,
+          "rot": 90,
+          "loaned": true,
+          "enabled": true,
+          "ticksDone": 30,
+          "inProgress": true,
+          "escrow": {
+            "feSand": 2
+          },
+          "status": "RUNNING",
+          "detail": "运转中 · 75%",
+          "waterMl": 10000,
+          "stock": {
+            "feSand": 0
+          },
+          "batchWater": true
+        },
+        {
+          "id": "loan:waterPump",
+          "kind": "waterPump",
+          "gx": 5,
+          "gz": 0,
+          "rot": 180,
+          "loaned": true,
+          "enabled": true,
+          "ticksDone": 0,
+          "inProgress": false,
+          "escrow": {},
+          "status": "IDLE",
+          "detail": "水压已满，按需待机"
+        },
+        {
+          "id": "loan:tailBin",
+          "kind": "tailBin",
+          "gx": 5,
+          "gz": 4,
+          "rot": 180,
+          "loaned": true,
+          "enabled": true,
+          "ticksDone": 0,
+          "inProgress": false,
+          "escrow": {},
+          "status": "RUNNING",
+          "detail": "尾料 0/10",
+          "stock": {
+            "tailings": 0
+          }
+        },
+        {
+          "id": "loan:belt3",
+          "kind": "belt",
+          "gx": 6,
+          "gz": 2,
+          "rot": 90,
+          "loaned": true,
+          "enabled": true,
+          "ticksDone": 0,
+          "inProgress": false,
+          "escrow": {},
+          "status": "RUNNING",
+          "detail": "输送中"
+        },
+        {
+          "id": "loan:furnace",
+          "kind": "furnace",
+          "gx": 7,
+          "gz": 2,
+          "rot": 90,
+          "loaned": true,
+          "enabled": true,
+          "ticksDone": 0,
+          "inProgress": false,
+          "escrow": {},
+          "status": "STARVED",
+          "detail": "等待本线洗矿机输送精铁矿",
+          "stock": {
+            "feConc": 0
+          }
+        },
+        {
+          "id": "loan:belt4",
+          "kind": "belt",
+          "gx": 8,
+          "gz": 2,
+          "rot": 90,
+          "loaned": true,
+          "enabled": true,
+          "ticksDone": 0,
+          "inProgress": false,
+          "escrow": {},
+          "status": "IDLE",
+          "detail": "输送带已接通，等待来料"
+        },
+        {
+          "id": "loan:outBin",
+          "kind": "outBin",
+          "gx": 9,
+          "gz": 2,
+          "rot": 90,
+          "loaned": true,
+          "enabled": true,
+          "ticksDone": 0,
+          "inProgress": false,
+          "escrow": {},
+          "status": "RUNNING",
+          "detail": "铁锭 24 · 路基砖 5",
+          "stock": {
+            "fe": 0,
+            "roadBrick": 0
+          }
+        },
+        {
+          "id": "loan:brickPress",
+          "kind": "brickPress",
+          "gx": 7,
+          "gz": 4,
+          "rot": 90,
+          "loaned": true,
+          "enabled": true,
+          "ticksDone": 55,
+          "inProgress": true,
+          "escrow": {
+            "tailings": 2
+          },
+          "status": "RUNNING",
+          "detail": "运转中 · 69%"
+        },
+        {
+          "id": "loan2:drill",
+          "kind": "drill",
+          "gx": 1,
+          "gz": 8,
+          "rot": 90,
+          "loaned": true,
+          "enabled": true,
+          "ticksDone": 31,
+          "inProgress": true,
+          "escrow": {
+            "feOre": 1
+          },
+          "status": "RUNNING",
+          "detail": "运转中 · 78%"
+        },
+        {
+          "id": "loan2:belt1",
+          "kind": "belt",
+          "gx": 2,
+          "gz": 8,
+          "rot": 90,
+          "loaned": true,
+          "enabled": true,
+          "ticksDone": 0,
+          "inProgress": false,
+          "escrow": {},
+          "status": "RUNNING",
+          "detail": "输送中"
+        },
+        {
+          "id": "loan2:mill",
+          "kind": "mill",
+          "gx": 3,
+          "gz": 8,
+          "rot": 90,
+          "loaned": true,
+          "enabled": true,
+          "ticksDone": 0,
+          "inProgress": false,
+          "escrow": {},
+          "status": "STARVED",
+          "detail": "等待本线浅钻送矿",
+          "stock": {
+            "feOre": 0
+          }
+        },
+        {
+          "id": "loan2:belt2",
+          "kind": "belt",
+          "gx": 4,
+          "gz": 8,
+          "rot": 90,
+          "loaned": true,
+          "enabled": true,
+          "ticksDone": 0,
+          "inProgress": false,
+          "escrow": {},
+          "status": "IDLE",
+          "detail": "输送带已接通，等待来料"
+        },
+        {
+          "id": "loan2:wash",
+          "kind": "wash",
+          "gx": 5,
+          "gz": 8,
+          "rot": 90,
+          "loaned": true,
+          "enabled": true,
+          "ticksDone": 31,
+          "inProgress": true,
+          "escrow": {
+            "feSand": 2
+          },
+          "status": "RUNNING",
+          "detail": "运转中 · 78%",
+          "waterMl": 10000,
+          "stock": {
+            "feSand": 0
+          },
+          "batchWater": true
+        },
+        {
+          "id": "loan2:waterPump",
+          "kind": "waterPump",
+          "gx": 5,
+          "gz": 6,
+          "rot": 180,
+          "loaned": true,
+          "enabled": true,
+          "ticksDone": 0,
+          "inProgress": false,
+          "escrow": {},
+          "status": "IDLE",
+          "detail": "水压已满，按需待机"
+        },
+        {
+          "id": "loan2:tailBin",
+          "kind": "tailBin",
+          "gx": 5,
+          "gz": 10,
+          "rot": 180,
+          "loaned": true,
+          "enabled": true,
+          "ticksDone": 0,
+          "inProgress": false,
+          "escrow": {},
+          "status": "RUNNING",
+          "detail": "尾料 0/10",
+          "stock": {
+            "tailings": 0
+          }
+        },
+        {
+          "id": "loan2:belt3",
+          "kind": "belt",
+          "gx": 6,
+          "gz": 8,
+          "rot": 90,
+          "loaned": true,
+          "enabled": true,
+          "ticksDone": 0,
+          "inProgress": false,
+          "escrow": {},
+          "status": "RUNNING",
+          "detail": "输送中"
+        },
+        {
+          "id": "loan2:furnace",
+          "kind": "furnace",
+          "gx": 7,
+          "gz": 8,
+          "rot": 90,
+          "loaned": true,
+          "enabled": true,
+          "ticksDone": 0,
+          "inProgress": false,
+          "escrow": {},
+          "status": "STARVED",
+          "detail": "等待本线洗矿机输送精铁矿",
+          "stock": {
+            "feConc": 0
+          }
+        },
+        {
+          "id": "loan2:belt4",
+          "kind": "belt",
+          "gx": 8,
+          "gz": 8,
+          "rot": 90,
+          "loaned": true,
+          "enabled": true,
+          "ticksDone": 0,
+          "inProgress": false,
+          "escrow": {},
+          "status": "IDLE",
+          "detail": "输送带已接通，等待来料"
+        },
+        {
+          "id": "loan2:outBin",
+          "kind": "outBin",
+          "gx": 9,
+          "gz": 8,
+          "rot": 90,
+          "loaned": true,
+          "enabled": true,
+          "ticksDone": 0,
+          "inProgress": false,
+          "escrow": {},
+          "status": "RUNNING",
+          "detail": "铁锭 24 · 路基砖 5",
+          "stock": {
+            "fe": 0,
+            "roadBrick": 0
+          }
+        },
+        {
+          "id": "loan2:brickPress",
+          "kind": "brickPress",
+          "gx": 7,
+          "gz": 10,
+          "rot": 90,
+          "loaned": true,
+          "enabled": true,
+          "ticksDone": 55,
+          "inProgress": true,
+          "escrow": {
+            "tailings": 2
+          },
+          "status": "RUNNING",
+          "detail": "运转中 · 69%"
+        }
+      ],
+      "mergerPointer": 0,
+      "nextMachineSeq": 1,
+      "stats": {
+        "extractedOre": 28,
+        "crushedSand": 52,
+        "washedConc": 48,
+        "washedTailings": 24,
+        "smeltedIngots": 48,
+        "pressedBricks": 10,
+        "collectedIngots": 48,
+        "collectedBricks": 10
+      },
+      "diagnosis": {
+        "code": "NOMINAL",
+        "message": "加工中 · 22 kW"
+      },
+      "storage": {
+        "version": 1,
+        "parked": [],
+        "pumpedMl": 46000
+      }
+    },
+    "ecology": {
+      "version": 1,
+      "field": {
+        "stage": "empty",
+        "growthTicks": 0,
+        "moistureMl": 0,
+        "compostTicks": 0,
+        "compostedGrowthTicks": 0,
+        "pollinationTicks": 0
+      },
+      "maple": {
+        "stage": "mature",
+        "growthTicks": 0,
+        "tapped": false,
+        "sapMl": 0
+      },
+      "apiary": {
+        "built": false,
+        "honey": 0,
+        "forageTicks": 0
+      },
+      "stock": {
+        "seed": 0,
+        "grain": 0,
+        "residue": 1,
+        "sapMl": 0,
+        "honey": 0,
+        "wood": 0,
+        "mapleSeed": 0,
+        "ration": 0
+      },
+      "refillTicks": 0,
+      "buffTicks": 0,
+      "ledger": {
+        "seedBagsOpened": 0,
+        "planted": 0,
+        "harvested": 0,
+        "thrivingHarvests": 0,
+        "pollinatedHarvests": 0,
+        "composted": 0,
+        "woodComposted": 0,
+        "waterUsedMl": 0,
+        "springRefilledMl": 0,
+        "honeyMade": 0,
+        "sapProducedMl": 0,
+        "felled": 0,
+        "replanted": 0,
+        "cooked": 0,
+        "rationsUsed": 0
+      }
+    },
+    "homestead": {
+      "version": 1,
+      "pieces": [],
+      "cargo": {
+        "wood": 1,
+        "seed": 14,
+        "metal": 1,
+        "grain": 0,
+        "ore": 8,
+        "brick": 0
+      },
+      "flaskMl": 2400,
+      "stops": [
+        {
+          "visits": 2,
+          "restored": false,
+          "cooldown": 900,
+          "bonus": 0
+        },
+        {
+          "visits": 0,
+          "restored": false,
+          "cooldown": 0,
+          "bonus": 0
+        },
+        {
+          "visits": 1,
+          "restored": false,
+          "cooldown": 0,
+          "bonus": 0
+        }
+      ],
+      "ledger": {
+        "harvests": 0,
+        "pollinated": 0,
+        "prunings": 0,
+        "journeys": 0,
+        "sentOre": 0,
+        "collectedMl": 0,
+        "consumedMl": 0,
+        "transfers": {
+          "wood": 0,
+          "grain": 0,
+          "fe": 1,
+          "roadBrick": 1
+        }
+      },
+      "tiles": [
+        {
+          "id": 1,
+          "at": {
+            "x": 43,
+            "z": 3.5,
+            "turn": 0,
+            "y": 0.17
+          },
+          "sides": [
+            null,
+            null,
+            "window",
+            "wall"
+          ],
+          "roof": "roof",
+          "ridge": 0
+        },
+        {
+          "id": 2,
+          "at": {
+            "x": 46.5,
+            "z": 3.5,
+            "turn": 0,
+            "y": 0.14
+          },
+          "sides": [
+            "window",
+            "door",
+            "wall",
+            null
+          ],
+          "roof": "roof",
+          "ridge": 0
+        },
+        {
+          "id": 3,
+          "at": {
+            "x": 43,
+            "z": 7,
+            "turn": 0,
+            "y": 0.18
+          },
+          "sides": [
+            "wall",
+            "window",
+            null,
+            "window"
+          ],
+          "roof": "roof",
+          "ridge": 0
+        }
+      ]
+    }
+  }
+}
