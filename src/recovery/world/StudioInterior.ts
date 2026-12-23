@@ -1,6 +1,8 @@
 import * as T from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { furniture, type FurnitureKind, type StudioDesign } from '../sim/studio';
+import type { RoomBay } from '../sim/roomPlan';
+import { span } from '../sim/stairLayout';
 import { PaintedBatch } from './PaintedBatch';
 
 const birch = 0xffdc98, oak = 0xc87d45, cedar = 0x985534, nut = 0x623a31, slate = 0x293943;
@@ -141,30 +143,37 @@ function windowBay(b: PaintedBatch, light: PaintedBatch, x: number, w: number,
   }
 }
 
-function doorway(b: PaintedBatch, light: PaintedBatch, theme: Theme, lamps: boolean) {
-  b.add('box', nut, 0, 1.15, .06, 1.62, 2.3, .161);
-  b.add('box', birch, 0, 1.12, .148, 1.464, 2.24, .04);
-  b.add('box', theme.trim, 0, 1.097, .168, 1.4, 2.194, .048);
+function doorway(b: PaintedBatch, light: PaintedBatch, theme: Theme, lamps: boolean, x = 0) {
+  b.add('box', nut, x, 1.15, .06, 1.62, 2.3, .161);
+  b.add('box', birch, x, 1.12, .148, 1.464, 2.24, .04);
+  b.add('box', theme.trim, x, 1.097, .168, 1.4, 2.194, .048);
   for (const side of sides) {
-    b.add('box', theme.cloth, side * .3, .542, .198, .502, .717, .022);
-    b.add('box', theme.trim, side * .3, .542, .214, .449, .656, .018);
+    b.add('box', theme.cloth, x + side * .3, .542, .198, .502, .717, .022);
+    b.add('box', theme.trim, x + side * .3, .542, .214, .449, .656, .018);
     for (const y of [1.25, 1.75])
-      (lamps ? light : b).add('box', lamps ? 0xffd17e : theme.lining, side * .286, y, .204, .51, .444, .027);
+      (lamps ? light : b).add('box', lamps ? 0xffd17e : theme.lining, x + side * .286, y, .204, .51, .444, .027);
   }
-  b.add('round', brass, .548, .993, .246, .127, .084, .127, 0, quarter);
-  b.add(leaf, brass, .548, .993, .298, .127, .127, .127);
-  b.add('box', oak, 0, .035, .229, 1.636, .07, .204);
+  b.add('round', brass, x + .548, .993, .246, .127, .084, .127, 0, quarter);
+  b.add(leaf, brass, x + .548, .993, .298, .127, .127, .127);
+  b.add('box', oak, x, .035, .229, 1.636, .07, .204);
 }
 
-function panel(d: StudioDesign, level: number, side: number, open = false) {
+function panel(d: StudioDesign, level: number, side: number, open = false, bays?: RoomBay[]) {
   const b = new PaintedBatch(), light = new PaintedBatch(), root = new T.Group();
-  const w = (side % 2 ? d.depth : d.width) + .25, distance = (side % 2 ? d.width : d.depth) / 2;
+  const w = (bays ? bays.length * span : side % 2 ? d.depth : d.width) + .25;
+  const distance = (side % 2 ? d.width : d.depth) / 2;
   const theme = themes[d.palette], seed = d.seed + 31 * side + 17 * level;
   const yaw = side * quarter;
   root.name = 'wall-' + side;
   root.userData.wall = side;
   root.rotation.y = yaw + Math.PI;
-  root.position.set(Math.sin(yaw) * distance, 0, Math.cos(yaw) * distance);
+  if (bays) {
+    for (const bay of bays) {
+      root.position.x += bay.x;
+      root.position.z += bay.z;
+    }
+    root.position.divideScalar(bays.length);
+  } else root.position.set(Math.sin(yaw) * distance, 0, Math.cos(yaw) * distance);
   // In the live house all low trim and planks stop at each jamb. Opening
   // the door should expose the actual exterior from either side of the sill.
   const gap = open ? .75 : 0;
@@ -201,8 +210,22 @@ function panel(d: StudioDesign, level: number, side: number, open = false) {
     b.add('box', oak, sign * (w / 2 - .044), 1.375, .07, .076, 2.75, .042);
     b.add('box', brass, sign * (w / 2 - .046), .825, .074, .089, .079, .061);
   }
-  if (!side && !open) doorway(b, light, theme, d.lamps);
-  if (side === 2 || side === 3) {
+  if (bays) {
+    for (const [i, bay] of bays.entries()) {
+      const x = -(bay.x - root.position.x) * Math.cos(yaw) + (bay.z - root.position.z) * Math.sin(yaw);
+      if (bay.kind === 'door') doorway(b, light, theme, d.lamps, x);
+      else if (bay.kind === 'window') {
+        windowBay(b, light, x, 2.15, theme, seed + i, d.awning, side === 2);
+        if ((seed + i) % 2) greenery(b, x + .18, .944, .155, .234);
+      } else if (i === 0 && side === 1) clock(b, x, 1.9);
+      else if ((seed + i) % 3 === 0) {
+        b.add('box', nut, x, 1.72, .046, 1.78, 1.194, .09);
+        b.add('box', ivory, x, 1.72, .103, 1.694, 1.10, .025);
+        vista(b, x, 1.72, .119, 1.54, .943, seed + i);
+      }
+    }
+  } else if (!side && !open) doorway(b, light, theme, d.lamps);
+  else if (side === 2 || side === 3) {
     const windows = Math.max(1, Math.min(d.windows, Math.floor(w / 1.75)));
     const bay = w / windows;
     for (let i = 0; i < windows; i++) {
@@ -247,22 +270,16 @@ function panel(d: StudioDesign, level: number, side: number, open = false) {
   return root;
 }
 
-export function buildInterior(d: StudioDesign, level: number, open = false) {
-  const root = new T.Group();
-  root.name = 'studio-room-' + level;
-  const b = new PaintedBatch(), w = d.width, depth = d.depth;
-  b.add('box', nut, 0, -.204, 0, w + .481, .292, depth + .481);
-  b.add('box', oak, 0, -.103, 0, w + .506, .092, depth + .506);
-  b.add('box', brass, 0, -.283, 0, w + .49, .025, depth + .49);
-  b.add('box', cedar, 0, -.032, 0, w + .432, .054, depth + .432);
+function floorBoards(b: PaintedBatch, level: number, seed: number,
+                     cx: number, cz: number, w: number, depth: number) {
   const boards = level ? [0xb5784e, 0xaf7046, 0xb0734b, 0xbf8357] : [0xdb9d61, 0xe2a966, 0xd49359, 0xe0a162];
   const rows = Math.round(depth / .325), spacing = depth / rows;
   for (let j = 0; j < rows; j++) {
-    const z = -depth / 2 + (j + .5) * spacing;
-    let x = -w / 2;
-    for (let i = 0; x < w / 2; i++) {
-      const length = Math.min(i ? 2.36 : 1.13 + ((d.seed + j * 23) % 11) * .116, w / 2 - x);
-      const center = x + length / 2, n = (d.seed + i * 17 + j * 31) % 7;
+    const z = cz - depth / 2 + (j + .5) * spacing;
+    let x = cx - w / 2;
+    for (let i = 0; x < cx + w / 2; i++) {
+      const length = Math.min(i ? 2.36 : 1.13 + ((seed + j * 23) % 11) * .116, cx + w / 2 - x);
+      const center = x + length / 2, n = (seed + i * 17 + j * 31) % 7;
       if (length > .009)
         b.add('box', boards[n % 4], center, -.0302, z, length - .008, .058, spacing - .008);
       if (length > .6) {
@@ -273,6 +290,29 @@ export function buildInterior(d: StudioDesign, level: number, open = false) {
       x += length;
     }
   }
+}
+
+export function buildInterior(d: StudioDesign, level: number, open = false) {
+  const root = new T.Group();
+  root.name = 'studio-room-' + level;
+  const b = new PaintedBatch(), w = d.width, depth = d.depth;
+  const cut = d.kitPlan?.cut;
+  // Split the plinth and boards along the return wall. Extend each plinth
+  // layer outside the wall only, without stacking coplanar boxes at the join.
+  const wideDepth = depth - (cut?.depth ?? 0);
+  const wideZ = cut ? -Math.sign(cut.z) * cut.depth / 2 : 0;
+  const wingX = cut ? -Math.sign(cut.x) * cut.width / 2 : 0;
+  function plate(color: number, height: number, thickness: number, pad: number) {
+    b.add('box', color, 0, height, wideZ, w + pad, thickness, wideDepth + pad);
+    if (cut) b.add('box', color, wingX, height, cut.z + Math.sign(cut.z) * pad / 2,
+      w - cut.width + pad, thickness, cut.depth);
+  }
+  plate(nut, -.204, .292, .481);
+  plate(oak, -.103, .092, .506);
+  plate(brass, -.283, .025, .49);
+  plate(cedar, -.032, .054, .432);
+  floorBoards(b, level, d.seed, 0, wideZ, w, wideDepth);
+  if (cut) floorBoards(b, level, d.seed + 71, wingX, cut.z, w - cut.width, cut.depth);
   const floor = mount(root, b)!;
   floor.name = 'floor';
   // Darken the wall joins and cast a soft, warm window pool across the planks.
@@ -280,13 +320,27 @@ export function buildInterior(d: StudioDesign, level: number, open = false) {
   for (let i = 0; i < color.count; i++) {
     if (position.getY(i) < -.06) continue;
     const x = position.getX(i), z = position.getZ(i);
-    const edge = Math.min(w / 2 - Math.abs(x), depth / 2 - Math.abs(z));
+    const recess = cut ? Math.hypot(Math.max(0, Math.abs(x - cut.x) - cut.width / 2),
+      Math.max(0, Math.abs(z - cut.z) - cut.depth / 2)) : Infinity;
+    const edge = Math.min(w / 2 - Math.abs(x), depth / 2 - Math.abs(z), recess);
     const shade = .66 + .34 * Math.min(1, Math.max(0, edge) / .52);
     const sun = .47 * Math.exp(-((x + .29 * w) ** 2 + (z + depth * .246) ** 2) / 2.24);
     color.setXYZ(i, color.getX(i) * (shade + sun), color.getY(i) * (shade + sun * .91),
       color.getZ(i) * (shade + sun * .55));
   }
-  for (let i = 0; i < 4; i++) root.add(panel(d, level, i, open && i === 0 && level === 0));
+  if (d.kitPlan) {
+    // Six straight walls for any L. Keep actual window and entrance positions
+    // without adding a new mesh and overlapping mouldings for each kit tile.
+    const runs = new Map<string, RoomBay[]>();
+    for (const bay of d.kitPlan.bays) {
+      const key = bay.side + ':' + (bay.side % 2 ? bay.x : bay.z);
+      if (!runs.has(key)) runs.set(key, []);
+      runs.get(key)!.push(bay);
+    }
+    for (const bays of runs.values()) root.add(panel(d, level, bays[0].side, false, bays));
+  } else {
+    for (let i = 0; i < 4; i++) root.add(panel(d, level, i, open && i === 0 && level === 0));
+  }
   return root;
 }
 

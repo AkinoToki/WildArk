@@ -1,3 +1,5 @@
+import * as T from 'three';
+import { buildInterior } from '../src/recovery/world/StudioInterior';
 import { describe, expect, it } from 'vitest';
 import { editKit, type Part, type Tile } from '../src/recovery/sim/architecture';
 import { advanceRecovery, collectFactoryToBag } from '../src/recovery/sim/engine';
@@ -121,5 +123,32 @@ describe('Furnishing actual L-shaped kit interiors', () => {
     fit(2, 'roof', 0, true);
     expect(h.kitLayouts).toBeUndefined();
     expect(validateSnapshot(state).valid).toBe(true);
+  });
+});
+
+describe('L-shaped interior mesh', () => {
+  it.each([0, 1, 2, 3])('keeps all six walls removable and leaves corner %i unbuilt', (door) => {
+    const h = assembly(0);
+    h.tiles![1].sides[0] = 'wall';
+    h.tiles![door === 0 ? 2 : door === 1 ? 1 : 0].sides[door] = 'door';
+    const d = kitRooms(h)[0].design;
+    const model = buildInterior(d, 0);
+    model.updateMatrixWorld(true);
+    const walls = model.children.filter((o) => o.userData.wall != null);
+    expect(walls).toHaveLength(6);
+    const floor = model.getObjectByName('floor')!;
+    const hits = (x: number, z: number) => new T.Raycaster(
+      new T.Vector3(x, 5, z), new T.Vector3(0, -1, 0)
+    ).intersectObject(floor).length > 0;
+    for (const x of [-2.75, -1.75, -.5, .5, 1.75, 2.75]) {
+      for (const z of [-2.75, -1.75, -.5, .5, 1.75, 2.75]) {
+        expect(hits(x, z)).toBe(roomContains(d, x, z));
+      }
+    }
+    const cut = d.kitPlan!.cut;
+    expect(walls.some((w) => w.position.x === 0 && w.position.z === cut.z)).toBe(true);
+    expect(walls.some((w) => w.position.z === 0 && w.position.x === cut.x)).toBe(true);
+    expect(hits(cut.x, cut.z)).toBe(false);
+    expect(walls.reduce((n, w) => n + w.children.length, 0)).toBeLessThanOrEqual(12);
   });
 });
