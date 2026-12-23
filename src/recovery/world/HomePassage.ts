@@ -107,6 +107,7 @@ export class HomePassage {
   private door: SandboxBody;
   private furniture: SandboxBody[] = [];
   private signature = '';
+  private items: Furnishing[] = [];
   private room?: T.Group;
   private opening = 0;
   private blend = 0;
@@ -142,7 +143,7 @@ export class HomePassage {
     const signature = JSON.stringify(items);
     if (signature === this.signature) return false;
     this.signature = signature;
-    this.home.items = items;
+    this.items = items;
     this.releaseRoom();
     for (const b of this.furniture) this.physics.retireBody(b);
     this.furniture = [];
@@ -159,7 +160,7 @@ export class HomePassage {
     room.position.copy(this.shell.position);
     room.position.y += floor;
     room.quaternion.copy(this.shell.quaternion);
-    for (const f of this.home.items) {
+    for (const f of this.items) {
       if (f.level) continue;
       const model = buildFurniture(f.kind);
       model.position.set(f.x, 0, f.z);

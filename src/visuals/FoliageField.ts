@@ -276,6 +276,7 @@ export class FoliageField {
         if (tile.length === 0) continue;
         const stride = 16 + 3;
         const mesh = new THREE.InstancedMesh(geometry, mat, tile.length / stride);
+        mesh.userData.groundPlant = true;
         const range = new PlantRange();
         for (let i = 0; i < mesh.count; i++) {
           range.add(dummy.position.fromArray(tile, i * stride + 12));

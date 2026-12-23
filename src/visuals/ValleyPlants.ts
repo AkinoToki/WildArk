@@ -271,6 +271,7 @@ export class ValleyPlants {
     for (const type of ['fern','shrub','plume'] as const) {
       const count = type==='plume' ? 4 : 3;
       const plants = new THREE.InstancedMesh(spray(type),mat,beds[type].length*count);
+      plants.userData.groundPlant = true;
       plants.name = type;
       plants.receiveShadow = true;
       plants.count = 0;

@@ -208,6 +208,7 @@ export class FieldCamps {
     }
     if (eligible) {
       const interior = this.currentHome;
+      this.cue.toggleAttribute('data-home', !!interior);
       const home = interior ?? h.studios?.find(s => enclosed(s.design) && nearEntrance(s,feet));
       const index = stations.findIndex((s) => within(s, feet, 3));
       if (home) {

@@ -643,3 +643,15 @@
     display: none;
   }
 }
+
+.wa-hud:has(.wa-field-cue[data-home]:not([hidden])) .wa-field-shortcut {
+  visibility: hidden;
+}
+.wa-hud .wa-field-cue[data-home] {
+  left: 2%;
+  top: clamp(68px, 10vh, 104px);
+  bottom: auto;
+  transform: none;
+  text-align: left;
+  padding: 7px 12px;
+}

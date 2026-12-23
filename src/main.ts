@@ -30,6 +30,7 @@ import { setGroundWeather } from './visuals/WeatherGround';
 import { WeatherBursts } from './visuals/WeatherBursts';
 import { ValleyFalls } from './visuals/ValleyFalls';
 import { ValleyPlants } from './visuals/ValleyPlants';
+import { FloorCover } from './visuals/FloorCover';
 import { GrassFire } from './visuals/GrassFire';
 import * as THREE from 'three';
 import { ContactShade } from './visuals/ContactShade';
@@ -246,6 +247,7 @@ async function bootstrap(): Promise<void> {
 
   const foliage = new FoliageField(physics.waterBounds, mats, physics.meadow);
   const plants = new ValleyPlants(physics.waterBounds, foliage.reactionTexture, foliage.wind.texture);
+  const clearings = new FloorCover(foliage.group, plants.group);
   const grassFire = new GrassFire(physics.meadow);
   const belt = createRuinBelt(mats.nightWindowWarm);
   reflectInLake(belt);
@@ -1004,6 +1006,7 @@ async function bootstrap(): Promise<void> {
     enemies.afterStep(scaledDt, player);
     recovery!.update(scaledDt, rawDt, true, true);
     fieldCamps.sync(false,rawDt);
+    clearings.sync(recovery?.state.homestead?.studios);
     const beacons=east?.step(trail,scaledDt,player)??0;
     const grew=east?.observe(journal)??false;
     if(beacons){
@@ -1145,7 +1148,7 @@ async function bootstrap(): Promise<void> {
     const showRecMonitor = nearYard || codex.tracking === 'recovery' || codex.tracking === 'garden' ||
       !!recovery!.state.bench.activeJob || recovery!.state.pump.lastReason === 'RUNNING';
     recoveryHud.update(mineCue?null:recCandidate,
-      showRecMonitor && !downShaft && !cutaway && !wheelOpen && alive, !hud.isTitleVisible());
+      showRecMonitor && !fieldCamps.currentHome && !downShaft && !cutaway && !wheelOpen && alive, !hud.isTitleVisible());
 
     const route = routeState();
     const pin = codex.tracking;
