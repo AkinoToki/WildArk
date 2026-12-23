@@ -1,3 +1,4 @@
+import { validateKitRooms, type KitLayout } from './kitRoom';
 import { studioConflict, validateStudioData, type Plan, type StudioHouse } from './studio';
 import { hasGear, validateGear, type GearState } from './gear';
 import { lakeIrrigates } from './lakeChannel';
@@ -58,6 +59,7 @@ export interface HomesteadState {
   version: 1;
   pieces: Piece[];
   tiles?: Tile[];
+  kitLayouts?: KitLayout[];
   studios?: StudioHouse[];
   plans?: Plan[];
   gear?: GearState;
@@ -496,6 +498,7 @@ export function validateHomestead(state: RecoverySnapshot): boolean {
   }
   return (
     validateArchitecture(h, cargo) &&
+    validateKitRooms(h) &&
     validateFreight(h, cargo) &&
     validateSuccession(h) &&
     validateDistribution(state, cargo) &&

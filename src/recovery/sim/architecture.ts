@@ -1,3 +1,4 @@
+import { pruneKitRooms } from './kitRoom';
 import { studioConflict } from './studio';
 import spec from '../../../data/recovery/architecture.json';
 import {
@@ -328,6 +329,7 @@ export function editKit(h: HomesteadState, op: KitAction, feet: Vec3Like) {
     if (kind === 'base') list.splice(idx, 1);
     else applyPart(list[idx], op);
   }
+  pruneKitRooms(h);
   return '';
 }
 
