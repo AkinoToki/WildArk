@@ -281,7 +281,8 @@ export function arrange(d: StudioDesign, level = 0, variant = d.seed) {
       put('desk', -a + 1, b - 0.5, 2);
       put('lamp', -a + 0.5, b - 1.5);
       put('plant', a - 0.5, b - 0.5);
-      put('shelf', a - 2.5, -b + 2);
+      // Keep the view down the flight open from the landing.
+      put(variant % 2 ? 'cabinet' : 'lamp', a - 2.5, -b + 2);
       put('radio', -a + 1.5, b - 1.5);
     } else {
       put(d.kind === 'atelier' ? 'desk' : 'sofa', -a + 1.25, -b + 0.75);
@@ -290,7 +291,7 @@ export function arrange(d: StudioDesign, level = 0, variant = d.seed) {
       put('cabinet', a - 2.5, -b + 0.5);
       put('table', -a + 1.75, -b + 2);
     }
-    put('rug', level ? 0.25 : -0.5, level ? b - 1 : -b + 1);
+    put('rug', level ? 0.25 : -0.5, level ? b - 1 : 0);
     put(variant % 2 ? 'lamp' : 'plant', -a + 0.5, b - 0.5);
     put(variant % 2 ? 'plant' : 'radio', 0, b - 0.5);
     put('chair', 0, 0);

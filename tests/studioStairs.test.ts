@@ -78,3 +78,18 @@ describe('工坊楼梯预留', () => {
     expect(store.importJson(store.exportJson(restored)).snapshot!.homestead!.studios![0]).toEqual(loaded);
   });
 });
+
+it('round-trips the demo and an upstairs furniture edit without moving the staircase or changing stock', async () => {
+  const data = (await import('./fixtures/Duplex-demo.json')).default;
+  const store = new RecoveryStore(null);
+  const state = store.importJson(JSON.stringify(data)).snapshot!;
+  const h = state.homestead!,
+    house = h.studios![0];
+  const item: Furnishing = { kind: 'plant', level: 1, x: -1, z: 0, turn: 0 };
+  expect(furnishedError(house.design, house.items, item)).toBe('');
+  house.items.push(item);
+  const loaded = store.importJson(store.exportJson(state)).snapshot!;
+  expect(loaded.homestead?.studios?.[0]).toEqual(house);
+  expect(loaded.homestead?.cargo).toEqual(h.cargo);
+  expect(studioStairs(loaded.homestead!.studios![0].design)).toEqual(studioStairs(d));
+});

@@ -348,8 +348,14 @@ export class HomePassage {
     const { camera, yaw, position } = player;
     const d = this.home.design;
     const view = this.view.copy(camera);
-    const distance = Math.max(5.1, (Math.hypot(d.width, d.depth) * 0.95) / Math.min(1, camera.aspect));
-    this.target.copy(position).lerp(this.shell.position, 0.65);
+    const lift = hasStairs(d)
+      ? T.MathUtils.smoothstep(position.y - this.shell.position.y, floor, upperFloor)
+      : 0;
+    const distance = Math.max(
+      5.1,
+      (Math.hypot(d.width, d.depth) * (0.95 + lift * 0.105)) / Math.min(1, camera.aspect),
+    );
+    this.target.copy(position).lerp(this.shell.position, 0.65 + lift * 0.21);
     if (hasStairs(d)) {
       // Follow the continuous climb while keeping the room centre in view.
       this.target.y =

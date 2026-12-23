@@ -78,8 +78,9 @@ export class StudioStage {
     host.prepend(r.domElement);
   }
   resetCamera(inside = this.inside) {
-    this.yaw = defaultYaw;
-    this.pitch = inside ? 0.63 : 0.48;
+    const upper = inside && this.level === 1;
+    this.yaw = upper ? -defaultYaw : defaultYaw;
+    this.pitch = upper ? 0.87 : inside ? 0.63 : 0.48;
     this.zoom = 1;
     this.dirty();
   }
@@ -115,10 +116,16 @@ export class StudioStage {
   }
   show(d: StudioDesign, items: Furnishing[] | undefined, level = 0, walk = false, yard?: Courtyard) {
     const inside = !!items;
-    if (inside !== this.inside) this.resetCamera(inside);
+    const reset =
+      inside !== this.inside ||
+      (inside &&
+        this.level !== level &&
+        Math.abs(this.yaw) === defaultYaw &&
+        (this.pitch === 0.63 || this.pitch === 0.87));
+    this.level = level;
+    if (reset) this.resetCamera(inside);
     this.clear();
     this.inside = inside;
-    this.level = level;
     this.design = d;
     this.renderer.domElement.hidden = false;
     this.ground.visible = !inside;
