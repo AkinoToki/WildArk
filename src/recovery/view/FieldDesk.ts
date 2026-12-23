@@ -1,3 +1,4 @@
+import { StudioDesk } from './StudioDesk';
 import { NetworkDesk } from './NetworkDesk';
 import { occupiedPort } from '../sim/distributionTypes';
 import { KitEditor, kitPalette } from './KitEditor';
@@ -37,10 +38,11 @@ import { atlas, destinations, type Destination } from './FieldAtlas';
 import { catalogue, updateCatalogue, inventoryStrip, tradePanel } from './Outfit';
 import './fieldDesk.css';
 
-type Mode = 'build' | 'house' | 'atlas' | 'trade' | 'pack' | 'freight' | 'network';
+type Mode = 'studio' | 'build' | 'house' | 'atlas' | 'trade' | 'pack' | 'freight' | 'network';
 const views: Record<Mode, string> = {
   build: '野外建造',
   house: '房屋拼装',
+  studio: '建筑工坊',
   atlas: '踏勘地图',
   freight: '跨区货运',
   network: '物流规划',
@@ -82,6 +84,7 @@ export class FieldDesk {
   private readonly workCentre = new T.Vector3();
   private readonly floor: HTMLElement;
   private readonly kit: KitEditor;
+  private readonly studio: StudioDesk;
   private readonly planner: NetworkDesk;
   private socket?: Destination;
   private readonly manifest: FreightDesk;
@@ -104,7 +107,10 @@ export class FieldDesk {
     return this.panel.open;
   }
   get building() {
-    return this.mode === 'build' || this.mode === 'house';
+    return this.mode === 'build' || this.mode === 'house' || this.studio.placing;
+  }
+  consumeRenderRequest() {
+    return this.studio.placing ? this.studio.consumeSiteChange() : this.building;
   }
   get h() {
     return (this.controller.state.homestead ??= newHomestead());
@@ -141,6 +147,9 @@ export class FieldDesk {
       (msg) => this.changed(msg),
       (msg) => this.flash(msg),
     );
+    this.studio = new StudioDesk(scene, this.camera, this.feet, player.group, () => this.h,
+      (msg) => this.changed(msg), (msg) => this.flash(msg), () => this.close());
+    ui.appendChild(this.studio.root);
     this.manifest = new FreightDesk(
       (msg) => this.changed(msg),
       (at, name) => {
@@ -201,7 +210,7 @@ export class FieldDesk {
     ui.addEventListener(
       'wheel',
       (e) => {
-        if (this.building && this.el('.field-work').contains(e.target as Node)) {
+        if (this.mode !== 'studio' && this.building && this.el('.field-work').contains(e.target as Node)) {
           e.preventDefault();
           this.zoom = T.MathUtils.clamp(this.zoom + Math.sign(e.deltaY) * 0.09, 0.65, 1.46);
           this.frame(true);
@@ -213,6 +222,11 @@ export class FieldDesk {
       'keydown',
       (e) => {
         if (!this.active) return;
+        if (this.mode === 'studio') {
+          e.stopImmediatePropagation();
+          this.studio.key(e);
+          return;
+        }
         if (
           this.mode === 'network' &&
           !['Escape', 'KeyL', 'KeyI', 'KeyO', 'KeyK'].includes(e.code) &&
@@ -269,6 +283,7 @@ export class FieldDesk {
   }
 
   reset() {
+    this.studio.reset();
     this.pin = '';
     this.scene.clearPreview();
   }
@@ -286,10 +301,12 @@ export class FieldDesk {
   close() {
     if (!this.active) return;
     this.scene.clearPreview();
+    this.studio.hide();
     this.panel.close();
     this.onToggle?.(false);
   }
   frame(force = false) {
+    if (this.active && this.mode === 'studio') return this.studio.frame(force);
     if (!this.active || !this.building) return;
     const size = innerWidth + ':' + innerHeight;
     if (size === this.prevSize && !force) return;
@@ -345,10 +362,11 @@ export class FieldDesk {
     return this.feet.y >= -0.12 && ['grounded', 'crouching'].includes(this.player.locomotion);
   }
   private switchMode(mode: Mode, portId?: string) {
-    if ((mode === 'build' || mode === 'house') && !this.canBuild) {
+    if ((mode === 'build' || mode === 'house' || (mode === 'studio' && !portId)) && !this.canBuild) {
       this.flash('请先在地表站稳，再切换至野外建造');
       return;
     }
+    this.studio.hide();
     this.mode = mode;
     this.panel.dataset.view = mode;
     this.remove = false;
@@ -372,9 +390,10 @@ export class FieldDesk {
       .querySelectorAll<HTMLElement>('[data-mode]')
       .forEach((b) => b.setAttribute('aria-pressed', String(mode === b.dataset.mode)));
     this.el('.field-stage').hidden = !this.building;
-    this.el('.field-paper').hidden = this.building;
+    this.el('.field-paper').hidden = this.building || mode === 'studio';
     this.el('.field-status').hidden = true;
     this.scene.clearPreview();
+    if (mode === 'studio') this.studio.open(portId ? Number(portId) : undefined);
     this.frame(true);
     this.paint();
   }
@@ -475,6 +494,7 @@ export class FieldDesk {
   private paint() {
     this.el('.field-purse').innerHTML =
       inventoryStrip(this.h) + (this.controller.inTrial ? '<strong>样板院 · 不保存</strong>' : '');
+    if (this.mode === 'studio') return;
     if (this.mode === 'house') return this.kit.paint();
     if (this.mode === 'pack')
       return this.loadout.render(this.el('.field-paper'), this.controller.state, this.h);
@@ -567,7 +587,7 @@ export class FieldDesk {
     else this.scene.sync(this.h);
     this.controller.saveNow();
     this.paint();
-    this.flash(message);
+    this.flash(this.mode === 'studio' && this.controller.loadWarning ? this.controller.loadWarning : message);
   }
   private commit() {
     if (this.mode === 'house') return this.kit.commit();

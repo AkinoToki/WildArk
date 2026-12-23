@@ -742,7 +742,7 @@ async function bootstrap(): Promise<void> {
     // Editing freezes both simulations and leaves the player's view untouched.
     if (fieldDesk.active) {
       fieldDesk.frame();
-      if (fieldDesk.building || redraw) draw(elapsed, fieldDesk.building ? fieldDesk.camera : camera);
+      if (fieldDesk.consumeRenderRequest() || redraw) draw(elapsed, fieldDesk.building ? fieldDesk.camera : camera);
       queueFrame();
       return;
     }

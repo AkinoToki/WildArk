@@ -1,3 +1,4 @@
+import { enclosed, studioDoor, templates } from '../sim/studio';
 import { FlightWatch } from '../view/FlightWatch';
 import { NetworkTraffic } from './NetworkTraffic';
 import type { Object3D } from 'three';
@@ -186,8 +187,12 @@ export class FieldCamps {
       write(this.pin, `◇　${goal.name}　${guide.direction} ${guide.distance} m　·　O 地图`);
     }
     if (eligible) {
+      const home = h.studios?.find(s => enclosed(s.design) && within(studioDoor(s), feet, 1.85));
       const index = stations.findIndex((s) => within(s, feet, 3));
-      if (index !== -1) {
+      if (home) {
+        this.prompt('F　进入' + templates[home.design.kind], '室内漫游 · 布置家具');
+        if (pressed) this.desk.open('studio', String(home.id));
+      } else if (index !== -1) {
         const node = h.stops[index],
           def = stations[index];
         const missing = shortages(h.cargo, def.need);
