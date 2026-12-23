@@ -1,3 +1,4 @@
+import { destinations } from '../src/recovery/view/FieldAtlas';
 import { describe, expect, it } from 'vitest';
 import { newHomestead, place, tickHomestead } from '../src/recovery/sim/homestead';
 import { editKit } from '../src/recovery/sim/architecture';
@@ -47,6 +48,16 @@ describe('建筑工坊', () => {
     expect(dismantle(h, s.id, feet)).toBe(false);
     expect(h.cargo).toEqual(before);
     expect(roundtrip().ok).toBe(true);
+  });
+  it('pins the rotated landing of a home, omitting open structures and removed buildings', () => {
+    const { h } = session();
+    const pin = () => destinations(h).find((p) => p.key.startsWith('studio:'));
+    expect(buildStudio(h, preset(), { ...site, turn: 1 }, feet)).toBe('');
+    expect(pin()).toMatchObject({ ...studioDoor(h.studios![0]), key: 'studio:1' });
+    expect(dismantle(h, 1, feet)).toBe(true);
+    expect(pin()).toBeUndefined();
+    expect(buildStudio(h, preset('gallery'), site, feet)).toBe('');
+    expect(pin()).toBeUndefined();
   });
   it('unlocks plans once, persists them and rejects a forged plan or duplicated resources', () => {
     const { h, roundtrip, state } = session(),

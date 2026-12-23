@@ -1,3 +1,4 @@
+import { enclosed, studioDoor, templates } from '../sim/studio';
 import { campPorts, builtTiles } from '../sim/architecture';
 import { nearestSuccession, successionSites } from '../sim/succession';
 import { stations, describe, flat, within, type HomesteadState } from '../sim/homestead';
@@ -14,6 +15,15 @@ export function destinations(h: HomesteadState): Destination[] {
     } else if (p.at && p.kind === 'warehouse') {
       result.push({ ...p.at, name: '中转仓 ' + String(p.id).padStart(2, '0'), key: 'store:' + p.id });
     }
+  for (const home of h.studios ?? []) {
+    if (enclosed(home.design)) {
+      result.push({
+        ...studioDoor(home),
+        name: templates[home.design.kind] + ' ' + home.id,
+        key: 'studio:' + home.id,
+      });
+    }
+  }
   return result;
 }
 const mapX = (x: number) => (x + 50) * 3;
