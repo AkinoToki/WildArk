@@ -1,5 +1,6 @@
 import {
   arrange,
+  fitLegacyStairs,
   enclosed,
   needPlan,
   preset,
@@ -18,7 +19,12 @@ export function parseDraft(raw: string): Draft | undefined {
   if (raw.length > 16000) return;
   try {
     const v = JSON.parse(raw);
-    if (v?.format !== 'wildark.home.1' || !validDesign(v.design) || !validLayout(v.design, v.items)) return;
+    if (
+      v?.format !== 'wildark.home.1' ||
+      !validDesign(v.design) ||
+      (!validLayout(v.design, v.items) && !validLayout(v.design, v.items, true))
+    )
+      return;
     // Retain only public parameters. Never accept a location, price or research flag.
     const d: StudioDesign = { ...preset() };
     for (const key of Object.keys(d) as (keyof StudioDesign)[]) Object.assign(d, { [key]: v.design[key] });
@@ -26,7 +32,13 @@ export function parseDraft(raw: string): Draft | undefined {
     if (v.design.smooth !== undefined) d.smooth = v.design.smooth;
     return {
       design: d,
-      items: v.items.map(({ kind, x, z, turn, level }: Furnishing) => ({ kind, x, z, turn, level })),
+      items: fitLegacyStairs(d, v.items).map(({ kind, x, z, turn, level }: Furnishing) => ({
+        kind,
+        x,
+        z,
+        turn,
+        level,
+      })),
     };
   } catch {
     return;

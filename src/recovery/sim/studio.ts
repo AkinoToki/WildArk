@@ -1,3 +1,4 @@
+import { blocksStairs, hasStairs } from './studioStairs';
 import { blocksDoor, roomContains, roomDoor, type KitPlan } from './roomPlan';
 import type { HomesteadState, Location, Cargo } from './homestead';
 
@@ -43,6 +44,8 @@ export interface Furnishing {
   level: number;
 }
 export interface StudioHouse {
+  /** Missing on R9/R10 houses, whose furniture predates the stairwell. */
+  stairs?: 1;
   id: number;
   at: Location;
   design: StudioDesign;
@@ -107,8 +110,11 @@ export function validDesign(d: StudioDesign) {
     int(d.bend, -2, 2) &&
     int(d.spacing, 1, 3) &&
     (d.smooth === undefined || typeof d.smooth === 'boolean') &&
-    (d.path === undefined || (!enclosed(d) && Array.isArray(d.path) && d.path.length === 5 &&
-      Array.from(d.path).every(n => Number.isFinite(n) && int(n*4,-8,8))))
+    (d.path === undefined ||
+      (!enclosed(d) &&
+        Array.isArray(d.path) &&
+        d.path.length === 5 &&
+        Array.from(d.path).every((n) => Number.isFinite(n) && int(n * 4, -8, 8))))
   );
 }
 export function needPlan(h: HomesteadState, d: StudioDesign): Plan | undefined {
@@ -133,12 +139,15 @@ export function studioCost(d: StudioDesign): Partial<Cargo> {
 }
 export function studioSize(d: StudioDesign, turn: number) {
   const w = (d.width + (enclosed(d) ? 0 : 0.6)) / 2;
-  const l = enclosed(d) ? d.depth / 2 : (d.path ? Math.max(...d.path.map(Math.abs)) : Math.abs(d.bend)) + (d.kind === 'gallery' ? 1.3 : 0.3);
+  const l = enclosed(d)
+    ? d.depth / 2
+    : (d.path ? Math.max(...d.path.map(Math.abs)) : Math.abs(d.bend)) + (d.kind === 'gallery' ? 1.3 : 0.3);
   return turn % 2 ? { x: l, z: w } : { x: w, z: l };
 }
 export function studioDoor({ design, at }: Pick<StudioHouse, 'design' | 'at'>): Vec3Like {
   const door = roomDoor(design);
-  const dx = [0, 1, 0, -1][at.turn], dz = [1, 0, -1, 0][at.turn];
+  const dx = [0, 1, 0, -1][at.turn],
+    dz = [1, 0, -1, 0][at.turn];
   const dist = door.z + 0.85;
   return { x: at.x + dx * dist + dz * door.x, z: at.z + dz * dist - dx * door.x, y: at.y };
 }
@@ -187,7 +196,13 @@ export function furnitureSize(f: Furnishing) {
   const { w, d } = furniture[f.kind];
   return f.turn % 2 ? { w: d, d: w } : { w, d };
 }
-export function furnishedError(d: StudioDesign, items: Furnishing[], f: Furnishing, omit = -1): string {
+export function furnishedError(
+  d: StudioDesign,
+  items: Furnishing[],
+  f: Furnishing,
+  omit = -1,
+  legacy = false,
+): string {
   if (
     !enclosed(d) ||
     !record(f) ||
@@ -199,7 +214,8 @@ export function furnishedError(d: StudioDesign, items: Furnishing[], f: Furnishi
     return '家具或楼层无效';
   const { w, d: depth } = furnitureSize(f);
   if (!roomContains(d, f.x, f.z, w / 2, depth / 2)) return '家具超出墙边';
-  if (f.kind !== 'rug' && blocksDoor(d, f.x, f.z, w / 2, depth / 2))
+  if (!legacy && blocksStairs(d, f.level, f.x, f.z, w / 2, depth / 2)) return '楼梯和平台需要留出通道';
+  if ((!f.level || legacy) && f.kind !== 'rug' && blocksDoor(d, f.x, f.z, w / 2, depth / 2))
     return '入口需要留出通道';
   let n = 0;
   for (let i = 0; i < items.length; i++) {
@@ -228,17 +244,23 @@ export function arrange(d: StudioDesign, level = 0, variant = d.seed) {
       for (const group of groups) {
         const bay = group[i];
         if (!bay || out.length >= itemLimit) continue;
-        const nx = [0, 1, 0, -1][bay.side], nz = [1, 0, -1, 0][bay.side];
+        const nx = [0, 1, 0, -1][bay.side],
+          nz = [1, 0, -1, 0][bay.side];
         const pick = (kind: FurnitureKind, distance: number, quarter = 0) => {
-          const f = { kind, x: bay.x - nx * distance, z: bay.z - nz * distance,
-            turn: (bay.side + 2 + quarter) % 4, level };
+          const f = {
+            kind,
+            x: bay.x - nx * distance,
+            z: bay.z - nz * distance,
+            turn: (bay.side + 2 + quarter) % 4,
+            level,
+          };
           if (furnishedError(d, out, f)) return false;
           out.push(f);
           return true;
         };
         const kind = palette[(variant + out.length) % palette.length];
-        if (kind === 'bed') pick(kind, .75, 1);
-        else pick(kind, .5);
+        if (kind === 'bed') pick(kind, 0.75, 1);
+        else pick(kind, 0.5);
         if (kind === 'sofa' || kind === 'bed') pick('rug', 1.75);
       }
     }
@@ -246,10 +268,33 @@ export function arrange(d: StudioDesign, level = 0, variant = d.seed) {
   }
   const a = d.width / 2,
     b = d.depth / 2,
-    mirror = (variant + level) % 2 ? -1 : 1;
+    mirror = !hasStairs(d) && (variant + level) % 2 ? -1 : 1;
   function put(kind: FurnitureKind, x: number, z: number, turn = 0) {
     const f = { kind, x: x * mirror || 0, z, turn: mirror < 0 ? (4 - turn) % 4 : turn, level };
     if (!furnishedError(d, out, f)) out.push(f);
+  }
+  if (hasStairs(d)) {
+    // Orient the sitting area away from the entrance and the bed away from the stair opening.
+    if (level) {
+      if (a < 2.5 || b < 2.5) put('bed', a - 2.5, b - 0.75, 1);
+      else put('bed', a - 2.5, b - 1.25, 2);
+      put('desk', -a + 1, b - 0.5, 2);
+      put('lamp', -a + 0.5, b - 1.5);
+      put('plant', a - 0.5, b - 0.5);
+      put('shelf', a - 2.5, -b + 2);
+      put('radio', -a + 1.5, b - 1.5);
+    } else {
+      put(d.kind === 'atelier' ? 'desk' : 'sofa', -a + 1.25, -b + 0.75);
+      put('shelf', -a + 0.5, 0, 1);
+      put('stove', -a + 0.5, b - 0.75, 1);
+      put('cabinet', a - 2.5, -b + 0.5);
+      put('table', -a + 1.75, -b + 2);
+    }
+    put('rug', level ? 0.25 : -0.5, level ? b - 1 : -b + 1);
+    put(variant % 2 ? 'lamp' : 'plant', -a + 0.5, b - 0.5);
+    put(variant % 2 ? 'plant' : 'radio', 0, b - 0.5);
+    put('chair', 0, 0);
+    return out;
   }
   const sleep = level === 1 || (d.kind === 'cabin' && d.floors === 1 && variant % 3 === 1);
   put('rug', 0, 0);
@@ -263,15 +308,45 @@ export function arrange(d: StudioDesign, level = 0, variant = d.seed) {
   put('cabinet', 0, -b + 0.5);
   return out;
 }
-export function validLayout(d: StudioDesign, items: Furnishing[]) {
+export function validLayout(d: StudioDesign, items: Furnishing[], legacy = false) {
   if (!Array.isArray(items) || items.length > d.floors * itemLimit) return false;
   const seen: Furnishing[] = [];
   for (const f of items) {
-    if (furnishedError(d, seen, f)) return false;
+    if (furnishedError(d, seen, f, -1, legacy)) return false;
     seen.push(f);
   }
   return true;
 }
+// Called only after the original, pre-stair layout has passed validation. Keep
+// every unaffected piece fixed. Unplaceable pieces remain available in the catalogue.
+export function fitLegacyStairs(d: StudioDesign, items: Furnishing[]) {
+  if (!hasStairs(d)) return items;
+  const placed: Furnishing[] = [],
+    displaced: Furnishing[] = [];
+  for (const f of items) {
+    const size = furnitureSize(f);
+    (blocksStairs(d, f.level, f.x, f.z, size.w / 2, size.d / 2) ? displaced : placed).push(f);
+  }
+  for (const f of displaced) {
+    let best: Furnishing | undefined,
+      score = Infinity;
+    for (const turn of [f.turn, (f.turn + 1) % 4]) {
+      for (let x = -d.width / 2; x <= d.width / 2; x += 0.25)
+        for (let z = -d.depth / 2; z <= d.depth / 2; z += 0.25) {
+          const cost = (x - f.x) ** 2 + (z - f.z) ** 2 + (turn === f.turn ? 0 : 0.5);
+          if (cost >= score) continue;
+          const candidate = { ...f, x, z, turn };
+          if (!furnishedError(d, placed, candidate)) {
+            best = candidate;
+            score = cost;
+          }
+        }
+    }
+    if (best) placed.push(best);
+  }
+  return placed;
+}
+
 export function buildStudio(
   h: HomesteadState,
   d: StudioDesign,
@@ -292,7 +367,13 @@ export function buildStudio(
   let id = 1;
   while (list.some((s) => s.id === id)) id++;
   for (const key of supplies) h.cargo[key] -= cost[key] ?? 0;
-  list.push({ id, at: { ...at }, design: { ...d }, items: layout.map((i) => ({ ...i })) });
+  list.push({
+    id,
+    ...(hasStairs(d) ? { stairs: 1 as const } : {}),
+    at: { ...at },
+    design: { ...d },
+    items: layout.map((i) => ({ ...i })),
+  });
   return '';
 }
 export function dismantle(h: HomesteadState, id: number, feet: Vec3Like) {
@@ -324,7 +405,8 @@ export function validateStudioData(h: HomesteadState, cargo: Cargo) {
       prior.some((p) => p.id === s.id) ||
       studioSiteError({ ...h, pieces: [], tiles: [], studios: prior }, s.design, s.at) ||
       needPlan(h, s.design) ||
-      !validLayout(s.design, s.items)
+      (s.stairs !== undefined && (s.stairs !== 1 || !hasStairs(s.design))) ||
+      !validLayout(s.design, s.items, s.stairs === undefined)
     )
       return false;
     const cost = studioCost(s.design);

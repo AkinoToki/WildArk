@@ -1,3 +1,5 @@
+import { fitLegacyStairs } from '../sim/studio';
+import { hasStairs } from '../sim/studioStairs';
 import { canResetMine } from '../sim/mineCircuit';
 import trialData from '../../../data/recovery/irrigated-trial.json';
 import { computeSeedbedStage, createEcologyState } from '../sim/ecology';
@@ -250,6 +252,12 @@ export function validateSnapshot(raw: unknown): {
 // Verify the original payload and its checksum before filling in optional v1 extensions.
 // Migration must never issue seed bags or replay the first irrigation reward.
 function migrateSnapshot(snapshot: RecoverySnapshot): RecoverySnapshot {
+  for (const house of snapshot.homestead?.studios ?? []) {
+    if (hasStairs(house.design) && house.stairs === undefined) {
+      house.items = fitLegacyStairs(house.design,house.items);
+      house.stairs = 1;
+    }
+  }
   if (snapshot.rewards.firstIrrigation) snapshot.ecology ??= createEcologyState();
   return snapshot;
 }
