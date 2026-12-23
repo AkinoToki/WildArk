@@ -87,6 +87,24 @@ describe('Courtyard generation and settlement', () => {
     },
   );
 
+  it('saves the paired dwellings and their independent furnishings with station yields', () => {
+    const state = createIrrigatedTrial();
+    const h = (state.homestead = newHomestead());
+    h.stops[0].visits = 3;
+    h.stops[1].visits = 1;
+    Object.assign(h.cargo, { wood: 19, seed: 18, metal: 6, ore: 4 });
+    expect(validateSnapshot(state).valid).toBe(true);
+    const plan = courtyard('compound');
+    expect(courtyardCost(plan)).toEqual({ wood: 19, metal: 4, brick: 2 });
+    expect(commitCourtyard(h, plan, project(plan), visitor)).toBe('');
+    h.studios![0].items.length = 0;
+    const store = new RecoveryStore(null);
+    const restored = store.importJson(store.exportJson(state)).snapshot?.homestead;
+    expect(restored).toEqual(JSON.parse(JSON.stringify(h)));
+    expect(restored!.studios![1].items.length).toBeGreaterThan(0);
+    expect(restored!.cargo).toMatchObject({ wood: 0, metal: 2, brick: 0 });
+  });
+
   it('rejects a blocked last component or missing supplies without charging a single part', () => {
     const h = newHomestead();
     const plan = courtyard('garden'),
