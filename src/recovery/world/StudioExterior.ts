@@ -210,6 +210,74 @@ export function exteriorSolids(d: StudioDesign): ExteriorSolid[] {
   return result;
 }
 
+const doorHalf = 0.75;
+const doorHeight = 2.55;
+const wallThickness = 0.18;
+
+/** The closed-door blocker is mounted separately, so opening it never replaces
+ * the walls or invalidates contacts with them. Forward is local +Z. */
+export function walkableDoor(d: StudioDesign): ExteriorSolid {
+  return { x: 0, y: doorHeight / 2, z: d.depth / 2 - 0.17, w: doorHalf * 2, h: doorHeight, d: wallThickness };
+}
+
+/** Split the front plane around the doorway, including the lintel above it. */
+function perimeter(w: number, depth: number, thickness: number, h: number): ExteriorSolid[] {
+  const z = (depth - thickness) / 2;
+  const wing = w / 2 - doorHalf;
+  const walls = [
+    { x: 0, y: h / 2, z: -z, w, h, d: thickness },
+    { x: 0, y: (doorHeight + h) / 2, z, w: 2 * doorHalf, h: h - doorHeight, d: thickness },
+  ];
+  for (const side of sides) {
+    walls.push(
+      { x: side * (w - thickness) / 2, y: h / 2, z: 0, w: thickness, h, d: depth - 2 * thickness },
+      { x: side * (doorHalf + wing / 2), y: h / 2, z, w: wing, h, d: thickness },
+    );
+  }
+  return walls;
+}
+
+export function walkableSolids(d: StudioDesign): ExteriorSolid[] {
+  const boxes = exteriorSolids(d);
+  if (d.kind === 'fence' || d.kind === 'gallery') return boxes;
+  const shell = boxes.shift()!;
+  boxes.push(...perimeter(shell.w, shell.d, wallThickness, shell.h));
+  // The first floor uses the terrain already verified when placing the house.
+  // The second floor and attic need actual ceilings even under pitched roofs.
+  for (let i = 1; i <= d.floors; i++) {
+    boxes.push({ x: 0, y: i * 3 - 0.07, z: 0, w: shell.w, h: 0.14, d: shell.d });
+  }
+  return boxes;
+}
+
+function doorLeaf(d: StudioDesign, side: number) {
+  const b = new PaintedBatch();
+  const [deep, mid, pale] = palettes[d.palette];
+  const x = side * (doorHalf / 2);
+  b.add('box', deep, x, doorHeight / 2, 0, doorHalf, doorHeight, 0.036);
+  b.add('box', mid, x, 1.28, 0.023, doorHalf - 0.055, 2.39, 0.019);
+  b.add('box', ink, x, 1.735, 0.035, 0.546, 0.904, 0.01);
+  b.add('box', d.lamps ? 0xffe8a6 : 0x6ca9b5, x, 1.735, 0.042, 0.445, 0.825, 0.012);
+  b.add('box', deep, x, 1.735, 0.052, 0.5, 0.06, 0.01);
+  b.add('box', pale, x, 0.64, 0.038, 0.55, 0.785, 0.02);
+  b.add('box', deep, x, 0.64, 0.05, 0.455, 0.694, 0.012);
+  b.add('round', gold, side * 0.115, 1.14, 0.047, 0.087, 0.045, 0.087, 0, pi / 2);
+  const leaf = new T.Mesh(b.bake(), new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.68 }));
+  leaf.castShadow = leaf.receiveShadow = true;
+  leaf.name = side < 0 ? 'door-left' : 'door-right';
+  leaf.userData.slide = side * doorHalf;
+  leaf.position.z = d.depth / 2 - 0.294;
+  return leaf;
+}
+
+/** The two pocket doors retract behind the trim, staying clear of furniture. */
+export function setDoorOpen(root: T.Group, fraction: number) {
+  const t = Number.isFinite(fraction) ? T.MathUtils.clamp(fraction, 0, 1) : 0;
+  for (const part of root.children) {
+    if (part.userData.slide) part.position.x = part.userData.slide * t;
+  }
+}
+
 class Exterior {
   readonly batch = new PaintedBatch();
   private readonly lit = new PaintedBatch();
@@ -217,7 +285,7 @@ class Exterior {
   private state: number;
   private hasLight = false;
 
-  constructor(private spec: StudioDesign) {
+  constructor(private spec: StudioDesign, private walkable = false) {
     this.colors = palettes[spec.palette];
     this.state = spec.seed;
   }
@@ -274,7 +342,17 @@ class Exterior {
       h: number,
       depth: number,
       angle = 0,
-    ) => stamp('box', color, x, y, z, w, h, depth, angle);
+    ) => {
+      // Clip stone courses and wainscoting at both jambs. Keep the original
+      // stamping order, including the seeded choice of each stone.
+      if (this.walkable && front && y < 0.9 && Math.abs(x) < w / 2 + doorHalf) {
+        for (const side of sides) {
+          const edge = side * x + w / 2;
+          if (edge > doorHalf)
+            stamp('box', color, side * (doorHalf + edge) / 2, y, z, edge - doorHalf, h, depth);
+        }
+      } else stamp('box', color, x, y, z, w, h, depth, angle);
+    };
     const roundel = (color: number, x: number, y: number, z: number, diameter: number, thickness: number) =>
       stamp('round', color, x, y, z, diameter, thickness, diameter, 0, pi / 2);
 
@@ -367,36 +445,47 @@ class Exterior {
     };
 
     if (front) {
-      // The closed doorway is deliberately centred on the exterior F anchor.
-      plank(dark, 0, 1.32, 0.061, 1.48, 2.64, 0.13);
-      plank(deep, 0, 1.235, 0.139, 1.227, 2.27, 0.047);
-      for (const s of sides) {
-        plank(mid, s * 0.298, 1.236, 0.169, 0.58, 2.22, 0.037);
-        plank(ink, s * 0.296, 1.666, 0.201, 0.462, 0.808, 0.035);
-        stamp('box', glass, s * 0.296, 1.666, 0.223, 0.367, 0.718, 0.022, 0, 0, true);
-        plank(deep, s * 0.296, 1.666, 0.244, 0.423, 0.064, 0.05);
-        plank(pale, s * 0.298, 0.664, 0.207, 0.46, 0.745, 0.037);
-        plank(deep, s * 0.298, 0.664, 0.228, 0.383, 0.659, 0.019);
-        roundel(gold, s * 0.101, 1.123, 0.259, 0.082, 0.085);
-        plank(honey, s * 0.671, 1.254, 0.146, 0.072, 2.486, 0.075);
+      if (this.walkable) {
+        for (const side of sides) {
+          plank(dark, side * (doorHalf + 0.05), doorHeight / 2, 0.061, 0.10, doorHeight, 0.13);
+          plank(honey, side * (doorHalf + 0.045), doorHeight / 2, 0.146, 0.071, doorHeight, 0.075);
+        }
+        plank(dark, 0, doorHeight + 0.075, 0.077, 1.70, 0.15, 0.166);
+        plank(brass, 0, doorHeight + 0.042, 0.172, 1.65, 0.026, 0.028);
+        stamp('bud', gold, 0, doorHeight + 0.105, 0.186, 0.119, 0.181, 0.067);
+      } else {
+        // The closed doorway is deliberately centred on the exterior F anchor.
+        plank(dark, 0, 1.32, 0.061, 1.48, 2.64, 0.13);
+        plank(deep, 0, 1.235, 0.139, 1.227, 2.27, 0.047);
+        for (const s of sides) {
+          plank(mid, s * 0.298, 1.236, 0.169, 0.58, 2.22, 0.037);
+          plank(ink, s * 0.296, 1.666, 0.201, 0.462, 0.808, 0.035);
+          stamp('box', glass, s * 0.296, 1.666, 0.223, 0.367, 0.718, 0.022, 0, 0, true);
+          plank(deep, s * 0.296, 1.666, 0.244, 0.423, 0.064, 0.05);
+          plank(pale, s * 0.298, 0.664, 0.207, 0.46, 0.745, 0.037);
+          plank(deep, s * 0.298, 0.664, 0.228, 0.383, 0.659, 0.019);
+          roundel(gold, s * 0.101, 1.123, 0.259, 0.082, 0.085);
+          plank(honey, s * 0.671, 1.254, 0.146, 0.072, 2.486, 0.075);
+        }
+        plank(ink, 0, 0.073, 0.149, 1.586, 0.146, 0.287);
+        plank(brass, 0, 0.145, 0.228, 1.433, 0.03, 0.144);
+        plank(ink, 0, 2.4, 0.15, 1.016, 0.326, 0.139);
+        for (const s of sides) {
+          plank(gold, s * 0.347, 2.403, 0.234, 0.167, 0.025, 0.018);
+          stamp('bud', cream, s * 0.1, 2.405, 0.253, 0.11, 0.216, 0.077, -s * 0.72);
+        }
+        stamp('bud', gold, 0, 2.418, 0.258, 0.094, 0.252, 0.087);
       }
-      plank(ink, 0, 0.073, 0.149, 1.586, 0.146, 0.287);
-      plank(brass, 0, 0.145, 0.228, 1.433, 0.03, 0.144);
-      plank(ink, 0, 2.4, 0.15, 1.016, 0.326, 0.139);
-      for (const s of sides) {
-        plank(gold, s * 0.347, 2.403, 0.234, 0.167, 0.025, 0.018);
-        stamp('bud', cream, s * 0.1, 2.405, 0.253, 0.11, 0.216, 0.077, -s * 0.72);
-      }
-      stamp('bud', gold, 0, 2.418, 0.258, 0.094, 0.252, 0.087);
       if (d.awning) {
         const aw = Math.min(span - 0.4, 2.38);
+        const lift = this.walkable ? 0.116 : 0;
         for (let i = -4; i <= 4; i++) {
           const color = i % 2 === 0 ? mid : cream;
-          stamp('box', color, (i * aw) / 9, 2.728, 0.212, aw / 9, 0.069, 0.48, 0, 0.32);
-          plank(color, (i * aw) / 9, 2.576, 0.423, aw / 9, 0.106, 0.038);
-          stamp('hex', color, (i * aw) / 9, 2.518, 0.422, aw / 9, 0.037, 0.147, 0, pi / 2);
+          stamp('box', color, (i * aw) / 9, lift + 2.728, 0.212, aw / 9, 0.069, 0.48, 0, 0.32);
+          plank(color, (i * aw) / 9, lift + 2.576, 0.423, aw / 9, 0.106, 0.038);
+          stamp('hex', color, (i * aw) / 9, lift + 2.518, 0.422, aw / 9, 0.037, 0.147, 0, pi / 2);
         }
-        plank(ink, 0, 2.824, 0.046, aw + 0.128, 0.081, 0.162);
+        plank(ink, 0, lift + 2.824, 0.046, aw + 0.128, 0.081, 0.162);
       }
     }
 
@@ -435,7 +524,13 @@ class Exterior {
     const [deep, mid, pale, plaster] = this.colors;
     const w = d.width - 0.42,
       depth = d.depth - 0.42;
-    b.add('box', d.kind === 'atelier' ? 0xabbab2 : plaster, 0, h / 2, 0, w, h, depth);
+    const color = d.kind === 'atelier' ? 0xabbab2 : plaster;
+    if (this.walkable) {
+      for (const p of perimeter(w, depth, 0.13, h))
+        b.add('box', color, p.x, p.y, p.z, p.w, p.h, p.d);
+      for (let i = 1; i <= d.floors; i++)
+        b.add('box', wood, 0, i * 3 - 0.07, 0, w, 0.14, depth);
+    } else b.add('box', color, 0, h / 2, 0, w, h, depth);
     for (let i = 0; i < d.floors; i++) {
       for (let j = 0; j < 4; j++) this.facade(j, i * 3);
       for (const sx of sides)
@@ -483,7 +578,21 @@ class Exterior {
             );
           }
         }
-      if (i || d.kind === 'lodge') {
+      if (this.walkable && (i || d.kind === 'lodge')) {
+        // A projecting belt around the slab, never a solid block at ankle height.
+        for (const [tint, height, trim, inset] of [[deep, 0.181, 0.152, 0.088], [pale, 0.238, 0.042, 0.048]]) {
+          const y = i * 3 + height;
+          const z = (d.depth - inset) / 2 - 0.1;
+          const width = d.width - inset;
+          const wing = width / 2 - doorHalf;
+          b.add('box', tint, 0, y, -z, width, trim, 0.2);
+          if (i) b.add('box', tint, 0, y, z, width, trim, 0.2);
+          for (const side of sides) {
+            if (!i) b.add('box', tint, side * (doorHalf + wing / 2), y, z, wing, trim, 0.2);
+            b.add('box', tint, side * (width / 2 - 0.1), y, 0, 0.2, trim, 2 * z - 0.2);
+          }
+        }
+      } else if (i || d.kind === 'lodge') {
         b.add('box', deep, 0, i * 3 + 0.181, 0, d.width - 0.088, 0.152, d.depth - 0.088);
         b.add('box', pale, 0, i * 3 + 0.238, 0, d.width - 0.048, 0.042, d.depth - 0.048);
       }
@@ -787,4 +896,12 @@ class Exterior {
 
 export function buildExterior(d: StudioDesign): T.Group {
   return new Exterior(d).build();
+}
+
+/** Keep workshop thumbnails batched. Only placed dwellings need moving doors. */
+export function buildWalkableExterior(d: StudioDesign): T.Group {
+  if (d.kind === 'fence' || d.kind === 'gallery') return buildExterior(d);
+  const group = new Exterior(d, true).build();
+  for (const side of sides) group.add(doorLeaf(d, side));
+  return group;
 }
