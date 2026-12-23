@@ -156,7 +156,7 @@ function doorway(b: PaintedBatch, light: PaintedBatch, theme: Theme, lamps: bool
   b.add('box', oak, 0, .035, .229, 1.636, .07, .204);
 }
 
-function panel(d: StudioDesign, level: number, side: number) {
+function panel(d: StudioDesign, level: number, side: number, open = false) {
   const b = new PaintedBatch(), light = new PaintedBatch(), root = new T.Group();
   const w = (side % 2 ? d.depth : d.width) + .25, distance = (side % 2 ? d.width : d.depth) / 2;
   const theme = themes[d.palette], seed = d.seed + 31 * side + 17 * level;
@@ -165,25 +165,43 @@ function panel(d: StudioDesign, level: number, side: number) {
   root.userData.wall = side;
   root.rotation.y = yaw + Math.PI;
   root.position.set(Math.sin(yaw) * distance, 0, Math.cos(yaw) * distance);
-  b.add('box', theme.wall, 0, 1.4, -.085, w + .001, 2.8, .17);
-  b.add('box', theme.trim, 0, .381, .015, w, .762, .03);
+  // In the live house all low trim and planks stop at each jamb. Opening
+  // the door should expose the actual exterior from either side of the sill.
+  const gap = open ? .75 : 0;
+  function rail(color: number, y: number, z: number, height: number, depth: number) {
+    if (!open || y - height / 2 >= 2.55) b.add('box', color, 0, y, z, w, height, depth);
+    else {
+      const part = w / 2 - gap;
+      for (const sign of sides)
+        b.add('box', color, sign * (gap + part / 2), y, z, part, height, depth);
+    }
+  }
+  rail(theme.wall, 1.4, -.085, 2.8, .17);
+  rail(theme.trim, .381, .015, .762, .03);
+  if (open) {
+    b.add('box', theme.wall, 0, 2.675, -.085, 1.5, .25, .17);
+    b.add('box', oak, 0, 2.595, -.015, 1.72, .09, .46);
+    for (const sign of sides)
+      b.add('box', nut, sign * .805, 1.275, -.015, .11, 2.55, .46);
+  }
   const count = Math.ceil(w / .48);
   for (let i = 0; i < count; i++) {
     const x = w * ((i + .5) / count - .5);
+    if (open && Math.abs(x) - w / count / 2 < gap) continue;
     b.add('box', theme.cloth, x, .402, .034, w / count - .017, .612, .019);
     b.add('box', theme.trim, x, .402, .048, w / count - .074, .548, .015);
   }
   for (const [height, color, thickness, depth] of [
     [.077, nut, .154, .122], [.151, oak, .044, .136], [.73, nut, .081, .124],
     [.796, birch, .042, .141], [2.61, cedar, .069, .11], [2.712, nut, .153, .093],
-  ]) b.add('box', color, 0, height, -.016, w, thickness, depth * 2);
+  ]) rail(color, height, -.016, thickness, depth * 2);
   b.add('box', oak, 0, 2.764, -.063, side % 2 ? w + .15 : w - .144, .072, .296);
   for (const sign of sides) {
     b.add('box', nut, sign * (w / 2 + .04), 1.387, -.028, .179, 2.774, .213);
     b.add('box', oak, sign * (w / 2 - .044), 1.375, .07, .076, 2.75, .042);
     b.add('box', brass, sign * (w / 2 - .046), .825, .074, .089, .079, .061);
   }
-  if (!side) doorway(b, light, theme, d.lamps);
+  if (!side && !open) doorway(b, light, theme, d.lamps);
   if (side === 2 || side === 3) {
     const windows = Math.max(1, Math.min(d.windows, Math.floor(w / 1.75)));
     const bay = w / windows;
@@ -229,7 +247,7 @@ function panel(d: StudioDesign, level: number, side: number) {
   return root;
 }
 
-export function buildInterior(d: StudioDesign, level: number) {
+export function buildInterior(d: StudioDesign, level: number, open = false) {
   const root = new T.Group();
   root.name = 'studio-room-' + level;
   const b = new PaintedBatch(), w = d.width, depth = d.depth;
@@ -268,7 +286,7 @@ export function buildInterior(d: StudioDesign, level: number) {
     color.setXYZ(i, color.getX(i) * (shade + sun), color.getY(i) * (shade + sun * .91),
       color.getZ(i) * (shade + sun * .55));
   }
-  for (let i = 0; i < 4; i++) root.add(panel(d, level, i));
+  for (let i = 0; i < 4; i++) root.add(panel(d, level, i, open && i === 0 && level === 0));
   return root;
 }
 

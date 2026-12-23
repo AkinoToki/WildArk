@@ -60,3 +60,23 @@ describe('Studio room diorama', () => {
     expect(floor(1)).not.toEqual(floor(0));
   });
 });
+
+describe('Walk-through interior', () => {
+  it('clears the door leaf, panels, skirting and sill but retains the frame and upper-storey wall', () => {
+    const d = { ...preset(), floors: 2 as const };
+    function hits(open: boolean, level = 0) {
+      const front = buildInterior(d, level, open).getObjectByName('wall-0')!;
+      front.updateMatrixWorld(true);
+      return (x: number, y: number) => new T.Raycaster(new T.Vector3(x, y, 0), new T.Vector3(0, 0, 1))
+        .intersectObject(front).length > 0;
+    }
+    const through = hits(true);
+    for (const x of [-.74, 0, .74])
+      for (const y of [.018, .16, .43, .75, 1.0, 1.5, 2.23, 2.54]) expect(through(x, y)).toBe(false);
+    expect(through(-.8, .94)).toBe(true);
+    expect(through(.8, .94)).toBe(true);
+    expect(through(.43, 2.67)).toBe(true);
+    expect(hits(false)(0, 1.5)).toBe(true);
+    expect(hits(true, 1)(0, 1.5)).toBe(true);
+  });
+});
