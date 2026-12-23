@@ -1,3 +1,4 @@
+import { hasStairs, studioStairs, inStairwell } from '../sim/studioStairs';
 import { courtyardModel } from '../world/Courtyard';
 import type { Courtyard } from '../sim/courtyard';
 import * as T from 'three';
@@ -145,7 +146,10 @@ export class StudioStage {
   private addHero() {
     const a = clone(this.hero);
     const door = roomDoor(this.design!);
-    a.position.set(door.x, 0, door.z - 0.85);
+    if (this.level && hasStairs(this.design!)) {
+      const { a: halfWidth, cz, endX } = studioStairs(this.design!);
+      a.position.set((endX - halfWidth + 0.26) / 2, 0, cz);
+    } else a.position.set(door.x, 0, door.z - 0.85);
     a.rotation.set(0, Math.PI * 0.86, 0);
     a.visible = true;
     a.scale.setScalar(0.88);
@@ -154,7 +158,7 @@ export class StudioStage {
   }
   private passable(x: number, z: number) {
     const d = this.design!;
-    if (!roomContains(d, x, z, 0.35)) return false;
+    if (!roomContains(d, x, z, 0.35) || (hasStairs(d) && inStairwell(d, x, z, 0.32))) return false;
     return !this.layout.some((f) => {
       if (f.level !== this.level || f.kind === 'rug') return false;
       const s = furnitureSize(f);

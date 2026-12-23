@@ -32,7 +32,7 @@ import {
 } from '../sim/studio';
 import { kitRooms, furnishKitRoom } from '../sim/kitRoom';
 import { type HomesteadScene, snap } from '../world/HomesteadScene';
-import { coversVisitor, inHome } from '../world/HomePassage';
+import { coversVisitor, inHome, homeLevel } from '../world/HomePassage';
 import { studioPathZ } from '../world/StudioExterior';
 import { StudioStage } from './StudioStage';
 import { alternatives, DraftHistory, makeDraft, parseDraft, type Draft } from './StudioDraft';
@@ -251,7 +251,7 @@ export class StudioDesk {
     this.original ??= this.draft;
     this.target = s;
     this.mode = edit ? 'room' : 'walk';
-    this.level = 0;
+    this.level = edit ? homeLevel(s, this.feet) : 0;
     this.history.reset({ design: s.design, items: s.items });
     this.stage.resetCamera(true);
     this.paint();
@@ -373,7 +373,7 @@ export class StudioDesk {
         : '';
     if (this.mode === 'walk')
       return `<div class="st-section">${floors}<h3>${this.target ? '回到家中' : '室内预览'}</h3>
-      <p>W A S D 或方向键移动，拖动场景环绕视角。</p>
+      <p>W A S D 或方向键移动，拖动场景环绕视角。${this.d.floors === 2 ? '预览可点楼层切换，返回世界后可沿楼梯行走。' : ''}</p>
       <div class="st-pad">${['KeyW', 'KeyA', 'KeyS', 'KeyD'].map((key, i) => `<button data-step="${key}" aria-label="${['前', '左', '后', '右'][i]}移">${'↑←↓→'[i]}</button>`).join('')}</div></div>`;
     return `<div class="st-section">${floors}<div class="st-row"><strong>配套家具</strong><small>${count} / ${itemLimit} 件</small></div>
       <div class="st-catalogue st-props">${(Object.keys(furniture) as FurnitureKind[]).map((k) => `<button data-st="item:${k}" aria-pressed="${this.held?.kind === k}"><img alt="" src="${this.stage.thumb(k)}"><span>${furniture[k].name}</span></button>`).join('')}</div>
@@ -509,7 +509,7 @@ export class StudioDesk {
                   legacy = id >= 1000;
                 const near =
                   flat(this.feet, s.at) <= reach(this.h) &&
-                  Math.abs(this.feet.y - s.at.y) <= (legacy ? 4 : 2);
+                  (inHome(s, this.feet) || Math.abs(this.feet.y - s.at.y) <= (legacy ? 4 : 2));
                 return `<div class="st-home"><img src="${this.stage.thumb(s.design)}" alt=""><div><b>${studioName(s)}</b><small>${flat(this.feet, s.at).toFixed(1)} m　${legacy ? '房屋拼装' : describe(studioCost(s.design))}</small></div>
         <div class="st-row">${legacy ? '' : btn('copy:' + id, '套用')}${enclosed(s.design) ? btn('visit:' + id, '入室', true, !near) : ''}
         ${legacy ? '' : btn('remove:' + id, this.confirmId === id ? '确认拆除' : '拆除', undefined, !near)}</div></div>`;

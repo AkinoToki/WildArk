@@ -1,4 +1,4 @@
-import { DoorWalk, inHome, nearEntrance } from './HomePassage';
+import { DoorWalk, StairWalk, stairAction, homeLevel, inHome, nearEntrance } from './HomePassage';
 import type { InputSnapshot } from '../../core/InputManager';
 import { enclosed, templates } from '../sim/studio';
 import { FlightWatch } from '../view/FlightWatch';
@@ -43,15 +43,24 @@ function fieldHint(p: Piece, h: HomesteadState) {
   switch (p.kind) {
     case 'plot': {
       const at = p.at!;
-      const irrigated = fedByLake(h,p);
-      const pollinating = successionPollinates(h,at) ||
-        h.pieces.some(f => f.kind==='flowers' && f.at && within(f.at,at,coverage.flowers));
-      const source = p.waterMl ? '土壤储水 ' + p.waterMl + ' mL'
-        : irrigated ? (onSilt(at) ? '桥下引渠供水' : '寒湖供水') : '可手浇、集水或等雨';
+      const irrigated = fedByLake(h, p);
+      const pollinating =
+        successionPollinates(h, at) ||
+        h.pieces.some((f) => f.kind === 'flowers' && f.at && within(f.at, at, coverage.flowers));
+      const source = p.waterMl
+        ? '土壤储水 ' + p.waterMl + ' mL'
+        : irrigated
+          ? onSilt(at)
+            ? '桥下引渠供水'
+            : '寒湖供水'
+          : '可手浇、集水或等雨';
       return growth === 2
-        ? ['F　收割谷物', p.pollinated >= harvestTicks/2 ? '授粉丰收 · 谷物 ×4' : '谷物 ×2 · 留根再生']
+        ? ['F　收割谷物', p.pollinated >= harvestTicks / 2 ? '授粉丰收 · 谷物 ×4' : '谷物 ×2 · 留根再生']
         : [
-            (irrigated ? '高畦农田' : 'F　浇水') + '　·　生长 ' + Math.floor(100*p.growth/harvestTicks) + '%',
+            (irrigated ? '高畦农田' : 'F　浇水') +
+              '　·　生长 ' +
+              Math.floor((100 * p.growth) / harvestTicks) +
+              '%',
             source + (pollinating ? '　·　授粉中' : '　·　五米内种花') + (p.boost ? '　催长中' : ''),
           ];
     }
@@ -162,7 +171,7 @@ export class FieldCamps {
       this.tick = this.controller.state.header.tick;
     }
   }
-  private walk?: DoorWalk;
+  private walk?: DoorWalk | StairWalk;
   get currentHome() {
     return (
       this.desk.h.studios?.find((s) => enclosed(s.design) && inHome(s, this.player.position)) ??
@@ -186,7 +195,11 @@ export class FieldCamps {
     return input;
   }
   homeView(dt: number) {
-    return this.scene.homeFrame(this.player, dt, this.walk?.home.id);
+    return this.scene.homeFrame(
+      this.player,
+      dt,
+      this.walk instanceof DoorWalk ? this.walk.home.id : undefined,
+    );
   }
   grow(point: Vec3Like, r: number) {
     if (encourage(this.desk.h, point, r)) this.log('生息 · 枝芽和幼穗加速生长');
@@ -225,13 +238,24 @@ export class FieldCamps {
       const index = stations.findIndex((s) => within(s, feet, 3));
       if (home) {
         const name = home.design.kitPlan ? 'L 形居室' : templates[home.design.kind];
-        if (this.walk) {
+        const stairs = interior && stairAction(home, feet);
+        if (this.walk instanceof StairWalk) {
+          this.prompt(this.walk.descending ? '下楼 · 前往一层' : '上楼 · 前往二层', 'WASD 接管移动');
+        } else if (this.walk) {
           this.prompt(this.walk.leaving ? '走出' + name : '进入' + name, 'WASD 接管移动');
+        } else if (stairs) {
+          this.prompt(stairs === 'up' ? 'F　上楼 · 一层' : 'F　下楼 · 二层', '沿扶手行走　·　I 布置家具');
+          if (pressed) {
+            this.walk = new StairWalk(home, stairs === 'down');
+            this.player.sound.playUiSwitch();
+          }
         } else if (nearEntrance(home, feet)) {
           this.prompt(
             interior ? 'F　出门 · ' + name : 'F　进入' + name,
             interior
-              ? 'I　布置家具　·　也可直接走出'
+              ? home.design.floors === 2
+                ? '向门内右手边走到楼梯　·　I 布置'
+                : 'I　布置家具　·　也可直接走出'
               : home.design.kitPlan
                 ? '主门　·　也可直接走入'
                 : '自动门　·　也可直接走入',
@@ -240,6 +264,11 @@ export class FieldCamps {
             this.walk = new DoorWalk(home, !!interior);
             this.player.sound.playUiSwitch();
           }
+        } else if (interior && home.design.floors === 2) {
+          this.prompt(
+            (homeLevel(home, feet) ? '二层' : '一层') + '　·　' + name,
+            'I 布置家具　·　楼梯口按 F 或直接走',
+          );
         } else if (interior) {
           this.prompt('室内　·　' + name, 'I　布置家具　·　走到门边离开');
         }
