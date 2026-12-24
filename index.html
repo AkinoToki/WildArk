@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%2314171f'/%3E%3Cpolygon points='16,4 28,16 16,28 4,16' fill='%230ea5e9' stroke='%23facc15' stroke-width='2'/%3E%3C/svg%3E" />
-    <title>WildArk R36 — 给旧城留一盏灯</title>
+    <title>WildArk R40 — 冰岸回电与南风塔</title>
     <style>
       #wa-fault {box-sizing:border-box;width:min(92vw,460px);padding:26px;border:0;border-top:4px solid #ffe800;
         background:#121c21;color:#f1fbfa;font:15px/1.6 Arial,"Noto Sans CJK SC",sans-serif;box-shadow:0 24px 80px #00181e52}
@@ -37,8 +37,8 @@
           const panel = document.getElementById('wa-fault');
           panel.querySelector('h1').textContent = hints[code][0];
           panel.querySelector('p').textContent = hints[code][1];
-          const diagnostic = 'WildArk R36 / ' + code + ' / ' + location.protocol + ' / ' + (navigator.onLine ? 'online' : 'offline');
-          panel.querySelector('small').textContent = 'WILDARK   R36   /   ' + code.toUpperCase();
+          const diagnostic = 'WildArk R40 / ' + code + ' / ' + location.protocol + ' / ' + (navigator.onLine ? 'online' : 'offline');
+          panel.querySelector('small').textContent = 'WILDARK   R40   /   ' + code.toUpperCase();
           panel.querySelector('output').textContent = '';
           panel.querySelector('[data-retry]').onclick = () => location.reload();
           panel.querySelector('[data-copy]').onclick = async () => {

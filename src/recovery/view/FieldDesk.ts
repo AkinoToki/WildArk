@@ -1,4 +1,6 @@
 import { studioDoor } from '../sim/studio';
+import { fieldBrief, fieldMarks } from './FieldBrief';
+import type { Outing } from '../sim/expedition';
 import { houseBook, householdBar, occupiedRoom } from './HouseBook';
 import { collectReceipt, dispatchWork, redeemLunch } from '../sim/guestWork';
 import { requests, type Request } from '../sim/neighborhood';
@@ -111,6 +113,7 @@ export class FieldDesk {
   private lastAction?: ReturnType<typeof setTimeout>;
   onToggle?: (opened: boolean) => void;
   onEdit?: () => void;
+  onOuting?:(target?:Outing)=>void;
   onWindowTrack?: () => void;
   trackWindow(plan:WindowPlan=this.h.windowRoute??'garden') {
     if (this.controller.inTrial || this.h.stops[1].restored) return;
@@ -210,7 +213,7 @@ export class FieldDesk {
     });
     ui.addEventListener('click', (e) => {
       const target = (e.target as Element).closest<HTMLElement>(
-        '[data-book],[data-window],[data-mode],[data-do],[data-level],[data-part],[data-kit],[data-pin],[data-trade],[data-travel]',
+        '[data-outing],[data-book],[data-window],[data-mode],[data-do],[data-level],[data-part],[data-kit],[data-pin],[data-trade],[data-travel]',
       );
       if (target) this.action(target.dataset);
     });
@@ -465,6 +468,11 @@ export class FieldDesk {
     this.panel.querySelector<HTMLButtonElement>(this.confirmOrder?'[data-book=cancel]':'[data-book=map]')?.focus({preventScroll:true});
   }
   private action(d: DOMStringMap) {
+    if((d.outing==='relay'||d.outing==='ember')&&!this.controller.inTrial&&this.mode==='atlas'){
+      const job=d.outing as Outing;
+      this.onOuting?.(this.controller.state.expedition?.track===job?undefined:job);
+      return this.close();
+    }
     if(d.book)return this.householdAction(d.book);
     if (d.window && !this.controller.inTrial) {
       const cmd=d.window;
@@ -602,7 +610,7 @@ export class FieldDesk {
     } else {
       this.el('.field-paper').innerHTML =
         this.mode === 'atlas'
-          ? (this.controller.inTrial?'':householdBar(this.controller.state)+windowLetter(this.controller.state,this.h,this.feet))+atlas(this.h, this.feet, this.pin)
+          ? (this.controller.inTrial?'':householdBar(this.controller.state)+windowLetter(this.controller.state,this.h,this.feet)+fieldBrief(this.controller.state))+atlas(this.h, this.feet, this.pin, this.controller.inTrial?'':fieldMarks(this.controller.state))
           : tradePanel(this.controller.state, this.h, this.feet);
     }
   }

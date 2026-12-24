@@ -60,7 +60,7 @@ export class HighlandHud {
 
   update(state:RouteState, player:PlayerController, tracking:Tracking, visible:boolean) {
     const { trials } = state;
-    const progress = '信标复苏 '+[trials.lake,trials.rift,trials.tower].filter(Boolean).length+'/3';
+    const progress = '信标复苏 '+[trials.lake,trials.rift,trials.tower,state.ember?.done].filter(Boolean).length+(state.ember?'/4':'/3');
     if (this.progress.textContent !== progress) this.progress.textContent = progress;
     this.activeStop=undefined;
     if (!visible || player.hp<=0 || player.locomotion==='defeated') {

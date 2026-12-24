@@ -155,7 +155,9 @@ export class MinePanel {
     const goal=on?'D 货梯已通电':c.open?'去 H 手动复位':n>=2?'检修桥展开中，关闭井图后继续':'任选两站接通检修桥';
     const target=route?(auto?'自动　':'追踪　')+destinations[route.target]:'暂无通路';
     const length=route?route.arrived?'已到达':'约 '+Math.round(route.distance)+' m':'';
-    const note=n===3?ending:on?'沿指引乘梯回站，或补齐最后一条记录。'
+    const note=!this.recovery.inTrial&&s.expedition?.track==='relay'?
+      (on?(s.expedition.shore?'冰岸回电 · 双端已通电':'冰岸回电 · 乘 D 货梯回站，去寒湖北岸'):'冰岸回电 · 任意两站后去 H 复位'):
+      n===3?ending:on?'沿指引乘梯回站，或补齐最后一条记录。'
       :c.open?'从 B 或 F 过桥，在中央检修台按 F 复位。'
       :n>=2?'井图打开时，桥面与机关暂停。':'沿黄色线路步行。架空平台与下层梯廊不相通。';
     this.map.innerHTML='<article><header><h2><em>04</em>深井检修图</h2><span>'+goal+'</span></header>'+
@@ -163,7 +165,7 @@ export class MinePanel {
       '<div class="wm-selection"><kbd>←</kbd><kbd>→</kbd> 切换目的地 <b>'+target+'</b><span>'+length+'</span></div></div>'+
       '<div class="wm-list"><h3>当班记录　'+n+' / 3</h3><ul>'+items.join('')+'</ul></div></div>'+
       '<div class="wm-key"><b>◆</b> '+areaNames[a]+'　'+p.y.toFixed(1)+' m　 ·　'+(c.open?'B — H — F 已贯通':'虚线为待接通桥段')+'</div>'+
-      '<footer><div>'+note+'</div>'+(n<3?'<kbd>空格　'+(this.reveal?'收起解法':'查看解法')+'</kbd>':'')+'<kbd>5　返回</kbd></footer></article>';
+      '<footer><div>'+note+'</div>'+(!this.recovery.inTrial&&!(on&&s.expedition?.shore)?'<kbd>F　'+(s.expedition?.track==='relay'?'取消追踪':'冰岸回电')+'</kbd>':'')+(n<3?'<kbd>空格　'+(this.reveal?'收起解法':'查看解法')+'</kbd>':'')+'<kbd>5　返回</kbd></footer></article>';
     this.map.hidden=false;
   }
 }

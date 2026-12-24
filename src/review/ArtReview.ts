@@ -11,6 +11,7 @@ import { ruinVistas, vistas, type Frame } from '../visuals/VistaCamera';
 import type { RecoveryController } from '../recovery/world/RecoveryController';
 import { createFactoryState,deployStarterLine,deployTwinLines,placeMachine,stepFactory } from '../recovery/sim/factory';
 import { createRecoveryWorld,stepRecovery } from '../recovery/sim/engine';
+import { releaseTour, tourPower } from './ReleaseTour';
 import { reviewSky } from './reviewSky';
 interface Context {
   recovery:RecoveryController;
@@ -234,7 +235,7 @@ export function mountReview(ctx:Context) {
   const {renderer,settings,player,camera,hud,step}=ctx;
   const canvas=renderer.domElement;
   renderer.info.autoReset=false;
-  const shots:Record<string,Frame>={...extra};
+  const shots:Record<string,Frame>={...extra,...releaseTour};
   vistas.forEach(({near,far},i)=>{ shots[String(i+1)]=near;shots[(i+1)+'f']=far; });
   ruinVistas.forEach(({near,far},i)=>{ shots['r'+(i+1)]=near;shots['r'+(i+1)+'f']=far; });
   shots.service1=shots.service2=shots.service0;
@@ -274,6 +275,14 @@ export function mountReview(ctx:Context) {
   }
   const review={
     ready:ctx.ready,
+    tour(live:boolean) {
+      const state=tourPower(live);
+      ctx.recovery.yard.update(state,.1,3,stepRecovery(state).pumpedMl);
+      const mine=ctx.recovery.bridge.deep;
+      if(!mine)throw Error('Review mine failed to load');
+      mine.annex.show(state);
+      return Object.keys(releaseTour);
+    },
     // Fixed cameras for checking visibility through the two east portals.
     // Override only the camera in a normal frame, without teleporting the player.
     mineSurvey(eye:[number,number,number],target:[number,number,number]){

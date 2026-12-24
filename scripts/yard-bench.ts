@@ -52,3 +52,44 @@ for (const count of [1, 2, studioLimit]) {
   });
   p.world.free();
 }
+
+// Measure redecoration separately from steady-state updates. Run with
+// node --expose-gc node_modules/vite-node/vite-node.mjs scripts/yard-bench.ts
+// for a post-collection CPU heap sample. No driver or GPU usage is inferred.
+{
+  const physics = new PhysicsWorld(new Scene(), {
+    onReactionLog() {}, onFloatingNumber() {}, onSound() {}, onSpRefill() {},
+  });
+  await physics.init();
+  try {
+    const h = createHomeTrial('home').homestead!;
+    const scene = new HomesteadScene(physics);
+    const current = h.studios![0];
+    const base = structuredClone(current.items);
+    const hero = {position:new Vector3(),camera:new PerspectiveCamera(),yaw:0,pitch:0};
+    const animate = () => { for(let i=0;i<12;i++)scene.homeFrame(hero,.1); };
+    const sample = () => {
+      let nodes=0;
+      physics.scene.traverse(()=>nodes++);
+      return {nodes, bodies:physics.world.bodies.len(), colliders:physics.world.colliders.len()};
+    };
+    function visit() {
+      hero.position.set(current.at.x,current.at.y+.18,current.at.z);
+      animate();
+      assert.ok(physics.scene.getObjectByName('实景室内 '+current.id));
+      current.items = base.slice(1);
+      scene.sync(h);animate();
+      current.items = base.slice();
+      scene.sync(h);animate();
+      hero.position.set(-25,0,46);animate();
+      return sample();
+    }
+    scene.sync(h);visit();
+    const before=visit();
+    globalThis.gc?.();
+    const heap=process.memoryUsage().heapUsed;
+    for(let n=0;n<30;n++)assert.deepEqual(visit(),before);
+    globalThis.gc?.();
+    console.log('30 rebuilds', {before,after:sample(),gc:!!globalThis.gc,heap,finalHeap:process.memoryUsage().heapUsed});
+  } finally {physics.world.free();}
+}

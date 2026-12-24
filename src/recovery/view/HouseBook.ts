@@ -48,7 +48,7 @@ export function houseBook(s:RecoverySnapshot,feet:Vec3Like,kit:readonly StudioHo
   const buff=[benefits(n),s.ecology?.buffTicks?'行粮 +15% · '+Math.ceil(s.ecology.buffTicks/10)+'秒':'',
     home?.rain?.bath?.freshTicks?'清爽 · '+Math.ceil(home.rain.bath.freshTicks/10)+'秒':''].filter(Boolean).join('　');
   return `<section class="wa-house-book">
-    <div class="wa-book-title"><div><small>WILDARK　/　HOME　 36</small><h2>家事簿</h2></div>
+    <div class="wa-book-title"><div><small>WILDARK　/　HOME　 40</small><h2>家事簿</h2></div>
     <strong>邻里券　${credit(n)}</strong>${key('map','‹ 踏勘地图')}</div>
     ${receipt?`<div class="wa-receipt"><b>${requests[receipt.kind].title}</b>
       ${wait?'配送还需 '+Math.ceil(wait/10)+' 秒 · 退出菜单继续计时':'回执已送到 · 邻里券 +'+requests[receipt.kind].points}

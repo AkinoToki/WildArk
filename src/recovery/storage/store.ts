@@ -1,5 +1,6 @@
 import { fitLegacyStairs } from '../sim/studio';
 import { hasStairs } from '../sim/studioStairs';
+import { connected, validOuting } from '../sim/expedition';
 import { canResetMine } from '../sim/mineCircuit';
 import trialData from '../../../data/recovery/irrigated-trial.json';
 import { computeSeedbedStage, createEcologyState } from '../sim/ecology';
@@ -90,6 +91,7 @@ export function validateSnapshot(raw: unknown): {
   for (const k of ['brake04','drain04','power04']) {
     if (raw[k] !== undefined && typeof raw[k] !== 'boolean') return {valid:false,error:'深井机关状态无效'};
   }
+  if (!validOuting(raw.expedition)) return {valid:false,error:'外勤记录无效'};
   if (raw.power04 && !canResetMine(raw)) return {valid:false,error:'深井联锁缺少两个独立的确认信号'};
   const header = raw.header;
   if (typeof header.schemaVersion !== 'number' || !Number.isSafeInteger(header.schemaVersion)) {
@@ -240,6 +242,7 @@ export function validateSnapshot(raw: unknown): {
 
   try {
     const snapshot = raw as unknown as RecoverySnapshot;
+    if (snapshot.expedition?.beacon==='guide'&&!connected(snapshot)) return {valid:false,error:'风塔缺少深井联络'};
     if (!validateHomestead(snapshot)) return { valid: false, error: '野外建造位置或物资校验失败' };
     const audit = verifyConservation(snapshot);
     if (!audit.ok) {

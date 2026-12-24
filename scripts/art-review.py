@@ -20,10 +20,23 @@ WALK = ((76, 18, 0, 24), (76, 15, 0, 24), (76, 12, 0, 24),
 
 def capture(page, args, out):
     page.wait_for_function('()=>window.waReview?.ready()')
+    if args.tour:
+        # Headless shells can render DOM text but silently drop every
+        # canvas label. Check the exact fallback family used by 04.
+        width = page.evaluate('''()=>{
+          const c=document.createElement('canvas').getContext('2d');
+          c.font='bold 54px sans-serif';
+          return c.measureText('井心复位 04').width;
+        }''')
+        if width <= 0:
+            raise RuntimeError('Canvas text is unavailable. Check the Chromium fontconfig and CJK fonts.')
     size = page.evaluate('opts=>waReview.setup(...opts)',[args.time,args.weather,args.gi])
     if size != [args.width,args.height]:
         raise RuntimeError(f'Render size mismatch: {size}')
-    cases = [(v,v) for v in args.views.split(',') if v]
+    views = args.views.split(',')
+    if args.tour:
+        views = page.evaluate('live=>waReview.tour(live)', args.tour=='on')
+    cases = [(v,v) for v in views if v]
     if args.walk:
         cases.extend((f'walk{i+1}',','.join(map(str,row))) for i,row in enumerate(WALK))
     if not cases:
@@ -49,6 +62,8 @@ def capture(page, args, out):
 
 def compare(run, out, previous):
     other = json.loads((previous/'metrics.json').read_text())
+    if run.get('tour')!=other.get('tour'):
+        raise ValueError('Use the same tour and power state for performance comparisons.')
     if run['conditions']!=other['conditions']:
         raise ValueError('Capture conditions differ. Match size, time, weather, sample count and GI+.')
     if run['browser']!=other['browser']:
@@ -97,6 +112,7 @@ def main():
     parser.add_argument('--compare',type=Path)
     parser.add_argument('--album',help='Comma-separated subset of captured views for compare.html')
     parser.add_argument('--views',default='1,2,3,4,4f,5,6,7,7f,8,8f,9,9f,window,roof')
+    parser.add_argument('--tour',choices=['on','off'],help='Five fixed release shots. Switch the 07 pump and 04 interlock together.')
     parser.add_argument('--walk',action='store_true')
     parser.add_argument('--width',type=int,default=960)
     parser.add_argument('--height',type=int,default=540)
@@ -107,6 +123,8 @@ def main():
     parser.add_argument('--software',action='store_true')
     parser.add_argument('--samples',type=int,default=0)
     args=parser.parse_args()
+    if args.tour and args.walk:
+        parser.error('Tour and walking series use separate camera rigs.')
     if args.album and not args.compare:
         parser.error('--album requires a baseline folder via --compare')
     if args.samples<0 or args.width<1 or args.height<1:
@@ -147,7 +165,7 @@ def main():
                 data=capture(page,args,args.out)
                 if errors: raise RuntimeError(errors)
                 run={'conditions':{k:vars(args)[k] for k in ('width','height','time','weather','gi','software','samples')},
-                     'browser':browser.version,'city':args.city,'frames':data}
+                     'browser':browser.version,'city':args.city,'tour':args.tour,'frames':data}
             finally: browser.close()
         if args.compare: compare(run,args.out,args.compare)
         (args.out/'metrics.json').write_text(json.dumps(run,indent=2)+'\n')

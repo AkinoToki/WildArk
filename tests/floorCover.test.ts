@@ -49,3 +49,27 @@ it('clears a saved home when nested street plants stream in later, even when cul
   cover.sync();
   for (const bed of [grass, flowers]) expect(bed.instanceMatrix.array[13]).toBe(.25);
 });
+
+it('does not upload an unchanged bed when footprints overlap or a distant house changes', () => {
+  const group = new Group();
+  const plants = new InstancedMesh(new BoxGeometry(), new MeshBasicMaterial(), 3);
+  plants.userData.groundPlant = true;
+  for (const [i, x] of [-6.1, -5.9, 7].entries())
+    plants.setMatrixAt(i, new Matrix4().makeTranslation(x, i + .25, -6));
+  group.add(plants);
+  const cover = new FloorCover(group);
+  const a = {id: 1, design: preset(), items: [], at: {x: -6, y: 0, z: -6, turn: 0}};
+  const b = {...a, id: 2, at: {...a.at, x: -5}};
+  const c = {...a, id: 3, at: {...a.at, x: 107}};
+  const heights = () => [0,1,2].map(i=>plants.instanceMatrix.array[i*16+13]);
+  cover.sync([a]);
+  expect(heights()).toEqual([-1000, -1000, 2.25]);
+  const version = plants.instanceMatrix.version;
+  cover.sync([a,b,c]);
+  cover.sync([b]);
+  expect(plants.instanceMatrix.version).toBe(version);
+  expect(heights()).toEqual([-1000, -1000, 2.25]);
+  cover.sync([c]);
+  expect(heights()).toEqual([.25, 1.25, 2.25]);
+  expect(plants.instanceMatrix.version).toBe(version+1);
+});

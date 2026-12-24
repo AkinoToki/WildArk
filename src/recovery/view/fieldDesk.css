@@ -792,3 +792,10 @@
 .wa-house-book .wa-lock div {margin-top:10px}
 .wa-fielddesk .field-paper button.highlight {background:#ffdc72;color:#172427}
 @media(max-width:810px){.wa-book-grid {grid-template-columns:1fr}.wa-house-book .speaking {order:-1}.wa-house-book article {padding:12px 15px}.wa-house-book {font-size:13px}}
+
+.wa-outing {position:absolute;left:50%;bottom:28%;transform:translateX(-50%);background:#101f26eb;color:#f9efd9;border-left:3px solid #ffc860;font:600 15px/1.5 var(--font-ui);padding:9px 16px;max-width:80%;pointer-events:none}
+.wa-outings {display:flex;gap:10px;flex-wrap:wrap;max-width:1290px;margin:8px auto 12px}
+.wa-outings>div {flex:1 1 340px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:8px 14px;background:#213337;border-left:3px solid #efb965;color:#ffde95}
+.wa-outings span {font-size:13px;color:#d5e3e3}
+.wa-outings strong,.wa-outings button {margin-left:auto}
+.wa-outings strong {color:#91f3c9}

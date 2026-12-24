@@ -37,10 +37,10 @@ export function mountRoutes(panel:HTMLElement, select:(id:Tracking)=>void) {
     const t = state.trials;
     nav.scrollTop=0;
     nav.querySelector('.wa-east-route')!.innerHTML=state.east ? lineMap(state.east,feet,state.trail,mode==='passage') : '';
-    nav.querySelector('span')!.textContent = '本次信标　'+[t.lake,t.rift,t.tower].filter(Boolean).length+' / 3';
+    nav.querySelector('span')!.textContent = '信标　'+[t.lake,t.rift,t.tower,state.ember?.done].filter(Boolean).length+' / '+(state.ember?4:3);
     const priority=(id:Stop)=>id===current?0:id==='window'?1:2;
     nav.querySelector('.wa-routes')!.innerHTML = ids.filter(id=>
-      (id!=='window'||state.window) && (id!=='garden'||state.recovery?.done)
+      (id!=='ember'||state.ember) && (id!=='relay'||state.relay) && (id!=='window'||state.window) && (id!=='garden'||state.recovery?.done)
     ).sort((a,b)=>priority(a)-priority(b)).map(id=>{
       const stop = waypoint(id,state,feet);
       const dist = routeReading(feet,stop.point,0).distance;

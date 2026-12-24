@@ -70,7 +70,7 @@ export class TitleDesk {
           <path fill="currentColor" d="M0 30 14 4l4 7L8 30zm11 0L26 2l12 28h-8l-5-13-7 13z"/>
           <path fill="#ffdf00" d="M21 30l4-7 3 7z"/>
         </svg>
-        <span>PRTS <i></i> FIELD LAB</span><b class="wa-version">R36</b>
+        <span>PRTS <i></i> FIELD LAB</span><b class="wa-version">R40</b>
       </div>
       <section class="wa-title-panel" aria-label="选择模式">
         <h1 class="wa-logo" aria-label="WildArk">${wordmark}</h1>
@@ -86,7 +86,7 @@ export class TitleDesk {
         <div data-mode="field">${icon('M7 3h10m-7 0v7l-6 9 1 2h14l1-2-6-9V3M8 14h8')}
           实验发现 <b>${discoveries}<small> / ${experimentCount}</small></b></div>
         <div data-mode="lake">${icon('M5 20h14m-12 0 4-12h2l4 12M9 15h6M8 4a5 5 0 0 0 0 6m8-6a5 5 0 0 1 0 6M5 2a8 8 0 0 0 0 10M19 2a8 8 0 0 1 0 10')}
-          高原信标 <b>${beacons}<small> / 3</small></b></div>
+          高原信标 <b id="wa-beacon-log" data-previous="${beacons}">${beacons}<small> / 3</small></b></div>
         <div data-mode="east">${icon('M4 21V7l8-4v18m0-10 8-3v13M1 21h22')}
           东线手记 <b id="wa-east-record">${readPages().size}<small> / 4</small></b></div>
         <div data-mode="astra">${icon('M9 2h6M12 9v5l3 1m2-8 2-2M4 14a8 8 0 1 1 16 0 8 8 0 0 1-16 0')}
@@ -131,7 +131,11 @@ export class TitleDesk {
     const next = this.lit ? '旧城已点灯' : '旧城暖窗待点亮';
     const stage = state.rewards.firstIrrigation ? '首泵已通水' : '首泵待修复';
     const homes = state.homestead?.studios?.length ?? 0;
-    const progress = [stage, next, '住宅 '+homes+' 栋'].join(' · ');
+    const e=state.expedition;
+    const counter=document.getElementById('wa-beacon-log');
+    if(counter)counter.innerHTML=String(Number(counter.dataset.previous)+Number(!!e?.beacon))+'<small> / 4</small>';
+    const resume=e?.track==='relay'?'追踪冰岸回电':e?.track==='ember'?'追踪南风塔':e?.beacon?'南风塔已亮':stage;
+    const progress = [resume, next, '住宅 '+homes+' 栋'].join(' · ');
     this.continueButton!.hidden = !store.hasProgress;
     this.continueButton!.disabled = !this.ready || !store.hasProgress;
     summary.querySelector('small')!.textContent = store.hasProgress ? store.saveLabel : '本局野外机关重开后重置';
@@ -141,11 +145,11 @@ export class TitleDesk {
     const modal = document.createElement('dialog');
     modal.className='wa-glass wa-save-info';
     modal.setAttribute('aria-labelledby','wa-save-heading');
-    modal.innerHTML=`<header><h2 id="wa-save-heading">R36 · 存档与恢复</h2><button autofocus aria-label="关闭">×</button></header>
+    modal.innerHTML=`<header><h2 id="wa-save-heading">R40 · 存档与恢复</h2><button autofocus aria-label="关闭">×</button></header>
       <p></p>
       <dl><dt>本局野外</dt><dd>场景机关、战斗、角色位置随重置或刷新重开。倒地按 N 可保留本局进度复归。</dd>
       <dt>长期纪录</dt><dd>实验发现、点亮过的信标、手记和挑战纪录保存在本机。</dd>
-      <dt>复苏存档</dt><dd>建筑、库存、产线与复苏站点自动保存。继续游戏从 07 检修院安全出发。可在检修台导出 JSON 备份。</dd>
+      <dt>复苏存档</dt><dd>建筑、库存、产线、冰岸回电和熔燃信标自动保存。继续游戏从 07 检修院安全出发。可在检修台导出 JSON 备份。</dd>
       <dt>临时委托</dt><dd>试玩与正式档分开。雨夜按 Home 手动暂存，下次到检修台续接。其他样板不保存。刷新会丢失未暂存的改动。</dd></dl>`;
     modal.querySelector('p')!.textContent = [store.saveLabel,store.hasProgress ? progress : '',loadWarning].filter(Boolean).join('　');
     document.getElementById('app')!.append(modal);
