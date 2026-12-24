@@ -14,7 +14,7 @@ permissions:
   contents: read
 jobs:
   regression:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # Playwright 1.56 Chromium system dependencies
     timeout-minutes: 40
     env:
       VITEST_MIN_FORKS: 1
