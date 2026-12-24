@@ -17,6 +17,7 @@ export class DiscoveryCodex {
   private readonly trigger = document.createElement('button');
   private readonly panel = document.createElement('dialog');
   private readonly renderRoutes: ReturnType<typeof mountRoutes>;
+  onTrack?: (id:Tracking)=>void;
   tracking:Tracking = 'auto';
 
   onToggle?: (open: boolean) => void;
@@ -51,7 +52,7 @@ export class DiscoveryCodex {
         </header>
         <ol tabindex="0" aria-label="实验线索与发现"></ol>
       </section>`;
-    this.renderRoutes = mountRoutes(panel, id => { this.tracking=id; this.close(); });
+    this.renderRoutes = mountRoutes(panel, id => { this.tracking=id; this.onTrack?.(id); this.close(); });
     app.append(panel);
     for (const node of [trigger,panel]) {
       for (const type of ['pointerdown','pointerup','mousedown','mouseup','click']) {
@@ -71,7 +72,7 @@ export class DiscoveryCodex {
 
   get open() { return this.panel.open; }
 
-  toggle(): void {
+  toggle(routes=false): void {
     if (this.open) return this.close();
     const {rows,count} = readCodex(this.discovered);
     this.panel.querySelector('.wa-codex-count b')!.textContent = String(count).padStart(2,'0');
@@ -84,7 +85,7 @@ export class DiscoveryCodex {
         <i role="img" aria-label="${done ? '已发现' : '待发现'}"></i>
       </li>`).join('');
     const {state,feet} = this.readRoute();
-    this.renderRoutes(state,feet,this.tracking);
+    this.renderRoutes(state,feet,this.tracking,routes);
     this.panel.showModal();
     this.trigger.setAttribute('aria-expanded','true');
     this.onToggle?.(true);

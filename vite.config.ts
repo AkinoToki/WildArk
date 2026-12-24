@@ -1,3 +1,4 @@
+import { releaseManifest } from './scripts/release-check.mjs';
 import { propAssets } from './scripts/prop-assets.mjs';
 import { shaderSources } from './scripts/shader-sources';
 import { rapierAsset } from './scripts/rapier-asset.mjs';
@@ -8,7 +9,7 @@ export default defineConfig(({ mode }) => ({
   base: './',
   // Keep asset URLs under src/assets even when that directory is a junction.
   resolve: { preserveSymlinks: true },
-  plugins: [shaderSources(), characterAssets(), propAssets(), mode !== 'offline' && rapierAsset()],
+  plugins: [shaderSources(), characterAssets(), propAssets(), mode !== 'offline' && rapierAsset(), mode !== 'offline' && releaseManifest()],
   build: {
     target: 'es2022',
     sourcemap: false,

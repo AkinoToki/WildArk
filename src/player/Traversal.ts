@@ -238,7 +238,7 @@ export class Traversal {
     return traits.has('ClimbableWall') || traits.size === 0;
   }
 
-  grab(feet: THREE.Vector3, direction: THREE.Vector3, model: THREE.Group): boolean {
+  grab(feet: THREE.Vector3, direction: THREE.Vector3, model: THREE.Group, grounded=false): boolean {
     // A vine offers a faster route and its own handholds on slick surfaces.
     for (const ladder of this.physics.ladders) {
       const { basePos, normal, height } = ladder;
@@ -256,6 +256,7 @@ export class Traversal {
     }
 
     const hit = this.physics.raycast(this.center.copy(feet).addScaledVector(UP, .96), direction, .79);
+    if (grounded && hit?.body?.noGroundGrab) return false;
     if (!hit || !this.climbable(hit.body) || Math.abs(hit.normal.y) > .26 || hit.normal.dot(direction) > -.56) return false;
     this.outward.copy(hit.normal).setY(0).normalize();
     const grip = this.step.copy(hit.point).setY(feet.y).addScaledVector(this.outward, GRIP);

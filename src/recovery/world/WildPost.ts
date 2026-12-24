@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { PaintedBatch } from './PaintedBatch';
+import { lightTheStreet, postBeacon } from './PostFestival';
 import { stations } from '../sim/homestead';
 
 const enamel = [0x388881, 0xb75c32, 0x4579a1],
@@ -29,7 +30,12 @@ function canteen(b: PaintedBatch, glow: PaintedBatch, open: boolean) {
       for (const y of [1.48,2.51]) b.add('box',brass,side*1.22,y,-.075,.3,.076,.06);
     }
   }
+  // Timber gable under the ridge, clear of the counter beneath it.
   b.add('box', brass, 0,3.74,0,.18,.13,2.08);
+  for (let step=0;step<5;step++)
+    b.add('box',step%2 ? 0x7c4931 : 0x824c33,0,3.11+step*.104,.26,2.45-step*.46,.108,.09);
+  b.add('box',timber,0,3.33,.34,.092,.58,.11);
+  for (const side of [-1,1]) b.limb([0,3.15,.347],[side*.44,3.41,.347],.08,timber,'box');
   b.add('box', 0x50312b, 0,2.96,.08,2.54,.28,.72);
   for(let j=-2;j<=2;j++) b.add('box',j%2?cream:tile,j*.455,2.86,.48,.448,.36,.065);
   for(let j=-1;j<=1;j++) for (let r=0;r<2;r++) {
@@ -45,22 +51,25 @@ function canteen(b: PaintedBatch, glow: PaintedBatch, open: boolean) {
     for(const side of [-1,1]) b.add('hex',brass,side*.88,1.94+side*.30,-.025,.083,.04,.083,0,1.57);
   } else {
     // A loaf on a cutting board and the cook's two copper pots.
-    b.add('box',0xb46732,-.34,1.045,.25,.73,.06,.37);
-    for(let j=0;j<3;j++) b.add('canopy',0xf49d36,-.57+j*.22,1.16,.25,.25,.21,.32,0,0,-.28);
-    for(const x of [.42,.74]){
-      b.add('round',0x995332,x,1.16,.06,.27,.32,.27);
-      b.add('round',trim,x,1.33,.06,.31,.055,.31);
+    b.add('box',0xb46732,-.21,1.294,.23,.61,.052,.24);
+    for(let j=0;j<3;j++) b.add('canopy',0xf49d36,-.4+j*.19,1.392,.228,.201,.187,.22,0,0,-.28);
+    for(const x of [.235,.463]){
+      b.add('round',0x995332,x,1.367,.11,.2,.22,.2);
+      b.add('round',trim,x,1.484,.11,.226,.032,.226);
     }
   }
   // A two-sided brass grain emblem on a projecting bracket reads from
   // either end of the street, independent of the UI language.
   b.add('box',frame,-1.24,2.97,.63,.1,.12,.83);
   b.add('box',frame,-1.24,2.63,.93,.043,.58,.043);
-  b.add('round',timber,-1.24,2.18,.93,.84,.14,.84,0,Math.PI/2);
-  glow.add('round',open ? 0xffda66 : 0xdc8139,-1.24,2.18,.93,.73,.15,.73,0,Math.PI/2);
-  b.add('box',timber,-1.24,2.15,1.017,.034,.44,.045);
-  for(let i=0;i<3;i++) for(const s of [-1,1])
-    b.add('bud',timber,-1.24+s*.085,2.09+.103*i,1.018,.17,.085,.045,0,0,s*.56);
+  b.add('round',timber,-1.24,2.18,.93,.84,.14,.84,0,0,Math.PI/2);
+  (open ? glow : b).add('round',open ? 0xffda66 : 0xdc8139,-1.24,2.18,.93,.73,.15,.73,0,0,Math.PI/2);
+  for(const side of [-1,1]){
+    const x=-1.24+.08*side;
+    b.add('box',timber,x,2.15,.93,.021,.44,.034);
+    for(let i=0;i<3;i++) for(const s of [-1,1])
+      b.add('bud',timber,x,2.09+.103*i,.93+s*.085,.17,.085,.021,-Math.PI/2,0,s*.56);
+  }
   if(open) for (const x of [-.85,.85]) {
     b.add('box',timber,x,2.65,.73,.032,.54,.032);
     glow.add('hex',0xffae39,x,2.33,.73,.28,.4,.28);
@@ -73,17 +82,20 @@ function canteen(b: PaintedBatch, glow: PaintedBatch, open: boolean) {
 function windowSpill() {
   const pool = new T.Mesh(new T.PlaneGeometry(4.9,4.2), new T.ShaderMaterial({
     transparent:true, depthWrite:false, blending:T.AdditiveBlending,
+    uniforms:{power:{value:1}},
     vertexShader:`varying vec2 p;
       void main(){p=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
     fragmentShader:`varying vec2 p;
+      uniform float power;
       void main(){
         vec2 v=p*vec2(1.,.9);
         float wash=max(0.,1.-dot(v,v));
         float frame=smoothstep(.025,.076,abs(abs(v.x)-.165));
-        gl_FragColor=vec4(1.,.47,.115,wash*wash*(.24+.12*frame));
+        gl_FragColor=vec4(1.,.47,.115,power*wash*wash*(.24+.12*frame));
       }`,
   }));
-  pool.position.set(0,.047,1.1);
+  pool.name='暖窗 · 投影';
+  pool.position.set(0,.067,1.1);
   pool.rotation.x=-Math.PI/2;
   return pool;
 }
@@ -105,7 +117,10 @@ export function wildPost(i: number, repaired: boolean) {
   }
   b.add('box', paint, 0, tall, -0.36, 2.48, 0.21, 0.2);
   b.add('box', frame, 0, 0.6, -0.075, 2.1, 0.69, 0.69);
-  b.add('box', 0xcea268, 0, 0.96, -0.02, 2.32, 0.095, 0.93);
+  if (i===1) {
+    b.add('box', 0x49342c, 0,1.05,-.11,2.06,.23,.65);
+    for (let p=-5;p<=5;p++) b.add('box', brass,p*.17,1.05,.229,.089,.159,.031);
+  } else b.add('box', 0xcea268, 0, 0.96, -0.02, 2.32, 0.095, 0.93);
   b.add('box', paint, 0, 0.62, 0.28, 1.92, 0.46, 0.045);
   for (let j = 0; j < i + 1; j++)
     b.add('box', cream, -0.71 + j * 0.155, 0.64, 0.312, 0.074, 0.32, 0.02, 0, 0, -0.28);
@@ -133,7 +148,10 @@ export function wildPost(i: number, repaired: boolean) {
       );
   } else if (i === 1) {
     canteen(b, glow, repaired);
-    if (repaired) group.add(windowSpill());
+    if (repaired) {
+      lightTheStreet(group,b,glow);
+      group.add(windowSpill());
+    }
   } else {
     // Alternating canvas seams stay legible at gliding height.
     for (let j = -4; j <= 4; j++) {
@@ -154,9 +172,10 @@ export function wildPost(i: number, repaired: boolean) {
         z = 0.2 * Math.cos(j * 6.6);
       const y = 1.22 + 0.09 * Math.cos(j);
       b.add('canopy', j % 2 ? 0x759338 : 0x577337, x, y, z, 0.32, 0.24, 0.24, j);
-      if (repaired) b.add('bud', j % 3 ? 0xffbd39 : 0xfff7cd, x, y + 0.11, z, 0.103, 0.11, 0.09);
+      if (repaired) b.add('rock', j % 3 ? 0xffbd39 : 0xfff7cd, x, y + 0.135, z, 0.14, 0.135, 0.132);
     }
   if (repaired && i !== 1) {
+    postBeacon(b,glow,i===0);
     for (let j = 0; j < 7; j++) b.add('box', 0xbd8d5e, 0, 1 + j * 0.28, -0.56, 2.04, 0.09, 0.1);
     for (let j = 0; j < 14; j++)
       b.add(
@@ -179,7 +198,9 @@ export function wildPost(i: number, repaired: boolean) {
   glow.add('box', repaired ? 0x72ffe0 : 0xffcf4e, 0, 0.83, 0.314, 1.88, 0.041, 0.034);
   const body = new T.Mesh(b.bake(), new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.83 }));
   body.castShadow = body.receiveShadow = true;
-  group.add(body, new T.Mesh(glow.bake(), new T.MeshBasicMaterial({ vertexColors: true })));
+  const accents = new T.Mesh(glow.bake(), new T.MeshBasicMaterial({ vertexColors: true }));
+  if (i===1 && repaired) accents.name = '暖窗 · 灯芯';
+  group.add(body, accents);
   group.name = stations[i].name;
   return group;
 }

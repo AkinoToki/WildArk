@@ -213,3 +213,66 @@
   pointer-events:none; z-index:8; background:#0b1b23d9; color:#f1e5bc; border-left:3px solid #f2ca59;
   padding:6px 12px; font:600 12px var(--font-ui); letter-spacing:.06em; white-space:nowrap;
 }
+
+/* R35 – the six shortcuts retain their order. Continue always starts at
+   the yard, so a stale coordinate cannot strand the player in geometry. */
+.wa-version { background:#20282b; color:#fff; padding:4px 7px; font:750 12px var(--font-ui); }
+.wa-site-hint {
+  background:#182126e8; color:#f4f7f5; padding:9px 12px;
+  font:650 clamp(12px,1vw,15px)/1.35 var(--font-ui); border-left:4px solid var(--signal)
+}
+.wa-continue {
+  position:absolute; right:var(--margin); top:calc(var(--rail) + 58px); width:min(32vw,330px);
+  padding:12px 14px; background:#142126e8; color:#ecf6f6; clip-path:var(--cut);
+  border-top:2px solid #82dcd1;
+}
+.wa-continue #wa-continue-btn {
+  background:#92e8d7; font:800 16px var(--font-ui); display:flex; justify-content:space-between;
+  align-items:center; width:100%; padding:9px 12px; margin-bottom:6px; color:#0d252a;
+}
+.wa-continue #wa-continue-btn:is(:hover,:focus-visible) {background:var(--signal);}
+.wa-continue #wa-continue-btn[hidden] {display:none;}
+.wa-continue span,.wa-continue small,.wa-continue strong {display:block; font:650 12px/1.7 var(--font-ui);}
+.wa-continue small {color:#c4d2d5}
+.wa-continue.wa-save-warning strong {color:#ffe489}
+.wa-save-info dt {font-weight:850; padding-top:10px;}
+.wa-save-info dd {margin:3px 0; line-height:1.5;}
+.wa-save-info p {color:#0d706b; font-size:14px;}
+@media(max-height:760px) and (aspect-ratio > 4/5) {
+  .wa-title .wa-deploy-btn {height:clamp(29px,7.4vh,54px);}
+  .wa-continue {padding:6px 9px; top:calc(var(--rail) + 48px);}
+  .wa-continue #wa-continue-btn {padding:6px 9px;}
+}
+@media(max-height:625px) and (min-width:641px), (max-height:530px) and (aspect-ratio > 4/5) {
+  .wa-records div {height:clamp(19px,4.5vh,28px);}
+  .wa-records {bottom:15%;}
+  .wa-station {top:4px;}
+  .wa-title-panel {top:49%;}
+  .wa-site-hint {font-size:11px; padding:5px 6px;}
+}
+@media(max-height:530px) and (aspect-ratio > 4/5) {
+  .wa-station,.wa-records header {display:none;}
+  .wa-logo svg {width:65%;}
+  .wa-continue {width:39vw; padding:4px 6px; right:3vw;}
+  .wa-continue span,.wa-continue small,.wa-continue strong {font-size:11px; line-height:1.3}
+  .wa-continue #wa-continue-btn {font-size:13px; margin-bottom:3px;}
+}
+@media(max-width:640px) and (min-height:531px), (max-aspect-ratio:4/5) {
+  .wa-title .wa-deploy-btn {height:clamp(34px,5.6vh,62px);}
+  .wa-site-hint {padding:6px 11px;}
+  .wa-destinations {gap:3px;}
+  .wa-continue {top:auto; bottom:calc(clamp(88px,15.6vh,135px) + clamp(204px,33.6vh,372px) + 56px);
+    left:50%; transform:translateX(-50%); width:min(90vw,400px); padding:7px 12px;}
+  .wa-continue #wa-continue-btn {font-size:14px; padding:6px 9px; margin-bottom:3px;}
+  .wa-continue small,.wa-continue strong {font-size:11px; line-height:1.4;}
+  .wa-title-panel .wa-logo {top:calc(var(--rail) + 50px);}
+  .wa-desk {left:3vw; right:3vw; gap:7px; font-size:11px;}
+  .wa-desk #wa-vista,.wa-desk [data-fullscreen] {font-size:11px;}
+  .wa-desk #wa-vista svg {display:none;}
+}
+@media(max-height:580px) and (max-width:640px) { .wa-title-panel .wa-logo {display:none;} }
+@media(max-height:390px) and (aspect-ratio > 4/5) {
+  .wa-continue strong,.wa-logo {display:none;}
+  .wa-continue.wa-save-warning strong {display:block;}
+  .wa-title-panel {top:43%;}
+}

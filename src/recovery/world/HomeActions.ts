@@ -1,3 +1,4 @@
+import { grainInReach } from '../sim/neighborhood';
 import {section} from '../sim/supplyPlan';
 import {blockedFeed} from '../sim/pipeGuard';
 import {tempText,running} from '../sim/hydraulics';
@@ -13,7 +14,7 @@ import { furniture, type Furnishing, type StudioHouse } from '../sim/studio';
 import { lockerCapacity, lockerUsed, goods, supplies, type HomesteadState } from '../sim/homestead';
 import type { RecoverySnapshot } from '../sim/types';
 
-type Action = 'heatWater'|'wash' | 'simmer' | 'serve' | 'meal' | 'sleep' | 'seat' | 'locker' | 'toggle' | 'cook' | 'eat';
+type Action = 'guests' | 'breakfast' | 'heatWater'|'wash' | 'simmer' | 'serve' | 'meal' | 'sleep' | 'seat' | 'locker' | 'toggle' | 'cook' | 'eat';
 type Option = { dish?: Dish; target: Furnishing; action: Action; title: string; hint: string };
 const { kitchen } = ECOLOGY_CONFIG;
 
@@ -54,6 +55,9 @@ export function homeOptions(home: StudioHouse, p: Point, level: number, state: R
         ? '消耗 1 份行粮 · 行进增益 90 秒'
         : '先在暖炉或林田厨房烹饪行粮';
     const plate = () => {
+      const h=state.homestead;
+      if(h&&grainInReach(h)&&!h.neighbors?.fed)
+        add('breakfast','吃一碗麦粥','随身或柜内谷物 ×1 · 生命 +1，四相 +10，疾跑 +15% 持续 60 秒');
       for (const dish of dishes) {
         const n = portions(state.ecology, dish);
         if (n)
@@ -85,7 +89,7 @@ export function homeOptions(home: StudioHouse, p: Point, level: number, state: R
     } else if (kind === 'bed' || kind === 'chair' || kind === 'sofa' || kind === 'bench') {
       if (kind === 'bed') {
         add('seat', '床边休息', '恢复生命和技力 · → 选择睡眠');
-        add('sleep', '上床睡眠', '安睡 10 秒后转至晴昼 · F 可提前醒来');
+        add('sleep', '上床睡眠', '安睡 10 秒转晴昼 · 疾跑 +10% 至少 90 秒 · F 提前醒来');
       } else {
         add('seat', '坐下 · ' + name, '移动或按 F 起身');
         if (diningTable(home, target)) {
@@ -115,6 +119,10 @@ export function homeOptions(home: StudioHouse, p: Point, level: number, state: R
           });
       }
     }
+  }
+  if(state.homestead?.stops[1].restored){
+    const table=visible.find(f=>f.kind==='table'||f.kind==='cabinet'||f.kind==='hutch');
+    if(table)options.push({target:table,action:'guests',title:'查看邻里委托',hint:'在住宅备货 · O 家事簿也可打开'});
   }
   return options;
 }

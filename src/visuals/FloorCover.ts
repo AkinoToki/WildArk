@@ -7,24 +7,34 @@ import { enclosed, studioSize, type StudioHouse } from '../recovery/sim/studio';
 export class FloorCover {
   private readonly beds = new Map<InstancedMesh, Map<number, number>>();
   private last: StudioHouse[] = [];
+  private dirty = false;
   private tiles: Tile[] = [];
 
   constructor(...groups: Group[]) {
-    for (const group of groups) {
-      for (const bed of group.children) {
-        if (bed instanceof InstancedMesh && bed.userData.groundPlant) this.beds.set(bed, new Map());
+    for (const group of groups) this.include(group);
+  }
+
+  // The eastern district streams in separately. Its flower bed is a child
+  // of the grass mesh, and both can arrive after a house has been loaded.
+  include(group: Group) {
+    group.traverse(bed => {
+      if (bed instanceof InstancedMesh && bed.userData.groundPlant && !this.beds.has(bed)) {
+        this.beds.set(bed, new Map());
+        this.dirty = true;
       }
-    }
+    });
   }
 
   sync(houses: readonly StudioHouse[] = [], tiles: readonly Tile[] = []) {
     if (
+      !this.dirty &&
       tiles.length === this.tiles.length &&
       tiles.every((t, i) => t.at === this.tiles[i].at) &&
       houses.length === this.last.length &&
       houses.every((h, i) => h === this.last[i])
     )
       return;
+    this.dirty = false;
     this.last = houses.slice();
     this.tiles = tiles.slice();
     const floors = houses

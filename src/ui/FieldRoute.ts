@@ -8,6 +8,7 @@ import type { CompassLandmark } from '../sandbox/SandboxArena';
 type Point = Readonly<{x:number; y:number; z:number}>;
 export const stops = {
   east:['E-01','东线旧城'], passage:['W-01','候鲸航线'],
+  window:['E-02','给旧城留一盏灯'],
   recovery:['R-01','首泵复苏'], garden:['R-02','枫蜜行粮'],
   lake:['Z-02','寒湖复航'], golf:['Z-01','裂谷爆破'], tower:['Z-04','观测风车'],
   slope:['Z-03','冰道保龄球'], combat:['Z-05','奇点遭遇'], sky:['SKY','浮空残骸'],
@@ -15,11 +16,13 @@ export const stops = {
 export type Stop = keyof typeof stops;
 export type Tracking = Stop | 'auto' | 'free';
 export interface RouteState {
+  activeStop?:Stop;
   trials: Pick<HighlandTrials,'rift'|'lake'|'tower'|'rotorStopped'|'wallBroken'|'riftReady'|'guardsLeft'|'atConsole'|'onRoof'>;
   lake: Pick<LakeTrial,'solutions'|'nearLake'|'atConsole'|'count'>;
   east?: Letters;
   trail?: WhaleTrail;
   recovery?: { point: Point; tip: string; done: boolean; stageLabel: string; waterMl: number; targetMl: number };
+  window?: {point:Point; tip:string; done:boolean};
   garden?: { point: Point; tip: string; done: boolean };
   core: HighlandTrials['world']['skyReward'];
   sky: Point;
@@ -60,6 +63,11 @@ export function waypoint(stop:Stop, state:RouteState, feet:Point): Waypoint {
       const book=state.east ?? new Letters();
       const step=eastGuide(book,feet);
       return {stop,...step,done:book.complete};
+    }
+    case 'window': {
+      const goal=state.window;
+      return goal ? target(goal.point,goal.tip,goal.done)
+        : target(feet,'退出临时试玩后可接取',true);
     }
     case 'garden': {
       const garden = state.garden;

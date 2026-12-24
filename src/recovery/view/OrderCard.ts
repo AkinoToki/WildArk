@@ -1,7 +1,9 @@
 import { stormStatus } from '../world/StormContract';
 import type { RecoveryController } from '../world/RecoveryController';
 
-const checkpointKey = 'wildark.trial.storm.v1';
+import {checkpointKey, trialMark, writeCheckpoint} from '../storage/trialCheckpoint';
+import {progressGuard} from '../../ui/ProgressGuard';
+
 export function checkpoint() {
   try {
     return localStorage.getItem(checkpointKey) ?? undefined;
@@ -11,6 +13,10 @@ export function checkpoint() {
 }
 export class OrderCard {
   readonly node = document.createElement('aside');
+  onLocate?: (page:'leak'|'water') => void;
+  private mark = '';
+  private lastCheckpoint?: string;
+  private confirmed = false;
   private message = '';
   private last = -1;
   constructor(
@@ -23,7 +29,7 @@ export class OrderCard {
  <h3></h3>
  <section><div>01　修复二层淋浴</div><div>02　恢复洗矿供水</div><div>03　洗矿并压制路基砖</div></section>
  <p></p><small></small>
- <footer><button data-job="pump">重启泵站</button><button data-job="save">暂存现场</button><button data-job="drawing">领取图纸</button><button data-job="exit">退出试玩</button></footer>`;
+ <footer><button data-job="locate" title="Insert · 查看设备">定位故障</button><button data-job="pump">重启泵站</button><button data-job="save">暂存现场</button><button data-job="drawing">领取图纸</button><button data-job="exit">退出试玩</button></footer>`;
     this.node.addEventListener('click', (e) =>
       this.act((e.target as HTMLElement).closest('button')?.dataset.job),
     );
@@ -38,7 +44,7 @@ export class OrderCard {
       )
         return;
       const action = (
-        { BracketLeft: 'pump', BracketRight: 'exit', Home: 'save', End: 'drawing' } as Record<string, string>
+        { Insert: 'locate', BracketLeft: 'pump', BracketRight: 'exit', Home: 'save', End: 'drawing' } as Record<string, string>
       )[e.code];
       if (action) {
         e.preventDefault();
@@ -46,25 +52,49 @@ export class OrderCard {
       }
     });
   }
+  private save() {
+    const c = this.controller;
+    try {
+      const raw = c.store.exportJson(c.state);
+      const error = writeCheckpoint(localStorage,this.lastCheckpoint,raw);
+      if (error) return error;
+      this.lastCheckpoint = raw;
+      this.mark = trialMark(c.state,true);
+    } catch {
+      return '暂存失败，当前试玩仍在。';
+    }
+  }
+
+  allowExit():boolean {
+    const c = this.controller;
+    if (this.confirmed || !c.inTrial || this.mark === trialMark(c.state,!!c.order)) return true;
+    progressGuard.ask({
+      title:c.order ? '离开雨夜抢修？' : '退出临时样板？',
+      detail:c.order
+        ? '退出后将回到正式档。暂存会替换原来的抢修记录。直接退出会丢失未暂存的改动。'
+        : '样板里的改动不会保存。退出后将恢复原来的复苏进度。',
+      confirm:'放弃改动并退出',
+      save:c.order ? () => this.save() : undefined,
+      commit:() => {
+        this.confirmed = true;
+        try { this.exit(); } finally { this.confirmed = false; }
+      }
+    });
+    return false;
+  }
+
   private act(action?: string) {
     const c = this.controller;
     if (!c.inHomeTrial || this.node.hidden) return;
     if (action === 'exit') {
-      this.node.hidden = true;
       this.exit();
       return;
     }
     if (!c.order) return;
     if (action === 'pump' && !c.order.complete) c.order.restorePumps();
-    if (action === 'save') {
-      try {
-        const data = c.store.exportJson(c.state);
-        localStorage.setItem(checkpointKey, data);
-        this.message = '现场已独立暂存 · 检修台可续接';
-      } catch {
-        this.message = '暂存失败 · 正式存档不受影响';
-      }
-    }
+    if (action === 'locate' && !c.order.complete)
+      this.onLocate?.(stormStatus(c.state).fixed ? 'water' : 'leak');
+    if (action === 'save') this.message = this.save() ?? '现场已独立暂存 · 检修台可续接';
     if (action === 'drawing') {
       const raw = c.order.blueprint();
       if (!raw) return;
@@ -78,6 +108,9 @@ export class OrderCard {
     this.last = -1;
   }
   reset() {
+    const c = this.controller;
+    this.mark = c.inTrial ? trialMark(c.state,!!c.order) : '';
+    this.lastCheckpoint = c.order ? checkpoint() : undefined;
     this.last = -1;
     this.message = '';
     this.node.hidden = true;
@@ -114,12 +147,14 @@ export class OrderCard {
           : '原进度已暂停 · 退出后恢复'),
     );
     const btn = (name: string) => n.querySelector<HTMLButtonElement>('[data-job="' + name + '"]')!;
+    btn('locate').hidden = !o || done;
+    set('[data-job=locate]',status?.fixed ? '查看供水' : '定位故障');
     btn('save').hidden = !o;
     btn('drawing').hidden = !done;
     btn('pump').hidden = !o || done || !!status?.supplied;
     btn('pump').title='左方括号键 · 恢复工业供水';
     btn('exit').title='右方括号键 · 返回原进度';
-    btn('save').title = 'Home 键 · 仅手动暂存，退出时其余改动丢弃';
+    btn('save').title = 'Home 键 · 覆盖独立暂存，刷新不保留后续改动';
     btn('drawing').title = 'End 键 · 保存建筑图纸';
   }
 }

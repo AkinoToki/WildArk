@@ -5,6 +5,10 @@ import type { AstraArtsHud } from './ui/AstraArtsHud';
 import { addRouteVerge } from './visuals/RouteVerge';
 import { BowlingHud, inBowlingLane } from './ui/BowlingHud';
 import { EAST_SEAM } from './east/Bounds';
+import { startup } from './core/Startup';
+import { progressGuard } from './ui/ProgressGuard';
+import { windowGoal } from './recovery/sim/oldTown';
+import { FirstWalk } from './ui/FirstWalk';
 import { WhaleTrail, stations as passageSites } from './east/WhaleTrail';
 import { CourtView, courtHint } from './east/CourtView';
 import { WhaleView } from './east/WhaleView';
@@ -97,7 +101,9 @@ async function bootstrap(): Promise<void> {
   const app = document.getElementById('app')!;
 
   // Start with direct rendering. No offscreen targets or PMREM before GI+.
+  startup.stage('graphics');
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  startup.bind(renderer);
   const defaults = defaultGraphics(navigator.hardwareConcurrency <= 4, matchMedia('(prefers-reduced-motion: reduce)').matches);
   const settings = loadGraphics(defaults);
   const supportsGi = renderer.extensions.has('EXT_color_buffer_float');
@@ -189,6 +195,7 @@ async function bootstrap(): Promise<void> {
   const weatherBursts = new WeatherBursts(scene);
   let highEffects = settings.high;
   const input = new InputManager(renderer.domElement, settings);
+  renderer.domElement.addEventListener('webglcontextlost', () => input.clearHeldInputs());
   const characterLoader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const surfaceModels = new SurfaceModels(characterLoader);
   const rabbit = boundedGlb(characterLoader,rabbitUrl,e=>hud.desk.transfer(e)).catch(error => {
@@ -237,7 +244,9 @@ async function bootstrap(): Promise<void> {
     onWaterRipple: (x, z, strength) => water?.addRipple(x, z, strength),
     onBrittleFracture: (body, stimulus, position) => recovery?.bridge.onBrittleFracture(body, stimulus, position),
   },weather.state);
+  startup.stage('physics');
   await physics.init();
+  startup.stage('world');
   const rainField = new RainField(scene,physics);
   const falls = new ValleyFalls(scene, atmosphere.liveSunColor);
   atmosphere.addTreeline(falls.shelf.geometry);
@@ -304,6 +313,7 @@ async function bootstrap(): Promise<void> {
     if (east || eastFailed) return;
     try {
       east=new EastLine(physics,mats,surfaceModels,atmosphere.skyUniforms);
+      clearings.include(east.root);
       aperture.add(east.root);
     } catch (error) {
       // Construction can already have added colliders. Do not run it twice
@@ -353,6 +363,7 @@ async function bootstrap(): Promise<void> {
   const weatherPanel=new WeatherPanel(app,weather,saveWeather,climate,saveSky);
   let lastFront: ReturnType<WeatherCycle['snapshot']> | undefined;
   recoveryHud = new RecoveryHud(app, recovery);
+  hud.desk.bindProgress(recovery);
   const minePanel=new MinePanel(app,recovery);
   const editorCamera = new THREE.PerspectiveCamera(31, camera.aspect, .1, 320);
   const recoveryRecord = app.querySelector('#wa-recovery-record');
@@ -411,6 +422,7 @@ async function bootstrap(): Promise<void> {
   const player = new PlayerController(scene, camera, physics, energy, sound);
   camps = new FieldCamps(app,recovery,player,msg=>hud.pushLog(msg),root=>foliage.shadeStructures(root));
   const fieldCamps = camps;
+  recoveryHud.onLocate = page => fieldCamps.locateOrder(page);
   fieldCamps.onMorning=()=>{
     selectPhase(climate(),'day',false);
     saveSky();
@@ -419,12 +431,14 @@ async function bootstrap(): Promise<void> {
   };
   const fieldDesk = camps.desk;
   const skyTarget = arena.landmarks.find(mark=>mark.id==='sky')!.position;
-  function routeState() {
+  function routeState(journalOpen=false) {
     const guard = enemies.riftGuards.find((enemy,index) =>
       !highlands.world.destroyedByGameplay.has(`rift.guard.${index}`) && !enemy.body.state.destroyed);
     const recGuide = recovery!.routeGuidance(player.position);
     return {
-      trials:highlands, lake:trial, east:journal, trail,
+      window:!recovery!.inTrial && (journalOpen || fieldDesk.h.windowRoute)
+        ? windowGoal(recovery!.state,player.position) : undefined,
+      activeStop:highlandHud.activeStop, trials:highlands, lake:trial, east:journal, trail,
       garden: recovery!.gardenGuidance(),
       recovery: { ...recGuide, waterMl: recovery!.state.seedbed.waterMl, targetMl: recovery!.state.seedbed.capacityMl },
       core:highlands.world.skyReward, sky:skyTarget, anchor:astraLanding,
@@ -434,7 +448,12 @@ async function bootstrap(): Promise<void> {
       bossActive:!!astra.unit && !astra.unit.state.destroyed, flight:player.flight.unlocked,
     };
   }
-  const codex = new DiscoveryCodex(app,hud.discoveredCombos, () => ({state:routeState(),feet:player.position}));
+  const codex = new DiscoveryCodex(app,hud.discoveredCombos, () => ({state:routeState(true),feet:player.position}));
+  fieldDesk.onWindowTrack=()=>{codex.tracking='window';};
+  codex.onTrack=id=>{
+    fieldDesk.mark('');
+    if (id==='window') fieldDesk.trackWindow();
+  };
   let guide: FieldGuide | undefined;
   const operators = new OperatorSwitch(async () => {
     const [asset,{AstraOperator},{AstraArts},{AstraArtsHud}] = await Promise.all([
@@ -464,6 +483,7 @@ async function bootstrap(): Promise<void> {
       rig = new OperatorRig(player);
     }
     hud.enableDeploy(rig instanceof RabbitRig);
+    startup.ready(rig instanceof RabbitRig);
   });
   const contact = new ContactShade(physics);
   contact.update();
@@ -583,7 +603,9 @@ async function bootstrap(): Promise<void> {
     codex.tracking='east';
   }
 
+  const firstWalk = new FirstWalk();
   hud.onStartClick = (start) => {
+    progressGuard.begin(start==='astra');
     player.seated=false;
     void prepareVfxMasks();
     void import('./visuals/FieldEffects').then(({ FieldEffects }) => {
@@ -625,9 +647,12 @@ async function bootstrap(): Promise<void> {
     if (fromEast) hud.pushLog(trail.unlocked?'P 观鲸　·　J 路线图':'给明年的信　·　找四只黄匣　J 候鲸航线');
     if (fromRecovery) hud.pushLog(recovery?.state.rewards.firstIrrigation
       ? '北侧洗矿 · 南侧林田　F 查看检修台　J 切换路线'
-      : '沿前方坡道下矿 · 用凝霜与动能破矿，F 拾取。J 可自由切换路线');
-    if (start === 'field') hud.pushLog('WASD 移动　J 选择路线　H 查看操作');
-    if (start !== 'astra' && !fromMine) hud.pushLog('I 选址建造　O 查看各地补给和营地');
+      : 'F 打开检修台体验住宅，或沿坡道下矿修复首泵。');
+    if ((fromRecovery||fromEast) && fieldDesk.h.windowRoute) {
+      codex.tracking='window';
+      hud.pushLog('已续接「给旧城留一盏灯」 · O 查看来信与备粮');
+    } else if (fromEast) hud.pushLog(fieldDesk.h.stops[1].restored?'旧城暖窗已点亮 · O 查看回信':'街角有封来信 · 按 O 查看，或 J 追踪旧城暖窗');
+    firstWalk.start(start,!!(records.snapshot.beacons || records.snapshot.discoveries),player.position.x,player.position.z);
     if (start === 'astra') hud.pushLog('星矢贴身时按 Space 闪避，或用凝霜打断蓄力');
     if (recovery?.loadWarning) hud.pushLog(recovery.loadWarning);
     if (!(rig instanceof RabbitRig)) hud.pushLog('兔耳干员载入失败，已启用备用模型');
@@ -675,7 +700,7 @@ async function bootstrap(): Promise<void> {
   input.onCodexPressed = () => {
     if (!hud.isTitleVisible() && !graphics.open && !fieldDesk.active) {
       recoveryHud.close();
-      codex.toggle();
+      codex.toggle(true);
     }
   };
   codex.onToggle = graphics.onToggle = open => {
@@ -697,6 +722,7 @@ async function bootstrap(): Promise<void> {
   let yardReturn:{pos:THREE.Vector3; yaw:number; pitch:number}|undefined;
   recoveryHud.onTrialChange = active => {
     if (active) beforeTrial = codex.tracking;
+    hud.clearTransient();
     codex.tracking = active ? recovery!.inLineTrial||recovery!.inHomeTrial ? 'free' : 'garden' : beforeTrial;
     if(active&&recovery!.inHomeTrial){
       yardReturn={pos:player.position.clone(),yaw:player.yaw,pitch:player.pitch};
@@ -759,17 +785,19 @@ async function bootstrap(): Promise<void> {
   let playerWaterRippleTimer = 0;
 
   function frame(now: number): void {
+    if (startup.blocked) { lastTime = now; queueFrame(); return; }
     if (document.hidden || !pacer.accept(now,settings.fps)) {
       queueFrame();
       return;
     }
     const elapsed = Math.max(0, (now - lastTime) / 1000);
     const rawDt = Math.min(elapsed, 0.05);
+    startup.sample(now, elapsed, rawDt, hud.isTitleVisible(), recovery?.stepDebtMs);
     lastTime = now;
 
 
     // Reading should never cost the operator a hit or run down a timed relay.
-    if (codex.open || (graphics.open && !hud.isTitleVisible())) {
+    if (progressGuard.open || codex.open || (graphics.open && !hud.isTitleVisible())) {
       if (redraw) draw(0);
       queueFrame();
       return;
@@ -963,6 +991,8 @@ async function bootstrap(): Promise<void> {
       hud.toggleHints();
     }
 
+    snap.resetPressed = progressGuard.consumeReset(snap.resetPressed);
+    if (progressGuard.open) { input.clearHeldInputs(); queueFrame(); return; }
     if (snap.resetPressed) {
       recoveryHud.close();
       operators.cancel();
@@ -1026,7 +1056,8 @@ async function bootstrap(): Promise<void> {
     const poseDt = feedback.beginFrame(rawDt, worldScale < 1 || player.locomotion === 'defeated');
     effects?.flashes.update(scaledDt, rawDt);
     player.trailBoots = !astra.engaged && hasGear(recovery!.state.homestead,'boots');
-    player.fieldRation = !astra.engaged && (recovery!.state.ecology?.buffTicks ?? 0) > 0;
+    player.rested = !astra.engaged && !!recovery!.state.homestead?.neighbors?.rested;
+    player.fieldRation = !astra.engaged && (!!recovery!.state.ecology?.buffTicks || !!recovery!.state.homestead?.neighbors?.fed);
     player.update(rawDt, fieldCamps.guideWalk(snap,rawDt,!!fighting || wheelOpen || !!astra.pending), wheelOpen, poseDt);
     fieldCamps.poseAtHome();
     if (reviewing) frameSurvey?.();
@@ -1078,7 +1109,7 @@ async function bootstrap(): Promise<void> {
     records.observeAstra(unit,alive);
     if (!wasUnlocked && records.astraUnlocked) hud.pushLog('干员解锁 · Astra　按 B 切换操控');
     const use = snap.interactPressed && !wheelOpen && !snap.resetPressed;
-    const talking = guide?.frame(rawDt,atmosphere.liveSunColor,player.position,canSwitch && !wheelOpen && !fighting,
+    const talking = guide?.frame(rawDt,atmosphere.liveSunColor,player.position,canSwitch && !wheelOpen && !fighting && !fieldCamps.residentialFocus,
       operators.asGuide,use,highlands,records.astraUnlocked);
     const interact = use && !talking;
     if (interact && arena.bowling.canReset(player)) {
@@ -1091,9 +1122,13 @@ async function bootstrap(): Promise<void> {
     if (interact && !astra.unit && !astra.pending && atAstraAnchor(player)) void astra.summon();
     astraHud.update(astra, player, foliage.windTime, destination === 'astra', records.astraUnlocked, operators.asAstra);
     const previousCount = highlands.count;
+    const firstRelay=trial.count===0;
     const wasOnline = trial.online;
     trial.update(scaledDt, player, physics.bodies, interact);
     highlands.update(scaledDt,player,trial.online,interact);
+    if (firstRelay && trial.count && !recovery!.inTrial && !fieldDesk.h.stops[1].restored && !fieldDesk.h.windowRoute && codex.tracking!=='free') {
+      hud.pushLog('旧城面包房正在等粮 · O 查看街角来信','bio');
+    }
     highlandBeacons.update(scaledDt,highlands);
     bridge.update(physics, trial.restored, player.position);
     updateLakeVisuals();
@@ -1205,6 +1240,12 @@ async function bootstrap(): Promise<void> {
     bowlingHud.update(arena.bowling,player,atLane);
     const homeView = fieldCamps.homeView(rawDt,{dir:atmosphere.liveSunDir,day:daylight,rain:weather.state.rain});
     const outdoor = fieldCamps.update(recEligible && !recCandidate,canGuide && !atLane,interact,hudState.yawDeg);
+    if (canGuide && !recCandidate && !recovery!.inTrial && !downShaft && !fieldCamps.currentHome) {
+      const tip=firstWalk.step(rawDt,{x:player.position.x,z:player.position.z,phase:player.activePhase,
+        nearLake:trial.nearLake,relays:trial.count,reached:trial.online,casting:snap.lmbReleased,
+        aiming:snap.aimHeld,free:!!outdoor || (pin!=='auto' && pin!=='lake')});
+      if (tip) hud.pushLesson(tip);
+    }
     const routeMarker = highlandHud.update(route,player,codex.tracking,canGuide && !atLane && !outdoor);
     const tracking = outdoor ?? routeMarker;
     const compassLandmarks = [
@@ -1251,5 +1292,6 @@ async function bootstrap(): Promise<void> {
 }
 
 bootstrap().catch((err) => {
+  startup.fail();
   console.error('WildArk failed to start:', err);
 });

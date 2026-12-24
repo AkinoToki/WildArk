@@ -11,6 +11,7 @@ import { ruinVistas, vistas, type Frame } from '../visuals/VistaCamera';
 import type { RecoveryController } from '../recovery/world/RecoveryController';
 import { createFactoryState,deployStarterLine,deployTwinLines,placeMachine,stepFactory } from '../recovery/sim/factory';
 import { createRecoveryWorld,stepRecovery } from '../recovery/sim/engine';
+import { reviewSky } from './reviewSky';
 interface Context {
   recovery:RecoveryController;
   renderer:WebGLRenderer;
@@ -294,8 +295,9 @@ export function mountReview(ctx:Context) {
       await Promise.all([prepareSurfaces(),prepareVfxMasks(),ctx.waitForProps()]);
       hud.vista.active=true;
       hud.vista.index=0;
+      ctx.recovery.state.climate = reviewSky(time, weather);
       ctx.atmosphere.setMode(time);
-      ctx.weather.select(weather);
+      ctx.weather.restore(ctx.recovery.state.climate.front);
       pass(330);
       sample();
       if(gi){ settings.gi=true; ctx.applyGraphics(); }

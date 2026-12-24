@@ -119,6 +119,7 @@ export class RecoveryController {
   public order?: RainOrder;
 
   private accumulatorMs = 0;
+  get stepDebtMs() { return this.accumulatorMs; }
   private lastPumpedMl = 0;
   private dirtyTicks = 0;
   private dirty = false;

@@ -29,6 +29,7 @@ export function highlandHint(trials: Objective, feet: PlayerController['position
 }
 
 export class HighlandHud {
+  activeStop?:RouteState['activeStop'];
   private readonly cue = document.createElement('div');
   private readonly progress = document.createElement('span');
   private readonly note = document.createElement('div');
@@ -61,6 +62,7 @@ export class HighlandHud {
     const { trials } = state;
     const progress = '信标复苏 '+[trials.lake,trials.rift,trials.tower].filter(Boolean).length+'/3';
     if (this.progress.textContent !== progress) this.progress.textContent = progress;
+    this.activeStop=undefined;
     if (!visible || player.hp<=0 || player.locomotion==='defeated') {
       this.note.hidden = true;
       return;
@@ -73,6 +75,7 @@ export class HighlandHud {
     const mode = hint?.activate || (state.lake.atConsole && state.lake.count===3 && !trials.lake)
       ? 'auto' : tracking;
     const route = chooseRoute(mode,region,state,feet);
+    this.activeStop=route?.stop;
     this.text(this.count,route?.stop==='east' && state.east ? state.east.found.size+'/4':
       route?.stop==='passage' && state.trail ? state.trail.count+'/3':'');
     if (route && (region!=='lake' || route.stop!=='lake')) {

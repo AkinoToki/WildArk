@@ -56,6 +56,7 @@ export class PlayerController {
   public rollProgress = 0;
   public asAstra = false;
   public fieldRation = false;
+  public rested?: boolean;
   public trailBoots = false;
   public seated = false;
   public householdPose?: 'sleep'|'meal';

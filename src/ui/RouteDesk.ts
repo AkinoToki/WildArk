@@ -1,6 +1,6 @@
 import { stations, type WhaleTrail } from '../east/WhaleTrail';
 import { letters, epilogue, type Letters } from '../east/Letters';
-import { routeReading, stops, waypoint, type Tracking, type Stop, type RouteState } from './FieldRoute';
+import { chooseRoute, routeReading, stops, waypoint, type Tracking, type Stop, type RouteState } from './FieldRoute';
 import type { Vector3 } from 'three';
 import './routes.css';
 
@@ -31,26 +31,31 @@ export function mountRoutes(panel:HTMLElement, select:(id:Tracking)=>void) {
     const button=(e.target as Element).closest<HTMLButtonElement>('button[data-stop]');
     if (button && !button.disabled) select(button.dataset.stop as Tracking);
   });
-  return (state:RouteState,feet:Vector3,mode:Tracking) => {
-    toggle(false);
+  return (state:RouteState,feet:Vector3,mode:Tracking,routes=false) => {
+    toggle(routes);
+    const current = mode==='free' ? undefined : state.activeStop ?? chooseRoute(mode,null,state,feet)?.stop;
     const t = state.trials;
     nav.scrollTop=0;
     nav.querySelector('.wa-east-route')!.innerHTML=state.east ? lineMap(state.east,feet,state.trail,mode==='passage') : '';
     nav.querySelector('span')!.textContent = '本次信标　'+[t.lake,t.rift,t.tower].filter(Boolean).length+' / 3';
-    nav.querySelector('.wa-routes')!.innerHTML = ids.filter(id=>id!=='garden' || state.recovery?.done).map(id=>{
+    const priority=(id:Stop)=>id===current?0:id==='window'?1:2;
+    nav.querySelector('.wa-routes')!.innerHTML = ids.filter(id=>
+      (id!=='window'||state.window) && (id!=='garden'||state.recovery?.done)
+    ).sort((a,b)=>priority(a)-priority(b)).map(id=>{
       const stop = waypoint(id,state,feet);
       const dist = routeReading(feet,stop.point,0).distance;
       const {hits,peakSpeed}=state.bowling;
-      const detail=id==='east' && state.east ? '本次 '+state.east.found.size+'/4　'+(stop.done?'屋顶已开花':stop.name) :
+      const detail=id==='window' && stop.done ? '旧城暖窗已点亮 · O 查看回信' :
+        id==='east' && state.east ? '本次 '+state.east.found.size+'/4　'+(stop.done?'屋顶已开花':stop.name) :
         id==='passage' && state.trail ? (stop.done?'东线落地按 P 观鲸':
           '航标 '+state.trail.count+'/3　'+(state.trail.unlocked?'P 观鲸':stop.name)) :
         id==='recovery' && state.recovery ? (stop.done?'已通水 10.0 L · 南侧林田已复苏':
           state.recovery.stageLabel+' · '+(state.recovery.waterMl/1000).toFixed(1)+'/10.0 L') :
         id==='slope' && hits>0 ? '最佳 '+hits+'/3 · '+peakSpeed.toFixed(1)+' m/s' : stop.tip;
       const locked = id==='sky' && !state.flight;
-      return `<button type="button" data-stop="${id}" ${stop.done||locked ? 'disabled' : ''}>
+      return `<button type="button" data-stop="${id}" ${id===current?'aria-current="step"':''} ${stop.done||locked ? 'disabled' : ''}>
         <small>${id==='east'?'EAST':id==='passage'?'WAVE':stop.code}</small><b>${id==='east'?'给明年的信':id==='passage'?'候鲸航线':stop.name}</b><span>${stop.done?'✓ 已完成':locked?'待解锁':dist+' m'}</span>
-        <em>${detail}</em></button>`;
+        <em>${id===current?'追踪中 · ':''}${detail}</em></button>`;
     }).join('');
     nav.querySelectorAll('button').forEach(el=>el.setAttribute('aria-pressed',String(el.dataset.stop===mode)));
   };

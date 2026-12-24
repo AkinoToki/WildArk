@@ -182,6 +182,9 @@ with sync_playwright() as pw:
         def leave(before):
             assert slots()==before
             click('[data-job=exit]')
+            if page.locator('[data-guard=discard]').is_visible():
+                assert slots()==before
+                click('[data-guard=discard]')
             card.wait_for(state='hidden')
             move([['',16]])
             original()

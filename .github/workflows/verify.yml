@@ -4,12 +4,18 @@ on:
   push:
     branches-ignore: [main]
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      prepare_pages:
+        type: boolean
+        default: false
+
 permissions:
   contents: read
 jobs:
   regression:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     env:
       VITEST_MIN_FORKS: 1
       VITEST_MAX_FORKS: 3
@@ -23,14 +29,31 @@ jobs:
       - run: npm ci
       - run: npm test -- --testTimeout=30000
       - run: npm run build && mv dist web-build
+      - run: node scripts/release-check.mjs web-build
       - run: npm run build:offline
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - run: python -m pip install playwright==1.56.0 && python -m playwright install --with-deps chromium
+      - name: Check blocked scripts, WebGL, physics, degraded models and GPU recovery
+        run: python scripts/startup-smoke.py web-build
+      - name: Exercise fresh start and formal world
+        run: |
+          node_modules/.bin/vite-node scripts/rekindle-state.ts
+          python scripts/rekindle-play.py dist/WildArk.html --ci --journey
       - name: Exercise isolated offline gameplay
         run: python scripts/studio-retrofit.py dist/WildArk.html --network
       - name: Restore parked slots and complete two storm routes
         run: python scripts/studio-retrofit.py dist/WildArk.html --rescue
       - name: Walk upstairs, repair, wash and rest at the serviced home
         run: python scripts/studio-retrofit.py dist/WildArk.html --field
+      - uses: actions/upload-artifact@v4
+        if: inputs.prepare_pages
+        with:
+          name: web-release
+          path: web-build/release-manifest.json
+          if-no-files-found: error
+      - uses: actions/upload-pages-artifact@v3
+        if: inputs.prepare_pages
+        with:
+          path: web-build

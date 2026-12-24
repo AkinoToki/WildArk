@@ -1,3 +1,4 @@
+import { firstHome, buildingBill } from '../sim/firstHome';
 import { remapCare } from '../sim/furnitureCare';
 import { remapWater } from '../sim/homeWater';
 import { available, craft, craftBill, craftLimit, craftShortage, isProject, projectKeys, projects, requires } from '../sim/crafts';
@@ -283,6 +284,16 @@ export class StudioDesk {
     if (JSON.stringify(now.design) !== JSON.stringify(this.d)) this.history.push(now);
     this.paint();
   }
+  starter(compact:boolean) {
+    if(this.target || this.placing)return;
+    this.yard=undefined;
+    this.level=0;
+    this.mode='design';
+    this.history.push(firstHome(compact));
+    this.stage.resetCamera(false);
+    this.paint();
+    this.notify('预演中 · 查看室内可调整家具。确认建造才扣料，撤销可恢复上一方案');
+  }
   open(id?: number) {
     this.root.hidden = false;
     this.stage ??= new StudioStage(this.view, this.hero);
@@ -426,7 +437,12 @@ export class StudioDesk {
           `<button data-st="color:${i}" title="${name}" aria-label="${name}" aria-pressed="${d.palette === i}"><i></i>${name}</button>`,
       )
       .join('');
-    return `<div class="st-section st-catalogue">${(Object.keys(templates) as StudioKind[])
+    const shortage=buildingBill(this.h,d,this.feet).filter(c=>c.gap)
+      .map(c=>c.name+' 缺 '+c.gap+' · '+c.source).join('<br>');
+    return `<div class="st-section"><b>第一间家　/　免接管线</b>
+      <div class="st-row">${btn('first:1','轻居 · 省木')}${btn('first:0','炉边 · 带柜')}</div>
+      <small>${shortage||'床、餐桌与座椅随屋配齐 · 可替换家具，确认建造才扣料'}</small></div>
+      <div class="st-section st-catalogue">${(Object.keys(templates) as StudioKind[])
       .map(
         (k) =>
           `<button data-st="kind:${k}" aria-pressed="${d.kind === k}"><img alt="" src="${this.stage.thumb(preset(k))}"><span>${templates[k]}${k === 'lodge' && !this.h.plans?.includes('lodge') ? ' · 锁' : ''}</span></button>`,
@@ -725,6 +741,7 @@ export class StudioDesk {
     const s = () => this.houses().find((h) => h.id === i);
     const d = this.d;
     switch (cmd) {
+      case 'first':return this.starter(i===1);
       case 'plan':
         this.cancelHeld();
         this.keys.clear();

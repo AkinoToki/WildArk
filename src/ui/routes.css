@@ -41,3 +41,4 @@
 .wa-route-cue b { color:white; font:700 12px var(--font-mono); }
 .wa-route-cue span { margin-left:auto; color:#cedce2; }
 .wa-route-cue[hidden] { display:none; }
+.wa-codex .wa-routes button[aria-current=step] { border-left:3px solid var(--yellow); }
