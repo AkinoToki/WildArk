@@ -199,3 +199,18 @@ it('keeps both shoulder plates, the pack and waist pouches rigid through the ham
     }
   }
 });
+
+it('shares the shipped guard atlases but animates and tints the north-bank shield independently',async()=>{
+  const enemies=new FieldEnemies({});
+  await enemies.prepareGuard(load);
+  const south=enemies.guard.model;
+  const north=enemies.relay[1].model;
+  const body=m=>m.root.getObjectByName('body');
+  expect(body(north).isSkinnedMesh).toBe(true);
+  expect(body(north).material.map).toBe(body(south).material.map);
+  expect(body(north).material).not.toBe(body(south).material);
+  expect(body(north).skeleton.bones[0]).not.toBe(body(south).skeleton.bones[0]);
+  north.update(.1,'telegraph',.75,0,false,true);
+  expect(body(north).material.emissive.r).toBeGreaterThan(0);
+  expect(body(south).material.emissive.r).toBe(0);
+});

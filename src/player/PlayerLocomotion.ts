@@ -12,7 +12,7 @@ const FLIGHT_CEILING = 34;
 const HOVER_SECONDS = 2.4;
 type MovingPlayer = Pick<PlayerController,
   'position' | 'velocity' | 'yaw' | 'locomotion' | 'rollProgress' | 'group' | 'flight' |
-  'asAstra' | 'trailBoots' | 'fieldRation' | 'physics' | 'lockedTarget' | 'activePhase' | 'sound' | 'onCastEffect'>;
+  'asAstra' | 'trailBoots' | 'rested' | 'fieldRation' | 'physics' | 'lockedTarget' | 'activePhase' | 'sound' | 'onCastEffect'>;
 
 /** Resolve player motion and surface interactions against the shared traversal capsule. */
 export class PlayerLocomotion {
@@ -207,7 +207,7 @@ export class PlayerLocomotion {
     }
 
     if (!input.walkSpeed && !crouching && input.moveZ < 0 && !input.jumpPressed && !input.aimHeld &&
-        elapsed >= this.nextGrabAt && this.traversal.grab(player.position, moveDir, player.group)) {
+        elapsed >= this.nextGrabAt && this.traversal.grab(player.position, moveDir, player.group, grounded)) {
       player.locomotion = 'climbing';
       player.velocity.set(0, 0, 0);
       this.coyoteTimer = 0;
@@ -226,7 +226,7 @@ export class PlayerLocomotion {
     const tailwind = player.locomotion === 'gliding'
       ? Math.max(0,.8*moveDir.x-.6*moveDir.z)*player.physics.climate.state.wind : 0;
     const sprintSpeed = grounded && !onIce && !player.lockedTarget
-      ? 12.2 * (player.fieldRation ? 1.15 : player.trailBoots ? 1.10 : 1) : 12.2;
+      ? 12.2 * (player.fieldRation ? 1.15 : (player.trailBoots || player.rested) ? 1.10 : 1) : 12.2;
     const maxSpeed = grounded && input.walkSpeed ? input.walkSpeed : this.hovering ? 6.4 : (crouching ? 3.1 : input.sprint ? sprintSpeed : 8.2) + 4*tailwind;
     // Keep the same top speed and capsule sweep. Water affects steering and
     // braking only. Crouching and trail boots each improve footing.

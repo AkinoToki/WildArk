@@ -204,7 +204,17 @@ export class MeadowReactions {
     return false;
   }
 
+  hasFrost(p:Point,radius:number):boolean {
+    for(const i of this.frost.keys())
+      if(this.pixels[i*4+2]>42 && (this.x(i)-p.x)**2+(this.z(i)-p.z)**2<=radius*radius)return true;
+    return false;
+  }
+
+  // A restored ridge chimney is a wind source, never a combustion cell.
+  chimney?:Point;
   hasUpdraft(pos: Point): boolean {
+    const v=this.chimney;
+    if(v&&pos.y>=v.y-1&&pos.y<=v.y+14&&(pos.x-v.x)**2+(pos.z-v.z)**2<3.6**2)return true;
     if (this.burning.size < 3) return false;
     const height = pos.y - meadowHeight(pos.x, pos.z);
     return height >= -0.5 && height <= rules.sandbox.updraftHeight

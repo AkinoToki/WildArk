@@ -4,9 +4,98 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%2314171f'/%3E%3Cpolygon points='16,4 28,16 16,28 4,16' fill='%230ea5e9' stroke='%23facc15' stroke-width='2'/%3E%3C/svg%3E" />
-    <title>WildArk — Originium Physics Sandbox Prototype</title>
+    <title>WildArk R40 — 冰岸回电与南风塔</title>
+    <style>
+      #wa-fault {box-sizing:border-box;width:min(92vw,460px);padding:26px;border:0;border-top:4px solid #ffe800;
+        background:#121c21;color:#f1fbfa;font:15px/1.6 Arial,"Noto Sans CJK SC",sans-serif;box-shadow:0 24px 80px #00181e52}
+      #wa-fault::backdrop {background:#06121de6}
+      #wa-fault small {letter-spacing:.09em;color:#a2ded0}
+      #wa-fault h1 {margin:16px 0 8px;font-size:22px}
+      #wa-fault button {border:1px solid #748485;background:#213035;color:white;font:bold 14px Arial,"Noto Sans CJK SC",sans-serif;
+        padding:10px 16px;margin:6px 6px 0 0;cursor:pointer}
+      #wa-fault button:first-of-type {background:#ffe800;color:#152124;border-color:#ffe800}
+      #wa-fault output {display:block;user-select:text;font:13px/1.6 Arial,sans-serif;color:#a2ded0;overflow-wrap:anywhere}
+      #wa-degraded {position:fixed;bottom:9%;left:50%;transform:translateX(-50%);z-index:99;
+        width:max-content;max-width:88vw;color:white;background:#112021f2;padding:12px 18px;
+        font:14px/1.5 Arial,"Noto Sans CJK SC",sans-serif;border-left:4px solid #ffe800;pointer-events:none}
+    </style>
+    <!-- Classic script ahead of the Vite entry. It must also run if the module graph fails. -->
+    <script>
+      (() => {
+        const hints = {
+          script: ['未能载入游戏程序', '请检查网络后重试。若在本机直接打开，请使用完整的 WildArk 单文件离线版。'],
+          waiting: ['载入时间较长', '请检查网络。可以继续等待，或重新加载游戏。'],
+          graphics: ['无法启动 WebGL 2', '请开启浏览器的硬件加速，重启浏览器后重试。若设备不支持 WebGL 2，请换用支持它的设备。'],
+          physics: ['物理引擎未就绪', '请检查网络与浏览器的 WebAssembly 支持，或重新下载完整离线版。'],
+          world: ['高原场景未能初始化', '请关闭其他占用内存的页面后重试。如多次失败，请复制诊断信息。'],
+          lost: ['画面连接中断', '已暂停模拟，正在等待显卡恢复。恢复后会自动继续。重新载入会丢失未暂存的进度。']
+        };
+        let phase = 'script', code, timer;
+        const show = next => {
+          code = next;
+          if (document.readyState === 'loading' && !document.getElementById('wa-fault')) return;
+          const panel = document.getElementById('wa-fault');
+          panel.querySelector('h1').textContent = hints[code][0];
+          panel.querySelector('p').textContent = hints[code][1];
+          const diagnostic = 'WildArk R40 / ' + code + ' / ' + location.protocol + ' / ' + (navigator.onLine ? 'online' : 'offline');
+          panel.querySelector('small').textContent = 'WILDARK   R40   /   ' + code.toUpperCase();
+          panel.querySelector('output').textContent = '';
+          panel.querySelector('[data-retry]').onclick = () => location.reload();
+          panel.querySelector('[data-copy]').onclick = async () => {
+            try {
+              await navigator.clipboard.writeText(diagnostic);
+              panel.querySelector('output').textContent = '已复制诊断信息';
+            } catch {
+              panel.querySelector('output').textContent = diagnostic;
+            }
+          };
+          panel.querySelector('[data-wait]').hidden = code !== 'waiting';
+          panel.querySelector('[data-wait]').onclick = () => { code = undefined; panel.close(); arm(); };
+          panel.oncancel = e => e.preventDefault();
+          if (!panel.open) panel.showModal();
+        };
+        const arm = () => {
+          clearTimeout(timer);
+          timer = setTimeout(() => { if (!code && phase !== 'ready') show('waiting'); }, 45000);
+        };
+        const close = () => { code = undefined; document.getElementById('wa-fault').close(); };
+        window.waShell = {
+          show,
+          begin() { phase = 'boot'; if (code === 'waiting') close(); arm(); },
+          recover() { if (code === 'lost') close(); if (phase !== 'ready') arm(); },
+          ready(fullModel) {
+            phase = 'ready';
+            clearTimeout(timer);
+            if (code === 'waiting') close();
+            if (!fullModel) {
+              const notice = document.getElementById('wa-degraded');
+              notice.hidden = false;
+              setTimeout(() => notice.hidden = true, 8500);
+            }
+          }
+        };
+        addEventListener('error', event => {
+          if (phase === 'script' && (event.target instanceof HTMLScriptElement || event.target === window)) show('script');
+        }, true);
+        addEventListener('unhandledrejection', () => { if (phase === 'script') show('script'); });
+        for (const type of ['keydown', 'keyup']) {
+          addEventListener(type, e => { if (code) e.stopImmediatePropagation(); }, true);
+        }
+        addEventListener('DOMContentLoaded', () => { if (code) show(code); });
+        arm();
+      })();
+    </script>
   </head>
   <body>
+    <noscript>请启用 JavaScript 后重新打开 WildArk。</noscript>
+    <dialog id="wa-fault" aria-labelledby="wa-fault-title" aria-describedby="wa-fault-text">
+      <small></small>
+      <h1 id="wa-fault-title"></h1>
+      <p id="wa-fault-text"></p>
+      <output aria-live="polite"></output>
+      <button data-retry>重新载入</button><button data-copy>复制诊断</button><button data-wait hidden>继续等待</button>
+    </dialog>
+    <div id="wa-degraded" role="status" hidden>角色模型暂时无法载入，已切换为备用干员。可正常游玩。</div>
     <div id="app">
       <div id="wa-boot" role="status">
         <span>构建高原地形</span><b></b>

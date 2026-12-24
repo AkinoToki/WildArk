@@ -1,3 +1,4 @@
+import {stationSupply} from '../sim/guestWork';
 import {OrderCard,checkpoint} from './OrderCard';
 import { factoryAdvice, factoryLines } from '../sim/factory';
 import { countInInventory } from '../sim/inventory';
@@ -33,6 +34,7 @@ function setText(el: Element, text: string): void {
  */
 export class RecoveryHud {
   private readonly orderCard:OrderCard;
+  onLocate?: (page:'leak'|'water')=>void;
   private readonly cue = document.createElement('div');
   private readonly monitor = document.createElement('aside');
   private readonly dialog = document.createElement('dialog');
@@ -115,6 +117,7 @@ export class RecoveryHud {
     this.boost.className = 'wa-trail-food';
     this.boost.hidden = true;
     this.orderCard=new OrderCard(controller,()=>this.handleAction('trial'));
+    this.orderCard.onLocate = page => this.onLocate?.(page);
     hud.append(this.cue, this.monitor, this.boost,this.orderCard.node);
 
     this.editor = new FactoryEditor(app, controller, () => {
@@ -254,6 +257,7 @@ export class RecoveryHud {
       <section data-panel="factory">
         <div class="wa-rec-card">
           <h3>工业地块　/　12 × 12</h3>
+          <p class="wa-yard-instructions" data-demand hidden></p>
           <div class="wa-rec-actions">
             <button type="button" class="primary" data-action="fac_twin" data-ref="btn-fac-twin">借用双线 · 含压砖机</button>
             <button type="button" data-action="fac_edit" data-ref="btn-fac-edit">逐格建造 ↗</button>
@@ -275,6 +279,7 @@ export class RecoveryHud {
 
       <section class="wa-rec-card" data-panel="save">
         <h3>本地复苏存档（v${WORLD_CONFIG.schemaVersion} · 独立于旧记录）</h3>
+        <div class="wa-rec-status-line" data-ref="slot-info"></div>
         <div class="wa-rec-status-line fault" data-ref="save-warn" hidden></div>
         <div class="wa-rec-actions">
           <button type="button" data-action="export_json">导出 JSON 存档</button>
@@ -442,6 +447,7 @@ export class RecoveryHud {
       case 'line_trial':
       case 'delivery_trial':
       case 'trial': {
+        if(action==='trial' && c.inTrial && !this.orderCard.allowExit()) return;
         const wasHome=c.inHomeTrial;
         const delivery = action==='home_trial'?'home':action==='storm_trial'||action==='resume_storm'?'storm':action === 'rescue_trial' ? 'rescue' : action === 'line_trial' ? 'lines' : action === 'delivery_trial';
         if (delivery && c.inTrial) return;
@@ -844,6 +850,7 @@ export class RecoveryHud {
     setText(this.btnTogglePipe, s.pump.pipeConnected ? '断开引水管' : '接通引水管');
     this.rewardBannerEl.hidden = !s.rewards.firstIrrigation;
 
+    setText(this.dialog.querySelector('[data-ref=slot-info]')!, store.describe(this.controller.inTrial,!!this.controller.order));
     const showWarn = store.temporaryMode || store.readOnlyConflict || store.futureVersionLocked;
     this.saveWarnEl.hidden = !showWarn;
     if (showWarn) {
@@ -853,6 +860,12 @@ export class RecoveryHud {
 
   private syncFactory(): void {
     const fac = this.controller.state.factory;
+    const notice=this.bodyEl.querySelector<HTMLElement>('[data-demand]')!;
+    notice.hidden=this.controller.inTrial||!this.controller.state.homestead?.stops[1].restored;
+    if(!notice.hidden){
+      const bag=stationSupply(this.controller.state);
+      setText(notice,'旧城站台修缮 · 铁锭 '+bag.fe+'/1　路基砖 '+bag.brick+'/1　领取成品后回家打开 O 家事簿，保留原件不用调拨。');
+    }
     this.btnFacEdit.disabled = !fac?.unlocked;
     if (!fac?.unlocked) {
       this.btnFacDeploy.hidden = this.btnFacBrick.hidden = false;

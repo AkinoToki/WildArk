@@ -178,6 +178,19 @@ export class HomeNavigator {
     const cmd = this.pending;
     this.pending = '';
     if (!cmd) return '';
+    if (cmd==='locateWater' || cmd==='locateLeak') {
+      this.group=-1;
+      if (cmd==='locateWater') {
+        const link=s.rain?.link;
+        return {page:23,row:link?.water===2 && !link.industrial ? 2 : 1,label:'屋檐供水'};
+      }
+      const shower = s.items.find(i=>i.kind==='shower' && i.level===1);
+      const key = shower && branchKey(s, shower);
+      const site = key ? outlets(s).indexOf(key) : -1;
+      const list=alarms(s);
+      return list.find(t=>t.page===22 && t.site===site) ?? list.find(t=>t.page===18)
+        ?? {page:22,row:0,site:Math.max(0,site),label:'分区管网'};
+    }
     if (cmd === 'star') {
       if (this.stars.has(page)) this.stars.delete(page);
       else this.stars.add(page);

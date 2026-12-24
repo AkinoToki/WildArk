@@ -1,3 +1,10 @@
+import { nearbyResident, shift, StreetNeighbors } from './Neighbors';
+import { requests, remaining } from '../sim/neighborhood';
+import { breakfast, sleepThrough } from '../sim/neighborhood';
+import { wellbeing as roomHealth } from '../sim/living';
+import { zones as lifeZones } from '../sim/roomAir';
+import { lampReward, windowName } from '../sim/oldTown';
+import { trialHome } from './StormContract';
 import { RoomPulse } from './RoomPulse';
 import { FieldOverlay } from './FieldOverlay';
 import type { StudioHouse } from '../sim/studio';
@@ -117,6 +124,7 @@ export class FieldCamps {
   private readonly status = document.createElement('div');
   private readonly pin = document.createElement('div');
   private tick = -1;
+  private readonly neighbors:StreetNeighbors;
   private readonly traffic: NetworkTraffic;
   private readonly watch = new FlightWatch();
   private manifest = new Map<number, number>();
@@ -134,6 +142,7 @@ export class FieldCamps {
     this.overlay = new FieldOverlay(player.physics.scene);
     this.scene = new HomesteadScene(player.physics, shade);
     shade(controller.channel.view.bed);
+    this.neighbors=new StreetNeighbors(player.physics.scene);
     this.traffic = new NetworkTraffic(player.physics);
     this.drones = new FreightFlight(player.physics);
     this.ecosystem = new SuccessionField(player.physics);
@@ -175,6 +184,7 @@ export class FieldCamps {
   }
   sync(force = false, dt = 0) {
     const h = this.desk.h;
+    this.neighbors?.update(this.controller.state,this.player.position,this.controller.inTrial);
     this.traffic.update(this.controller.state, dt, this.player.position, this.desk.followed);
     this.drones.update(h, dt, this.player.position);
     this.ecosystem.update(h, dt, this.player.position);
@@ -184,6 +194,10 @@ export class FieldCamps {
       const pending = orders.reduce((n, o) => n + o.deliveries, 0);
       const active = orders.filter((o) => o.elapsed < o.duration);
       const parts: string[] = [];
+      if(h.neighbors?.ticket&&!this.controller.inTrial){
+        const left=remaining(h.neighbors,this.controller.state.header.tick);
+        parts.push(left?'邻里配送 '+Math.ceil(left/10)+'秒':'O 邻里 · 待签收');
+      }
       if (pending) parts.push('待取货 ×' + pending);
       if (active.length)
         parts.push(
@@ -219,6 +233,20 @@ export class FieldCamps {
   private stockList?: HTMLElement;
   private cookbook?: HTMLElement;
   private water?: RainPanel;
+  locateOrder(page:'leak'|'water') {
+    if (!this.controller.order || !this.water) return;
+    const home = trialHome(this.controller.state);
+    if (!home) return this.log('松风小屋已拆除，退出后可以重新接取委托。');
+    if (home!==this.currentHome && !nearEntrance(home,this.player.position)) {
+      this.desk.mark('studio:'+home.id);
+      return this.log('已标记松风小屋。在门口或室内按 Insert 查看接口。');
+    }
+    if (this.walk || this.rest || this.actions?.storing) return this.log('请先站稳并结束家具交互。');
+    this.desk.mark('');
+    this.overlay?.hide();
+    if (this.water.home!==home) this.water.toggle(home);
+    this.water.nav.queue(page==='leak'?'locateLeak':'locateWater');
+  }
   private waterHint = false;
   private branchAlert = new WeakMap<StudioHouse, string>();
   private pipeAlert = new WeakMap<StudioHouse, number>();
@@ -237,6 +265,13 @@ export class FieldCamps {
     else this.leaveFurniture();
   }
   private readonly record = new HomeRecord();
+  // The player should never see a doorway or furniture prompt while F
+  // silently advances the guide's conversation on the other side of a wall.
+  get residentialFocus(){
+    const feet=this.player.position;
+    const owns=(p:StudioHouse)=>enclosed(p.design)&&(inHome(p,feet)||nearEntrance(p,feet));
+    return !!this.walk || !!this.desk.h.studios?.some(owns) || this.scene.liveKitHomes.some(owns);
+  }
   get currentHome() {
     return (
       this.desk.h.studios?.find((s) => enclosed(s.design) && inHome(s, this.player.position)) ??
@@ -310,7 +345,7 @@ export class FieldCamps {
   }
   update(eligible: boolean, canGuide: boolean, pressed: boolean, yaw: number): CompassLandmark | undefined {
     this.cue.hidden = true;
-    this.status.hidden = !canGuide;
+    this.status.hidden = !canGuide || this.controller.inHomeTrial;
     if (this.stockList) this.stockList.hidden = true;
     if (this.cookbook) this.cookbook.hidden = true;
     this.waterHint = false;
@@ -461,8 +496,11 @@ export class FieldCamps {
             const elapsed = state.header.tick - this.rest.started;
             if (this.rest.mode === 'sleep') {
               if (elapsed >= 100) {
+                const room=lifeZones(home.design,level).index(this.rest.seat);
+                sleepThrough(h,roomHealth(home,level,room).score);
                 this.leaveFurniture();
                 this.onMorning?.();
+                this.changed('睡足了 · 疾跑 +10% · '+h.neighbors!.rested/10+' 秒');
                 this.log('一觉醒来 · 晴昼');
                 this.player.sound.playUiSwitch();
               } else
@@ -550,7 +588,8 @@ export class FieldCamps {
                   `<footer>${selected.quantities}<br>${selected.effect}　·　餐桌可用</footer>`;
               }
             }
-            if(pressed && action==='heatWater') this.changed(toggleHeat(home));
+            if(pressed&&action==='guests')this.desk.openNeighborhood();
+            else if(pressed && action==='heatWater') this.changed(toggleHeat(home));
             else if(pressed && action==='wash') this.changed(toggleDraw(home,target));
             else if (pressed && action === 'simmer' && choice.dish) {
               const result = simmer(state, choice.dish);
@@ -559,6 +598,15 @@ export class FieldCamps {
                 this.player.sound.playUiSwitch();
               }
               this.log(result.message);
+            } else if (pressed && action==='breakfast') {
+              if (mayRest(this.player)&&breakfast(h)) {
+                this.player.hp=Math.min(this.player.maxHp,this.player.hp+1);
+                this.player.energy.refillAll(10);
+                this.mealMessage='热麦粥 · 生命 +1，四相 +10 · 疾跑 +15% 持续 60 秒';
+                if(target.kind==='chair'||target.kind==='bench')
+                  this.rest=new HomeRest(home,target,this.player,state.header.tick,'meal');
+                this.changed(this.mealMessage);
+              }
             } else if (pressed && (action === 'meal' || action === 'serve')) {
               if (mayRest(this.player)) {
                 const result = choice.dish
@@ -607,15 +655,21 @@ export class FieldCamps {
         if (!node.cooldown)
           this.prompt(
             'F　取用补给 · ' + def.name,
-            describe(def.yield) + (node.restored && def.id === 'street' ? '　× 2' : ''),
+            describe(def.yield) + (def.id!=='street'?'':node.restored?'　× 2 · O 查看回信':'　·　再按 F 交付 4 份谷物'),
           );
         else if (!node.restored)
           this.prompt(
             missing ? '待修复 · ' + def.name : 'F　修复 · ' + def.name,
-            missing ? '还需 ' + missing : '交付 ' + describe(def.need),
+            missing ? '还需 ' + missing+(index===1?' · O 选择种植或调拨':'') : '交付 ' + describe(def.need),
           );
         else this.prompt(def.name + ' · 已复苏', '补给再生 ' + Math.ceil(node.cooldown / 10) + ' 秒');
-        if (pressed) this.changed(useStation(h, index, feet));
+        if (pressed) {
+          const before=node.restored;
+          const result=useStation(h,index,feet);
+          const formal=index===1 && !this.controller.inTrial;
+          this.changed(formal && !before && node.restored?lampReward:result);
+          if(formal && !node.restored && !h.windowRoute) this.log(windowName+' · O 查看街角来信');
+        }
       } else {
         let candidate: Piece | undefined,
           dist = Infinity;
@@ -643,6 +697,13 @@ export class FieldCamps {
             if (candidate.kind === 'shelter') this.desk.open('atlas');
             else if (candidate.kind === 'warehouse') this.desk.open('network', 'store:' + candidate.id);
             else this.changed(tend(h, candidate, feet));
+          }
+        } else if(!this.controller.inTrial) {
+          const k=nearbyResident(this.controller.state,feet);
+          if(k){
+            const a=shift(this.controller.state,k);
+            this.prompt('F　交谈 · '+requests[k].person+'　/　'+a.activity,a.line);
+            if(pressed)this.desk.openNeighborhood(k);
           }
         }
       }

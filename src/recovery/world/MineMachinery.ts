@@ -182,6 +182,15 @@ function crossingGate(indicator:Signal,a:Construction,root:T.Group,y:number,z:nu
   };
 }
 
+// Match the three physical breakers to the mine map. The raised enamel
+// letters are baked into the existing bay mesh so they remain legible
+// without texture filtering, a separate font load or a new draw call.
+export const interlockDials = [
+  {symbol:'A', z:-10, flag:'sample04'},
+  {symbol:'C', z:-9, flag:'brake04'},
+  {symbol:'E', z:-8, flag:'drain04'},
+] as const;
+
 function substation(indicator:Signal,a:Construction,root:T.Group,c:MineCircuit) {
   const {solid,box,pipe,placard}=a;
   solid(105.34,-21.21,-9,1.35,1.58,3.27,'井心联锁台',ink);
@@ -192,26 +201,33 @@ function substation(indicator:Signal,a:Construction,root:T.Group,c:MineCircuit) 
     box(105.89,-20.91,z,.47,.16,.47,brass);
   }
   placard(13,105.73,-18.59,-9,-pi/2,3.48);
-  for(const dz of [-1,0,1]){
-    box(104.65,-21.11,-9+dz,.13,1.26,.926,steel);
-    box(104.566,-21.37,-9+dz,.057,.14,.36,ink);
-    box(104.54,-21.34,-9+dz,.071,.071,.26,brass);
-    for(const dd of [-.38,.38])pipe([104.56,-20.68,-9+dz+dd],[104.56,-20.99,-9+dz+dd],.055,ivory);
-    pipe([105.78,-21,-9+dz],[106.42,-21,-9+dz],.19,blue);
-    pipe([106.41,-21,-9+dz],[106.41,-22,-9+dz],.19,blue);
+  for(const {symbol,z} of interlockDials){
+    const enamel=(y:number,offset:number,height:number,width:number)=>
+      box(104.574,-20.99+y,z+offset,.018,height,width,ivory);
+    enamel(0,-.143,.43,.065);
+    enamel(.218,0,.065,.352);
+    if(symbol==='A')enamel(0,.143,.43,.065);
+    if(symbol!=='C')enamel(.012,0,.061,.287);
+    if(symbol!=='A')enamel(-.218,0,.065,.352);
+    box(104.65,-21.11,z,.13,1.26,.926,steel);
+    box(104.566,-21.37,z,.057,.14,.36,ink);
+    box(104.54,-21.34,z,.071,.071,.26,brass);
+    for(const dd of [-.38,.38])pipe([104.56,-20.68,z+dd],[104.56,-20.99,z+dd],.055,ivory);
+    pipe([105.78,-21,z],[106.42,-21,z],.19,blue);
+    pipe([106.41,-21,z],[106.41,-22,z],.19,blue);
   }
   for(const z of [-10.67,-7.33]){
     box(105.22,-21.13,z,1.57,1.71,.133,plate);
     box(105.22,-20.78,z,1.61,.28,.153,brass);
   }
-  const lamps=[-10,-9,-8].map(z=>indicator(104.89,-20.05,z,.64,-pi/2));
+  const lamps=interlockDials.map(({z,flag})=>({flag,set:indicator(104.89,-20.05,z,.64,-pi/2)}));
   const lever=new PaintedBatch();
   for(const z of [-.23,.23])lever.add('round',ink,0,.35,z,.084,.77,.084);
   lever.add('round',brass,0,.71,0,.18,.86,.18,0,pi/2);
   const arm=batchMesh(lever);arm.position.set(104.7,-20.5,-9);root.add(arm);
   const strip=indicator(104.55,-21.63,-9,.73,-pi/2);
   return (s:RecoverySnapshot)=>{
-    lamps[0](!!s.sample04);lamps[1](!!s.brake04);lamps[2](!!s.drain04);
+    for(const {flag,set} of lamps)set(!!s[flag]);
     arm.rotation.z=minePowered(s)?1.35:.26;strip(minePowered(s),c.open);
   };
 }

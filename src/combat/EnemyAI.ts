@@ -3,7 +3,7 @@ import { canCombatUnitAct } from '../arts/ChemistryEngine';
 import type { SandboxEntityState } from '../arts/types';
 
 export type EnemyKind = 'slug' | 'guard';
-export type Encounter = 'rift' | 'south' | 'shore';
+export type Encounter = 'rift' | 'south' | 'shore' | 'relay';
 export type EnemyAction = 'patrol' | 'chase' | 'telegraph' | 'strike' | 'recover' | 'stopped' | 'stumble' | 'graze';
 type Point = { x: number; z: number };
 

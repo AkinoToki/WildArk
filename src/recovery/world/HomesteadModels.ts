@@ -353,7 +353,7 @@ function cistern(b: PaintedBatch, water: PaintedBatch, stage: number) {
   }
 }
 
-function lantern(b: PaintedBatch, glass: PaintedBatch, lit: boolean) {
+function lantern(b: PaintedBatch, glass: PaintedBatch, lit: boolean, wheat: boolean) {
   b.add('box', DARK, 0, .04, 0, .48, .08, .48);
   b.add('trunk', TEAL, 0, .152, 0, .396, .169, .396);
   b.add('box', TIMBER, 0, .882, 0, .144, 1.38, .144);
@@ -377,8 +377,20 @@ function lantern(b: PaintedBatch, glass: PaintedBatch, lit: boolean) {
     const yaw = i * TAU / 6;
     b.add('box', DARK, .182 * Math.sin(yaw), 1.787, .182 * Math.cos(yaw), .026, .411, .027, yaw);
   }
-  (lit ? glass : b).add('hex', lit ? 0xffeab0 : 0x627776, 0, 1.787, 0, .35, .389, .35);
-  b.add('spire', TEAL, 0, 2.116, 0, .497, .176, .497, Math.PI / 8);
+  if (wheat) {
+    // A copper shade with a wheat silhouette on each of its six panes.
+    // The lamp's existing switch still owns every luminous surface.
+    for (let i = 0; i < 6; i++) {
+      const yaw = (i+.5)*TAU/6;
+      const x = Math.sin(yaw), z = Math.cos(yaw);
+      (lit ? glass : b).add('box', lit ? 0xffce64 : 0x547e76, .155*x,1.787,.155*z,.169,.39,.012,yaw);
+      b.add('box', DARK,.166*x,1.77,.166*z,.018,.257,.009,yaw);
+      b.add('bud', DARK,.166*x,1.905,.166*z,.056,.099,.011,yaw);
+      for(const side of SIDES) for(const y of [1.735,1.816])
+        b.add('bud', DARK,.166*x+.035*z*side,y,.166*z-.035*x*side,.04,.103,.013,yaw,0,-side*.71);
+    }
+  } else (lit ? glass : b).add('hex', lit ? 0xffeab0 : 0x627776, 0, 1.787, 0, .35, .389, .35);
+  b.add('spire', wheat ? 0xc16432 : TEAL, 0, 2.116, 0, .497, .176, .497, Math.PI / 8);
   b.add('round', BRASS, 0, 2.21, 0, .106, .045, .106);
   b.add('bud', GOLD, 0, 2.287, 0, .094, .177, .094);
 }
@@ -409,7 +421,7 @@ function path(b: PaintedBatch) {
 /** Feet at y=0, front +Z. Only a lit lens or reflective water needs a second
  * material. Every returned mesh has independent geometry and material so a
  * placement ghost can replace its tint without modifying an installed piece. */
-export function buildHomesteadModel(kind: Structure, stage: number): THREE.Group {
+export function buildHomesteadModel(kind: Structure, stage: number, wheat = false): THREE.Group {
   if (kind === 'warehouse') return buildWarehouse();
   const group = new THREE.Group(), body = new PaintedBatch(), accent = new PaintedBatch();
   group.name = 'homestead_' + kind;
@@ -419,7 +431,7 @@ export function buildHomesteadModel(kind: Structure, stage: number): THREE.Group
     case 'maple': maple(body, stage); break;
     case 'flowers': flowers(body); break;
     case 'cistern': cistern(body, accent, stage); break;
-    case 'lantern': lantern(body, accent, stage > 0); break;
+    case 'lantern': lantern(body, accent, stage > 0, wheat); break;
     case 'path': path(body); break;
   }
   const solid = new THREE.Mesh(body.bake(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .86 }));
@@ -431,7 +443,7 @@ export function buildHomesteadModel(kind: Structure, stage: number): THREE.Group
   if (lit || (kind === 'cistern' && stage > 0)) {
     const mesh = new THREE.Mesh(accent.bake(), new THREE.MeshStandardMaterial({
       vertexColors: true, roughness: lit ? .48 : .22,
-      emissive: lit ? 0xffab41 : 0x136f77, emissiveIntensity: lit ? 1.65 : .21,
+      emissive: lit ? (wheat ? 0xff7c27 : 0xffab41) : 0x136f77, emissiveIntensity: lit ? 1.65 : .21,
     }));
     mesh.name = kind + (lit ? ' lamp' : ' water');
     group.add(mesh);

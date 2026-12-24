@@ -204,6 +204,7 @@ function addBeds(group:THREE.Group,stems:number[],blooms:number[],north:PlantRan
       mesh.setColorAt(i,color.fromArray(data,i*19+16));
     }
     mesh.name=name+(flowers?' · 风花':' · 风草');
+    if(name==='旧城')mesh.userData.groundPlant=true;
     mesh.receiveShadow=true;
     mesh.computeBoundingSphere();
     mesh.boundingSphere!.radius+=1.25;

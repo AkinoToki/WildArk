@@ -48,6 +48,7 @@ import {
 import type { Vec3Like } from '../sim/types';
 import { buildHomesteadModel } from './HomesteadModels';
 import { wildPost } from './WildPost';
+import { postSky } from './PostFestival';
 
 const up = new T.Vector3(0, 1, 0),
   down = new T.Vector3(0, -1, 0),
@@ -110,6 +111,7 @@ export class HomesteadScene {
     }),
   ).computeLineDistances();
   private viewKey = '';
+  private streetRestored = false;
   private studioPreview?: T.Group;
   private readonly removeTint = new T.MeshBasicMaterial({
     color: 0xffb84a,
@@ -141,7 +143,8 @@ export class HomesteadScene {
     return model.clone();
   }
   previewAt(kind: Structure, at: Location, invalid: boolean, removing = false) {
-    const next = kind + invalid + removing;
+    const wheat = kind==='lantern' && this.streetRestored;
+    const next = kind + invalid + removing + wheat;
     if (this.viewKey !== next) {
       this.releaseStudioPreview();
       this.preview.clear();
@@ -154,7 +157,7 @@ export class HomesteadScene {
       this.stripe.position.set(0, 0.062, depth / 2);
       this.preview.add(this.base, this.stripe);
       if (!removing) {
-        const model = this.prototype(kind + '0', () => buildHomesteadModel(kind, 0));
+        const model = this.prototype(kind + '0' + (wheat ? 'wheat' : ''), () => buildHomesteadModel(kind, 0, wheat));
         model.traverse((obj) => {
           if (obj instanceof T.Mesh) {
             obj.material = material;
@@ -558,6 +561,7 @@ export class HomesteadScene {
       const window = stations[-id - 1]?.id === 'street';
       const height = window ? 3.1 : 1.02;
       solid(0, height / 2, window ? -0.1 : 0, window ? 2.38 : 2.15, height, window ? 1.04 : 0.92);
+      bodies[bodies.length-1].noGroundGrab=true;
     }
     this.mounted.set(id, { root: model, bodies, label });
   }
@@ -676,6 +680,8 @@ export class HomesteadScene {
     sky?: import('./WindowLight').SkySample,
     shadowOrigin = player.position,
   ) {
+    const street = this.streetRestored && this.mounted.get(-2);
+    if (sky && street) postSky(street.root, sky.day, sky.rain);
     let camera: T.PerspectiveCamera | undefined;
     for (const [id, home] of this.homes) {
       home.update(player.position, dt, walking === id);
@@ -736,6 +742,11 @@ export class HomesteadScene {
     const old = this.mounted.get(id);
     if (!old) return;
     old.root.removeFromParent();
+    // Each cloned strand owns a GPU instance buffer. Prototype geometry and
+    // material remain shared for save reloads and yard swaps.
+    if (id === -2) for (const part of old.root.children) {
+      if (part instanceof T.InstancedMesh) part.dispose();
+    }
     if (id > STUDIO_BASE) {
       this.homes.get(id - STUDIO_BASE)?.dispose(this.world === this.physics.world);
       this.homes.delete(id - STUDIO_BASE);
@@ -770,6 +781,7 @@ export class HomesteadScene {
         changed = true;
       }
     }
+    this.streetRestored = h.stops[1].restored;
     stations.forEach((s, i) => {
       const key = -i - 1,
         label = s.id + h.stops[i].restored;
@@ -787,14 +799,15 @@ export class HomesteadScene {
       if (!p.at) continue;
       const at = p.at,
         value = stage(p),
-        name = p.kind + value;
+        wheat = p.kind==='lantern' && this.streetRestored,
+        name = p.kind + value + (wheat ? 'wheat' : '');
       const label = name + '@' + [at.x, at.y, at.z, at.turn].join(',');
       if (this.mounted.get(p.id)?.label === label) continue;
       this.detach(p.id);
       this.mount(
         p.id,
         label,
-        this.prototype(name, () => buildHomesteadModel(p.kind, value)),
+        this.prototype(name, () => buildHomesteadModel(p.kind, value, wheat)),
         at,
         p.kind,
       );

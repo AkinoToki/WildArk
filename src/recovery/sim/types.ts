@@ -206,6 +206,7 @@ export interface RecoverySnapshot {
   brake04?: boolean;
   drain04?: boolean;
   power04?: boolean;
+  expedition?: import('./expedition').Expedition;
   header: WorldHeader;
   veins: VeinState[];
   pendingDrops: PendingDrop[];

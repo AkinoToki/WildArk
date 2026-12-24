@@ -1,3 +1,4 @@
+import { firstHome, buildingBill } from '../sim/firstHome';
 import { remapCare } from '../sim/furnitureCare';
 import { remapWater } from '../sim/homeWater';
 import { available, craft, craftBill, craftLimit, craftShortage, isProject, projectKeys, projects, requires } from '../sim/crafts';
@@ -62,7 +63,8 @@ import { type HomesteadScene, snap } from '../world/HomesteadScene';
 import { localFeet, coversVisitor, inHome, homeLevel } from '../world/HomePassage';
 import { studioPathZ } from '../world/StudioExterior';
 import { StudioStage } from './StudioStage';
-import { alternatives, DraftHistory, makeDraft, parseDraft, type Draft } from './StudioDraft';
+import { alternatives, DraftHistory, makeDraft, type Draft } from './StudioDraft';
+import { BlueprintSheet, blueprintPanel } from './BlueprintSheet';
 import './studio.css';
 
 type Mode = 'fine' | 'design' | 'site' | 'room' | 'walk';
@@ -100,6 +102,7 @@ export class StudioDesk {
   private mode: Mode = 'design';
   private yard?: Courtyard;
   private history = new DraftHistory();
+  private sheet?: BlueprintSheet;
   private original?: Draft;
   private target?: StudioHouse;
   private held?: Furnishing;
@@ -283,6 +286,16 @@ export class StudioDesk {
     if (JSON.stringify(now.design) !== JSON.stringify(this.d)) this.history.push(now);
     this.paint();
   }
+  starter(compact:boolean) {
+    if(this.target || this.placing)return;
+    this.yard=undefined;
+    this.level=0;
+    this.mode='design';
+    this.history.push(firstHome(compact));
+    this.stage.resetCamera(false);
+    this.paint();
+    this.notify('预演中 · 查看室内可调整家具。确认建造才扣料，撤销可恢复上一方案');
+  }
   open(id?: number) {
     this.root.hidden = false;
     this.stage ??= new StudioStage(this.view, this.hero);
@@ -426,7 +439,12 @@ export class StudioDesk {
           `<button data-st="color:${i}" title="${name}" aria-label="${name}" aria-pressed="${d.palette === i}"><i></i>${name}</button>`,
       )
       .join('');
-    return `<div class="st-section st-catalogue">${(Object.keys(templates) as StudioKind[])
+    const shortage=buildingBill(this.h,d,this.feet).filter(c=>c.gap)
+      .map(c=>c.name+' 缺 '+c.gap+' · '+c.source).join('<br>');
+    return `<div class="st-section"><b>第一间家　/　免接管线</b>
+      <div class="st-row">${btn('first:1','轻居 · 省木')}${btn('first:0','炉边 · 带柜')}</div>
+      <small>${shortage||'床、餐桌与座椅随屋配齐 · 可替换家具，确认建造才扣料'}</small></div>
+      <div class="st-section st-catalogue">${(Object.keys(templates) as StudioKind[])
       .map(
         (k) =>
           `<button data-st="kind:${k}" aria-pressed="${d.kind === k}"><img alt="" src="${this.stage.thumb(preset(k))}"><span>${templates[k]}${k === 'lodge' && !this.h.plans?.includes('lodge') ? ' · 锁' : ''}</span></button>`,
@@ -558,7 +576,7 @@ export class StudioDesk {
         : btn('single', '单栋', !this.yard) +
           btn('yards', '院落', !!this.yard) +
           btn('houses', '我的建筑') +
-          (this.yard ? '' : btn('share', '图纸'));
+          (this.yard ? '' : btn('share', '图纸分享'));
     rail.innerHTML = this.placing
       ? `<div class="st-section"><h3>选择建造位置</h3><p>点击地面选址，方向键微调。黄色箭头指向正门。</p><div class="st-row">${btn('turn', 'R 旋转')}${btn('find', '寻找空地')}</div><div class="st-site-info"></div></div>`
       : this.inside
@@ -656,6 +674,8 @@ export class StudioDesk {
   }
   private overlay(title = '', body = '') {
     const el = this.el('.st-overlay');
+    this.sheet = undefined;
+    this.el('.st-rail').inert = false;
     el.hidden = !title;
     el.innerHTML = title
       ? `<div class="st-modal"><div class="st-row"><strong>${title}</strong>${btn('dismiss', '关闭 ×')}</div>${body}</div>`
@@ -711,7 +731,7 @@ export class StudioDesk {
                   flat(this.feet, s.at) <= reach(this.h) &&
                   (inHome(s, this.feet) || Math.abs(this.feet.y - s.at.y) <= (legacy ? 4 : 2));
                 return `<div class="st-home"><img src="${this.stage.thumb(s.design)}" alt=""><div><b>${studioName(s)}</b><small>${flat(this.feet, s.at).toFixed(1)} m　${legacy ? '房屋拼装' : describe(studioCost(s.design))}</small></div>
-        <div class="st-row">${legacy ? '' : btn('copy:' + id, '套用')}${enclosed(s.design) ? btn('visit:' + id, '入室', true, !near) : ''}
+        <div class="st-row">${legacy ? '' : btn('copy:' + id, '套用') + btn('share:' + id, '分享')}${enclosed(s.design) ? btn('visit:' + id, '入室', true, !near) : ''}
         ${legacy ? '' : btn('remove:' + id, this.confirmId === id ? '确认拆除' : '拆除', undefined, !near)}</div></div>`;
               })
               .join('') + '<p>靠近建筑可入室或拆除。拆除返还全部用料，清除该屋布置。</p>'
@@ -725,6 +745,7 @@ export class StudioDesk {
     const s = () => this.houses().find((h) => h.id === i);
     const d = this.d;
     switch (cmd) {
+      case 'first':return this.starter(i===1);
       case 'plan':
         this.cancelHeld();
         this.keys.clear();
@@ -858,7 +879,7 @@ export class StudioDesk {
       case 'undo':
       case 'redo':
         if (this.history.travel(cmd === 'redo')) {
-          const issue = craftShortage(this.h, this.draft.items, this.target?.id) || this.remodelError(this.d) || planObstruction(this.d, this.draft.items, this.guest());
+          const issue = (this.target && craftShortage(this.h, this.draft.items, this.target.id)) || this.remodelError(this.d) || planObstruction(this.d, this.draft.items, this.guest());
           if (issue || this.obstructs(this.draft.items)) {
             this.history.travel(cmd === 'undo');
             return this.notify(issue || '请先移开室内的角色');
@@ -946,25 +967,29 @@ export class StudioDesk {
         this.overlay();
         return this.modify(this.choices[i]);
       case 'share': {
-        this.overlay(
-          '建筑图纸',
-          `<p>复制图纸到其他存档，或粘贴已有图纸预览。解锁和物资仍按当前世界结算。</p><textarea aria-label="建筑图纸内容" spellcheck="false" maxlength="65536"></textarea>
-          <div class="st-row">${btn('select', '全选图纸')}${btn('import', '载入预览', true)}</div>`,
-        );
-        this.root.querySelector('textarea')!.value = JSON.stringify({
-          format: 'wildark.home.1',
-          ...this.draft,
-        });
+        const source = arg ? s() : this.draft;
+        if (!source || source.design.kitPlan) return;
+        this.overlay('建筑图纸　/　分享与变体', blueprintPanel);
+        this.el('.st-rail').inert = true;
+        this.sheet = new BlueprintSheet(this.el('.st-print'), source, this.h);
+        this.el('[data-st=dismiss]').focus({ preventScroll: true });
         return;
       }
       case 'select':
         this.root.querySelector('textarea')!.select();
         return;
       case 'import': {
-        const draft = parseDraft(this.root.querySelector('textarea')!.value);
+        const draft = this.sheet?.preview();
         if (!draft) return this.notify('图纸无效，请检查参数和家具位置');
+        // Sharing from a built home is read-only. Return to a separate
+        // unplaced draft before pushing the preview onto its history.
+        if (this.target || this.inside) this.toDesign();
+        this.yard = undefined;
+        this.level = 0;
         this.history.push(draft);
         this.overlay();
+        this.stage.resetCamera(false);
+        this.notify('已载入独立预演 · 可撤销，确认建造才扣料');
         break;
       }
       case 'fine':

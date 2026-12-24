@@ -563,3 +563,17 @@ dialog.wa-rec-bench[open] {
 .wa-order button{font:inherit;color:#c3d9de;background:#28434f;border:0;cursor:pointer;padding:6px 7px;margin-top:8px}
 .wa-order button:hover,.wa-order [data-job=drawing]{color:#10232c;background:#8aedda}
 @media(max-width:780px){.wa-order{font-size:11px;padding:7px 9px}.wa-order h3{font-size:14px;margin:3px 0}.wa-order section{display:none}.wa-order p{margin:4px 0}}
+
+/* The order owns the right rail. Contextual operation stays in the foreground. */
+.wa-order {top:calc(var(--edge) + 48px);max-height:calc(100% - 204px);overflow:auto;scrollbar-width:thin}
+.wa-order footer{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+.wa-order button {margin-top:0}
+.wa-order [data-job=locate]{color:#ffef93}
+.wa-hud:has(.wa-order:not([hidden])) :is(.wa-field-shortcut,.wa-rec-monitor){display:none}
+.wa-hud:has(.wa-field-cue:not([hidden]) .wa-runoff:not([hidden])) .wa-order section{display:none}
+@media(max-height:540px){
+ .wa-order{max-height:calc(100% - 154px);padding:6px 9px}
+ .wa-order section,.wa-order header{display:none}
+ .wa-order h3,.wa-order p{margin:1px 0}
+ .wa-order button{padding:4px}
+}

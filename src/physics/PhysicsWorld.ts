@@ -28,6 +28,8 @@ export interface SandboxBody {
   isDynamic: boolean;
   /** An inert, fixed collider drawn by its parent batch. */
   staticShell?: boolean;
+  /** Walk up to a counter for F. Jumping onto its wall still permits climbing. */
+  noGroundGrab?: boolean;
   baseColor: THREE.Color;
   // Stasis fields
   stasisStoredDir: THREE.Vector3;

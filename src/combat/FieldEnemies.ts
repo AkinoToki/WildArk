@@ -1,5 +1,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
+import { clone } from 'three/addons/utils/SkeletonUtils.js';
+import { inRelayLane, relayPosts, relaySpawn } from './RelayPatrol';
 import { canCombatUnitAct } from '../arts/ChemistryEngine';
 import { inLiveRange } from '../sandbox/LiveRange';
 import { shorePatrol, type ShoreChannel } from '../recovery/world/ShoreChannel';
@@ -51,7 +53,7 @@ class Fighter {
     this.mesh.add(this.feet);
   }
 
-  reset(physics: PhysicsWorld) {
+  reset(physics: PhysicsWorld, site?: THREE.Vector3) {
     const {ai,half,mesh} = this;
     this.ejected = this.thrown = this.connected = this.warning.visible = false;
     this.model.reset();
@@ -60,7 +62,9 @@ class Fighter {
     this.feet.rotation.y = 0;
     mesh.quaternion.identity();
     const guard = ai.kind === 'guard';
-    this.body = physics.addDynamicBox(new THREE.Vector3(ai.homeX,half.y+meadowHeight(ai.homeX,ai.homeZ),ai.homeZ),half,mesh,
+    const pos = site ? site.clone() : new THREE.Vector3(ai.homeX,meadowHeight(ai.homeX,ai.homeZ),ai.homeZ);
+    pos.y += half.y;
+    this.body = physics.addDynamicBox(pos,half,mesh,
       guard ? '重装游击盾卫' : '巡逻活性源石虫',
       guard ? ['CombatUnit','MovableBody','Armored'] : ['CombatUnit','MovableBody'],
       guard ? 6.5 : 1.8, guard ? 4 : 1);
@@ -82,7 +86,13 @@ export class FieldEnemies {
   readonly patrol = new Fighter('slug',shorePatrol.x,shorePatrol.z,'shore');
   private readonly regular = [...this.riftGuards, new Fighter('slug',-13,32.5,'south'), this.guard];
   private readonly all = [...this.regular,this.patrol];
-  private units = this.regular;
+  private readonly relay = [
+    new Fighter('slug',relayPosts.slug.x,relayPosts.slug.z,'relay'),
+    new Fighter('guard',relayPosts.guard.x,relayPosts.guard.z,'relay'),
+  ];
+  private relayMounted = false;
+  private units = this.regular.slice();
+
   private channel?: Pick<ShoreChannel,'gate'|'patrolAvailable'>;
   private readonly end = new THREE.Vector3();
   private readonly direction = new THREE.Vector3();
@@ -92,16 +102,29 @@ export class FieldEnemies {
 
   constructor(private readonly physics: PhysicsWorld) {}
 
+  get relayCleared() {
+    return this.relayMounted && this.relay.every(f =>
+      this.units.includes(f) && f.body.state.destroyed && (!f.body.removedSilently || f.ejected));
+  }
+
   prepareGuard(load: () => Promise<THREE.Group>) {
     return this.guardReady ??= load().then(scene => {
+      // Rig installation reparents the shield and mutates the bind pose.
+      // Clone first, retaining shared buffers/textures but independent tints.
+      const other = clone(scene) as THREE.Group;
+      other.traverse(node => {
+        if (node instanceof THREE.Mesh && node.material instanceof THREE.MeshStandardMaterial)
+          node.material = node.material.clone();
+      });
       this.guard.model.installGuard(scene);
+      this.relay[1].model.installGuard(other);
     }).catch(error => console.warn('Using the field guard fallback',error));
   }
 
   prepareSlugs(load: () => Promise<THREE.Group>) {
     return this.slugReady ??= load().then(scene => {
       const template = slugTemplate(scene);
-      for (const unit of this.all) {
+      for (const unit of [...this.all, ...this.relay]) {
         if (unit.ai.kind === 'slug') unit.model.installSlug(new SlugRig(template));
       }
     }).catch(error => console.warn('Using the field slug fallback',error));
@@ -109,7 +132,8 @@ export class FieldEnemies {
 
   reset(channel?: Pick<ShoreChannel,'gate'|'patrolAvailable'>) {
     this.channel=channel;
-    this.units=channel?.patrolAvailable ? this.all : this.regular;
+    this.relayMounted=false;
+    this.units=(channel?.patrolAvailable ? this.all : this.regular).slice();
     for (const unit of this.units) unit.reset(this.physics);
   }
 
@@ -125,17 +149,45 @@ export class FieldEnemies {
       undefined,undefined,undefined,f.body.body,f.ai.kind==='slug' ? this.opaque : this.solid);
   }
 
-  beforeStep(dt: number, player: Actor, bossSpawned: boolean, bossPending: boolean) {
-    // Importing a save or switching the trial yard can change the site
-    // without resetting the arena. Only switch on actual occupancy changes.
-    if (this.channel?.patrolAvailable && this.units===this.regular) {
-      this.patrol.reset(this.physics);
-      this.units=this.all;
-    } else if (!this.channel?.patrolAvailable && this.units===this.all) {
-      if (player.lockedTarget===this.patrol.body) player.lockedTarget=null;
-      this.physics.retireBody(this.patrol.body);
-      this.units=this.regular;
+  private retire(unit: Fighter, player: Actor) {
+    const index = this.units.indexOf(unit);
+    if (index < 0) return;
+    if (player.lockedTarget === unit.body) player.lockedTarget = null;
+    this.physics.retireBody(unit.body);
+    this.units.splice(index,1);
+  }
+
+  private syncRelay(player: Actor, requested: boolean) {
+    if (requested === this.relayMounted) return;
+    if (!requested) {
+      for (const unit of this.relay) this.retire(unit,player);
+      this.relayMounted = false;
+      return;
     }
+    const p = player.position;
+    if (Math.abs(p.x + 26) > 24 || Math.abs(p.z + 21) > 21 || Math.abs(p.y) > 15) return;
+    // Keep the same fighters after a retreat. A blocked post is omitted,
+    // never credited as a kill, and never respawns on top of a player.
+    this.relayMounted = true;
+    for (const unit of this.relay) {
+      const site = relaySpawn(this.physics,relayPosts[unit.ai.kind],p);
+      if (!site) continue;
+      unit.reset(this.physics,site);
+      // A grass fire applies ordinary terrain heat. Only while actually
+      // burning does the warden lower his shield, and frost puts it out.
+      unit.body.state.traits.add('Flammable');
+      this.units.push(unit);
+    }
+  }
+
+  beforeStep(dt: number, player: Actor, bossSpawned: boolean, bossPending: boolean, relayActive = false) {
+    // Loading a save can independently change the canal and the north bank.
+    const patrolling = this.units.includes(this.patrol);
+    if (this.channel?.patrolAvailable && !patrolling) {
+      this.patrol.reset(this.physics);
+      this.units.push(this.patrol);
+    } else if (!this.channel?.patrolAvailable && patrolling) this.retire(this.patrol,player);
+    this.syncRelay(player,relayActive);
     for (const f of this.units) {
       const {ai,body:sb,start} = f;
       const south = ai.encounter==='south';
@@ -161,7 +213,8 @@ export class FieldEnemies {
       const p=player.position;
       const inRun = Math.abs(p.x-shorePatrol.x)<1.62 && p.z>7.12 && p.z<10.1;
       const nearNest = Math.hypot(p.x-shorePatrol.x,p.z-shorePatrol.z)<1.1;
-      const canSee = active && (!south || inLiveRange(p)) && (!shore || inRun || nearNest) &&
+      const canSee = active && (ai.encounter !== 'relay' || inRelayLane(p)) &&
+        (!south || inLiveRange(p)) && (!shore || inRun || nearNest) &&
         start.distanceToSquared(player.position) < 13**2 && Math.abs(start.y-player.position.y) < 3 &&
         this.clearPath(f,player.position);
       const previous = ai.action;

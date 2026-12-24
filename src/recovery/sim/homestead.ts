@@ -1,3 +1,4 @@
+import { auditNeighborhood, tickNeighborhood, type Neighborhood } from './neighborhood';
 import {auditRoof,type RoofUnit} from './roofPlan';
 import { auditCrafts, type Project } from './crafts';
 import { validateKitRooms, type KitLayout } from './kitRoom';
@@ -60,6 +61,7 @@ interface Stop {
 }
 export interface HomesteadState {
   version: 1;
+  neighbors?:Neighborhood;
   pieces: Piece[];
   tiles?: Tile[];
   kitLayouts?: KitLayout[];
@@ -74,6 +76,8 @@ export interface HomesteadState {
   succession?: SuccessionState;
   /** Absent on S6 saves. Independent of repairing or drawing from the spring. */
   channelCleared?: boolean;
+  /** Optional routing preference only. The paid station repair is the sole unlock. */
+  windowRoute?: import('./oldTown').WindowPlan;
   stops: Stop[];
   cargo: Cargo;
   /** Accessible from any sideboard. Remains in the save when furniture is packed. */
@@ -265,6 +269,7 @@ export function fedByLake(h: HomesteadState, p: Pick<Piece, 'at'>) {
 // Funds, water and time never advance while a module is in the pack.
 export function tickHomestead(h: HomesteadState, raining = false, sheltered = false,
   sky: Shower = { rain: Number(raining), wind: raining ? .48 : 0 }, bus?:import('./homePower').SupplyBus) {
+  tickNeighborhood(h.neighbors);
   tickRunoff(h, sky,bus);
   tickFreight(h);
   tickSuccession(h, raining);
@@ -390,6 +395,7 @@ export function useStation(h: HomesteadState, i: number, feet: Vec3Like) {
   if (missing) return '还需带来' + missing;
   add(h.cargo, def.need, -1);
   s.restored = true;
+  if (def.id==='street') delete h.windowRoute;
   s.cooldown = Math.min(s.cooldown, 300);
   return def.effect;
 }
@@ -465,6 +471,7 @@ export function validateHomestead(state: RecoverySnapshot): boolean {
   if (
     !record(h) ||
     h.version !== 1 ||
+    (h.windowRoute !== undefined && (h.windowRoute!=='garden' && h.windowRoute!=='store' || h.stops?.[1]?.restored)) ||
     (h.channelCleared !== undefined && typeof h.channelCleared !== 'boolean') ||
     !record(h.cargo) ||
     !integer(h.flaskMl, bottleCapacity) ||
@@ -531,6 +538,7 @@ export function validateHomestead(state: RecoverySnapshot): boolean {
     if (node.restored) add(cargo, d.need, -1);
   }
   if (
+    (h.neighbors !== undefined && (!state.header || !auditNeighborhood(h, cargo, state.header.tick))) ||
     !validateStudioData(h, cargo) ||
     !validateGear(h, cargo) ||
     (h.tiles !== undefined && (!Array.isArray(h.tiles) || h.tiles.length > tileLimit))

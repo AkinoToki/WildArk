@@ -281,6 +281,14 @@ export class PrtsHud {
     this.toasts.length = this.floatingLabels.length = 0;
   }
 
+  private lesson?:HTMLDivElement;
+  public pushLesson(tip:string) {
+    const old=this.toasts.findIndex(entry=>entry.el===this.lesson);
+    if(old>=0) this.toasts.splice(old,1)[0].el.remove();
+    this.pushLog(tip,'cryo');
+    this.lesson=this.toasts.at(-1)?.el;
+  }
+
   public pushLog(msg: string, phase?: PhaseId, comboId?: string): void {
     if (comboId && !this.discoveredCombos.has(comboId)) {
       this.discoveredCombos.add(comboId);

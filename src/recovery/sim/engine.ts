@@ -18,7 +18,7 @@ import { computeSeedbedStage, createEcologyState, stepEcology } from './ecology'
 import { verifyEcologyConservation } from './ecologyAudit';
 import { advanceClimate, phaseIndex } from './climate';
 import { validRunoff } from './homeWater';
-import { bottleCapacity, tickHomestead } from './homestead';
+import { bottleCapacity, tickHomestead, validateHomestead } from './homestead';
 import { resolveStarterLayout } from './seed';
 import {
   GENERATOR_VERSION,
@@ -999,6 +999,7 @@ export function verifyConservation(state: RecoverySnapshot): { ok: boolean; erro
   }
 
   const home = state.homestead;
+  if (home?.neighbors && !validateHomestead(state)) errors.push('Household or resident deliveries do not balance');
   if (home?.ledger.rain || home?.studios?.some(s => s.rain)) {
     const stored = home.flaskMl + home.ledger.consumedMl - bottleCapacity +
       home.pieces.reduce((sum,p) => sum + p.waterMl, 0);

@@ -12,6 +12,9 @@ export function roomPulse(s:StudioHouse, level:number, i:number, p:Point, state:
   const title=(level+1)+'F　'+(roomNameAt(s.design,level,p)||'居室')+'　舒适度 '+v.score;
   const air=(v.air.temp/10).toFixed(1)+' °C　湿度 '+Math.round(v.air.rh/10)+'%';
   const tags=[];
+  const n=state.homestead?.neighbors;
+  if(n?.fed)tags.push('暖食 +15% · '+Math.ceil(n.fed/10)+'秒');
+  else if(n?.rested)tags.push('安睡 +10% · '+Math.ceil(n.rested/10)+'秒');
   if (v.wet) tags.push('积水 '+v.wet+' mL');
   if (bath?.freshTicks) tags.push('清爽 '+Math.ceil(bath.freshTicks/10)+' 秒');
   if (state.ecology?.buffTicks) tags.push('饱足 '+Math.ceil(state.ecology.buffTicks/10)+' 秒');

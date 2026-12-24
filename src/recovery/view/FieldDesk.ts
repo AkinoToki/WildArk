@@ -1,3 +1,11 @@
+import { studioDoor } from '../sim/studio';
+import { fieldBrief, fieldMarks } from './FieldBrief';
+import type { Outing } from '../sim/expedition';
+import { houseBook, householdBar, occupiedRoom } from './HouseBook';
+import { collectReceipt, dispatchWork, redeemLunch } from '../sim/guestWork';
+import { requests, type Request } from '../sim/neighborhood';
+import { packWindowGrain, setWindowPlan, type WindowPlan } from '../sim/oldTown';
+import { windowLetter, supplyTip } from './WindowLetter';
 import { StudioDesk } from './StudioDesk';
 import { NetworkDesk } from './NetworkDesk';
 import { occupiedPort } from '../sim/distributionTypes';
@@ -76,6 +84,9 @@ const markup = `<header>
 
 export class FieldDesk {
   readonly camera = new T.PerspectiveCamera(46, 1, 0.08, 280);
+  private book=false;
+  private contact?:Request;
+  private confirmOrder?:Request;
   private readonly panel = document.createElement('dialog');
   private readonly ray = new T.Raycaster();
   private readonly aim = new T.Vector2();
@@ -102,6 +113,17 @@ export class FieldDesk {
   private lastAction?: ReturnType<typeof setTimeout>;
   onToggle?: (opened: boolean) => void;
   onEdit?: () => void;
+  onOuting?:(target?:Outing)=>void;
+  onWindowTrack?: () => void;
+  trackWindow(plan:WindowPlan=this.h.windowRoute??'garden') {
+    if (this.controller.inTrial || this.h.stops[1].restored) return;
+    if (setWindowPlan(this.h,plan,false)) {
+      this.controller.state.header.revision++;
+      this.controller.saveNow();
+    }
+    this.mark('');
+    this.onWindowTrack?.();
+  }
   onTravel?: (destination: string) => void;
   get active() {
     return this.panel.open;
@@ -115,6 +137,7 @@ export class FieldDesk {
   get h() {
     return (this.controller.state.homestead ??= newHomestead());
   }
+  mark(key:string) { this.pin=key; this.socket=undefined; }
   get goal(): Destination | undefined {
     if (this.socket && this.pin === this.socket.key) return this.socket;
     return this.pin ? destinations(this.h).find((p) => p.key === this.pin) : undefined;
@@ -190,7 +213,7 @@ export class FieldDesk {
     });
     ui.addEventListener('click', (e) => {
       const target = (e.target as Element).closest<HTMLElement>(
-        '[data-mode],[data-do],[data-level],[data-part],[data-kit],[data-pin],[data-trade],[data-travel]',
+        '[data-outing],[data-book],[data-window],[data-mode],[data-do],[data-level],[data-part],[data-kit],[data-pin],[data-trade],[data-travel]',
       );
       if (target) this.action(target.dataset);
     });
@@ -367,6 +390,8 @@ export class FieldDesk {
       return;
     }
     this.studio.hide();
+    this.book=false;
+    this.confirmOrder=this.contact=undefined;
     this.mode = mode;
     this.panel.dataset.view = mode;
     this.remove = false;
@@ -397,7 +422,80 @@ export class FieldDesk {
     this.frame(true);
     this.paint();
   }
+  openNeighborhood(k?:Request) {
+    if(this.controller.inTrial)return;
+    if(!this.active)this.open('atlas');
+    this.contact=k;
+    this.book=true;
+    this.paint();
+    this.el('.field-paper').scrollTop=0;
+  }
+  private householdAction(cmd:string) {
+    const s=this.controller.state,trial=this.controller.inTrial;
+    if(trial||this.mode!=='atlas')return;
+    const {home,level,all}=occupiedRoom(s,this.feet,this.scene.liveKitHomes);
+    const confirmation=this.confirmOrder;
+    this.confirmOrder=undefined;
+    if(cmd==='open')return this.openNeighborhood();
+    if(cmd==='map')return this.switchMode('atlas');
+    if(cmd==='resume')return this.close();
+    if(cmd==='edit'&&home)return this.switchMode('studio',String(home.id));
+    if(cmd==='yard'){this.mark('yard');return this.close();}
+    if(cmd.startsWith('visit-')){
+      const p=all.find(a=>a.id===Number(cmd.slice(6)));
+      if(p){
+        this.mark('studio:'+p.id);
+        if(!s.homestead?.studios?.includes(p))
+          this.socket={...studioDoor(p),name:'拼装住宅 '+p.id,key:this.pin};
+        return this.close();
+      }
+    }
+    if(cmd==='compact'||cmd==='full'||cmd==='plant'){
+      if(!this.canBuild)return this.flash('请在地表站稳再预演');
+      if(cmd==='plant'){this.switchMode('build');this.choose('plot');return;}
+      this.switchMode('studio');
+      return this.studio.starter(cmd==='compact');
+    }
+    if(cmd==='ask-supper'||cmd==='ask-repair')this.confirmOrder=cmd==='ask-supper'?'supper':'repair';
+    if(home&&confirmation&&cmd==='send-'+confirmation&&this.canBuild&&
+       dispatchWork(s,home,level,confirmation,trial)){
+      this.el('.field-paper').scrollTop=0;
+      return this.changed(requests[confirmation].title+' · 已发出，关掉菜单后配送');
+    }
+    if(cmd==='collect'&&collectReceipt(s,trial))return this.changed('回执已签收 · 邻里券已入账');
+    if(cmd==='redeem'&&redeemLunch(s,trial))return this.changed('收到面包 · 暖食 60 秒');
+    this.paint();
+    this.panel.querySelector<HTMLButtonElement>(this.confirmOrder?'[data-book=cancel]':'[data-book=map]')?.focus({preventScroll:true});
+  }
   private action(d: DOMStringMap) {
+    if((d.outing==='relay'||d.outing==='ember')&&!this.controller.inTrial&&this.mode==='atlas'){
+      const job=d.outing as Outing;
+      this.onOuting?.(this.controller.state.expedition?.track===job?undefined:job);
+      return this.close();
+    }
+    if(d.book)return this.householdAction(d.book);
+    if (d.window && !this.controller.inTrial) {
+      const cmd=d.window;
+      if (cmd==='visit') { this.mark('street'); this.close(); return; }
+      if (cmd==='plot'||cmd==='lantern') {
+        this.switchMode('build');
+        if(this.mode==='build')this.choose(cmd);
+        return;
+      }
+      this.trackWindow(cmd==='garden'||cmd==='store'?cmd:undefined);
+      if(cmd==='pack') {
+        const count=packWindowGrain(this.controller.state,this.controller.inTrial);
+        if(count) this.changed('林田 → 行囊 · 谷物 ×'+count);
+      } else if(cmd==='follow'||cmd==='deliver')this.close();
+      else this.paint();
+      if (this.active) {
+        const preferred=cmd==='pack'?'deliver':cmd;
+        const target=Array.from(this.panel.querySelectorAll<HTMLButtonElement>('[data-window]'))
+          .find(button=>button.dataset.window===preferred);
+        (target??this.panel.querySelector<HTMLButtonElement>('[data-window=follow]'))?.focus({preventScroll:true});
+      }
+      return;
+    }
     if (d.mode) this.switchMode(d.mode as Mode);
     if (d.kit) this.choose(d.kit as Structure);
     if (d.part) this.kit.choose(d.part as Part);
@@ -495,6 +593,10 @@ export class FieldDesk {
     this.el('.field-purse').innerHTML =
       inventoryStrip(this.h) + (this.controller.inTrial ? '<strong>样板院 · 不保存</strong>' : '');
     if (this.mode === 'studio') return;
+    if (this.mode === 'atlas'&&this.book&&!this.controller.inTrial){
+      this.el('.field-paper').innerHTML=houseBook(this.controller.state,this.feet,this.scene.liveKitHomes,this.contact,this.confirmOrder);
+      return;
+    }
     if (this.mode === 'house') return this.kit.paint();
     if (this.mode === 'pack')
       return this.loadout.render(this.el('.field-paper'), this.controller.state, this.h);
@@ -508,7 +610,7 @@ export class FieldDesk {
     } else {
       this.el('.field-paper').innerHTML =
         this.mode === 'atlas'
-          ? atlas(this.h, this.feet, this.pin)
+          ? (this.controller.inTrial?'':householdBar(this.controller.state)+windowLetter(this.controller.state,this.h,this.feet)+fieldBrief(this.controller.state))+atlas(this.h, this.feet, this.pin, this.controller.inTrial?'':fieldMarks(this.controller.state))
           : tradePanel(this.controller.state, this.h, this.feet);
     }
   }
@@ -546,7 +648,8 @@ export class FieldDesk {
     title.textContent =
       issue ||
       recipes[k].name + '　/　' + Math.round(flat(this.feet, at)) + ' m　朝' + cursorDirection[this.turn];
-    sub.textContent = recipes[k].note;
+    sub.textContent = (issue && !kit && supplyTip(this.h,k,this.feet)) ||
+      (k==='lantern' && this.h.stops[1].restored?'旧城回礼 · 麦穗灯罩。'+recipes[k].note:recipes[k].note);
     if (!issue && k === 'plot') {
       const near = (support: keyof typeof coverage) =>
         this.h.pieces.some((p) => p.kind === support && p.at && within(p.at, at, coverage[support]));

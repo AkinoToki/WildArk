@@ -1,4 +1,5 @@
 import { createHomeTrial, RainOrder, type YardMode } from './StormContract';
+import { pollPlates,vent } from '../sim/ember';
 import { MineNavigator } from './MineRoute';
 import { mineCount,minePowered,resetMinePower } from '../sim/mineCircuit';
 import { mineStop,nextMineGoal,excerpts,ending,bridgeStatus } from './MineGuide';
@@ -119,6 +120,7 @@ export class RecoveryController {
   public order?: RainOrder;
 
   private accumulatorMs = 0;
+  get stepDebtMs() { return this.accumulatorMs; }
   private lastPumpedMl = 0;
   private dirtyTicks = 0;
   private dirty = false;
@@ -181,6 +183,7 @@ export class RecoveryController {
    * never advances during title, codex, graphics settings, viewing, or document hidden).
    */
   public update(scaledDt: number, rawDt: number, activeGameplay: boolean, physicsAdvanced = false): StepResult[] {
+    if(physicsAdvanced)this.physics.meadow.chimney=!this.inTrial&&this.state.expedition?.beacon?vent:undefined;
     this.clockTime += Math.max(0, rawDt);
 
     // 1. Always drain real physics fracture receipts on active frames
@@ -227,7 +230,8 @@ export class RecoveryController {
         const home = this.state.homestead;
         if (
           home &&
-          ((this.raining && !this.sheltered && home.flaskMl < bottleCapacity) ||
+          ((home.neighbors && (home.neighbors.fed || home.neighbors.rested || home.neighbors.ticket)) ||
+            (this.raining && !this.sheltered && home.flaskMl < bottleCapacity) ||
             home.pieces.some((p) => !!p.at) ||
             home.freight?.orders.some((order) => order.elapsed < order.duration) ||
             home.succession?.sites.length ||
@@ -236,6 +240,13 @@ export class RecoveryController {
           this.dirty = true;
         }
         const res = stepRecovery(this.state, { raining: this.raining, sheltered:this.sheltered });
+        if(physicsAdvanced&&!this.inTrial){
+          const signal=pollPlates(this.state,this.physics.meadow,false);
+          if(signal){
+            this.sink.onLog?.(signal,'thermal');
+            this.saveNow();
+          }
+        }
         if(this.order?.tick()) this.sink.onLog?.('雨夜抢修完成 · 已解锁松风小屋图纸','bio');
         results.push(res);
         steps++;
@@ -579,7 +590,7 @@ export class RecoveryController {
           } else if(resetMinePower(s)){
             this.saveNow();this.bridge.deep!.annex.show(s);
             this.sink.onSound?.('ready');
-            this.sink.onLog?.('H 复位成功　·　D 货梯已通电，采掘机保持封存','bio');
+            this.sink.onLog?.(s.expedition?.shore?'冰岸回电 · 北岸航灯已亮，D 货梯已通电':'D 货梯已通电 · 井图按 F 追踪「冰岸回电」','bio');
           } else if(minePowered(s)){
             this.sink.onLog?.(mineCount(s)===3?ending:'复位已锁定　·　完成余下一站可补齐记录','cryo');
           } else {

@@ -1,5 +1,6 @@
 import { fitLegacyStairs } from '../sim/studio';
 import { hasStairs } from '../sim/studioStairs';
+import { connected, validOuting } from '../sim/expedition';
 import { canResetMine } from '../sim/mineCircuit';
 import trialData from '../../../data/recovery/irrigated-trial.json';
 import { computeSeedbedStage, createEcologyState } from '../sim/ecology';
@@ -29,6 +30,7 @@ const SLOT_KEYS = ['wildark.recovery.v1.slot0', 'wildark.recovery.v1.slot1'] as 
 const BACKUP_KEY = 'wildark.recovery.v1.import_backup';
 
 interface StoreMeta {
+  savedAt?: number;
   activeSlot: 0 | 1;
   revision: number;
   schemaVersion: number;
@@ -89,6 +91,7 @@ export function validateSnapshot(raw: unknown): {
   for (const k of ['brake04','drain04','power04']) {
     if (raw[k] !== undefined && typeof raw[k] !== 'boolean') return {valid:false,error:'深井机关状态无效'};
   }
+  if (!validOuting(raw.expedition)) return {valid:false,error:'外勤记录无效'};
   if (raw.power04 && !canResetMine(raw)) return {valid:false,error:'深井联锁缺少两个独立的确认信号'};
   const header = raw.header;
   if (typeof header.schemaVersion !== 'number' || !Number.isSafeInteger(header.schemaVersion)) {
@@ -239,6 +242,7 @@ export function validateSnapshot(raw: unknown): {
 
   try {
     const snapshot = raw as unknown as RecoverySnapshot;
+    if (snapshot.expedition?.beacon==='guide'&&!connected(snapshot)) return {valid:false,error:'风塔缺少深井联络'};
     if (!validateHomestead(snapshot)) return { valid: false, error: '野外建造位置或物资校验失败' };
     const audit = verifyConservation(snapshot);
     if (!audit.ok) {
@@ -291,6 +295,27 @@ export class RecoveryStore {
   public futureVersionLocked = false;
   public lastWarning = '';
   private knownRevision = 0;
+  // Version 1 snapshots stay deterministic. Wall time belongs to the commit
+  // pointer, not to the simulated world or its checksum.
+  public hasProgress = false;
+  public savedAt?: number;
+
+  get saveLabel() {
+    if (!this.hasProgress) return '尚无正式存档';
+    if (!this.savedAt) return '已读取存档 · 时间未知';
+    const date = new Date(this.savedAt);
+    const two = (n:number) => String(n).padStart(2,'0');
+    return `上次保存 ${date.getFullYear()}/${two(date.getMonth()+1)}/${two(date.getDate())} ${two(date.getHours())}:${two(date.getMinutes())}`;
+  }
+
+  describe(trial:boolean, storm:boolean) {
+    const note = this.temporaryMode || this.futureVersionLocked || this.readOnlyConflict
+      ? '无法自动保存' : '正式档自动保存';
+    const scope = trial ? (storm ? '雨夜需手动暂存，刷新不保留改动' : '临时样板不保存，退出恢复正式档')
+      : note + ' · 建筑、生产、复苏站点';
+    return scope + ' ｜ ' + this.saveLabel + ' · 续玩从 07 出发';
+  }
+
   private activeSlot: 0 | 1 = 0;
 
   constructor(backend?: StorageBackend | null, tabId?: string) {
@@ -364,6 +389,8 @@ export class RecoveryStore {
   }
 
   load(): LoadResult {
+    this.hasProgress = false;
+    this.savedAt = undefined;
     if (!this.backend) {
       this.temporaryMode = true;
       this.lastWarning = '存储不可用，本次仅临时保存（可导出 JSON 备份）';
@@ -397,6 +424,9 @@ export class RecoveryStore {
       return { snapshot: snapshot ?? createRecoveryWorld(), status: 'temporary_storage', warning: this.lastWarning };
     }
     if (snapshot) {
+      this.hasProgress = true;
+      if (committed && typeof meta.savedAt === 'number' && Number.isSafeInteger(meta.savedAt) &&
+          meta.savedAt > 0 && meta.savedAt <= 8.64e15) this.savedAt = meta.savedAt;
       if (committed) return { snapshot, status: 'loaded' };
       this.lastWarning = meta && !primary
         ? '主存档槽损坏，已回退至上一个有效快照，可能丢失最近数秒进度'
@@ -487,6 +517,7 @@ export class RecoveryStore {
       }
       // 3. Flip active pointer
       const nextMeta: StoreMeta = {
+        savedAt: Date.now(),
         activeSlot: nextSlot,
         revision: nextRevision,
         schemaVersion: toPersist.header.schemaVersion,
@@ -496,6 +527,8 @@ export class RecoveryStore {
       this.backend.setItem(META_KEY, encoded);
       staged = false;
       if (this.backend.getItem(META_KEY) !== encoded) throw new Error('Pointer verification failed');
+      this.savedAt = nextMeta.savedAt;
+      this.hasProgress = true;
       this.activeSlot = nextSlot;
       this.knownRevision = nextRevision;
       snapshot.header.revision = nextRevision;

@@ -76,7 +76,7 @@ function mapArt() {
 }
 const art = mapArt();
 
-export function atlas(h: HomesteadState, feet: Vec3Like, pin: string) {
+export function atlas(h: HomesteadState, feet: Vec3Like, pin: string, overlays='') {
   const points = destinations(h);
   const from = campPorts(h).find((p) => within(feet, p.at, 2.75));
   const habitat = nearestSuccession(h, feet);
@@ -85,6 +85,7 @@ export function atlas(h: HomesteadState, feet: Vec3Like, pin: string) {
     `<button data-pin="${p.key}" aria-pressed="${p.key === pin}">${p.key === pin ? '取消标记' : '标记'} · ${Math.round(flat(p, feet))} m</button>`;
   const map = `<svg class="wa-atlas" role="img" aria-label="高原、检修院和东线地图，黄色圆点为当前位置" viewBox="0 0 732 300">
     ${art}
+    ${overlays}
     <g fill="#a7dd74" fill-opacity=".22" stroke="#baea8e" stroke-dasharray="3 2">${successionSites(h)
       .map((s) => `<circle cx="${mapX(s.at.x)}" cy="${mapY(s.at.z)}" r="${6 + s.stage * 4}"/>`)
       .join('')}</g>

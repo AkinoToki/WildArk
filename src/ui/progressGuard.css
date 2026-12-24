@@ -1,0 +1,8 @@
+dialog.wa-progress-guard { width:min(90vw,440px); }
+.wa-progress-guard p { line-height:1.7; margin:15px 0; font-size:15px; }
+.wa-progress-guard [role="alert"]:not(:empty) { color:#902912; margin:0 0 12px; font-size:14px; }
+.wa-progress-guard footer { flex-wrap:wrap; }
+.wa-progress-guard button[data-guard] { padding:0 12px; flex:auto; }
+.wa-progress-guard [data-guard=save] { background:#ffe800; }
+.wa-progress-guard [data-guard=discard] { color:#902912; }
+.wa-progress-guard [hidden] { display:none; }

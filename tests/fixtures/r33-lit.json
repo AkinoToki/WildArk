@@ -1,0 +1,258 @@
+{
+  "format": "wildark.recovery.export",
+  "schemaVersion": 1,
+  "checksum": 3507234078,
+  "snapshot": {
+    "header": {
+      "schemaVersion": 1,
+      "generatorVersion": 1,
+      "worldId": "recovery-202607",
+      "regionId": "service",
+      "seed": 202607,
+      "tick": 480,
+      "revision": 481,
+      "mode": "cave"
+    },
+    "veins": [
+      {
+        "veinId": "service.a",
+        "depositId": "a",
+        "anchorId": "grotto_w1",
+        "itemId": "feOre",
+        "label": "赤铁矿脉 A",
+        "originalUnits": 4,
+        "remainingUnits": 4,
+        "claimedCells": [],
+        "epoch": 1,
+        "position": {
+          "x": 49.4,
+          "y": -6.25,
+          "z": -31.8
+        }
+      },
+      {
+        "veinId": "service.b",
+        "depositId": "b",
+        "anchorId": "grotto_n1",
+        "itemId": "feOre",
+        "label": "赤铁矿脉 B",
+        "originalUnits": 4,
+        "remainingUnits": 4,
+        "claimedCells": [],
+        "epoch": 1,
+        "position": {
+          "x": 53,
+          "y": -6.25,
+          "z": -40.8
+        }
+      },
+      {
+        "veinId": "service.c",
+        "depositId": "c",
+        "anchorId": "grotto_w2",
+        "itemId": "cuOre",
+        "label": "青铜矿脉 C",
+        "originalUnits": 4,
+        "remainingUnits": 4,
+        "claimedCells": [],
+        "epoch": 1,
+        "position": {
+          "x": 49.2,
+          "y": -6.25,
+          "z": -37.2
+        }
+      }
+    ],
+    "pendingDrops": [],
+    "seenReceipts": [],
+    "bag": {
+      "maxSlots": 8,
+      "stackMax": 20,
+      "slots": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    "bench": {
+      "queue": [],
+      "activeJob": null,
+      "output": {},
+      "outputCap": 16,
+      "paused": false,
+      "lastReason": "IDLE",
+      "lastDetail": "待机中",
+      "nextJobSeq": 1
+    },
+    "battery": {
+      "energyJ": 180000,
+      "capJ": 240000,
+      "maxW": 6000,
+      "crankW": 3000,
+      "switchOn": true,
+      "totalCrankedJ": 0,
+      "totalSpentJ": 0,
+      "lastDrawW": 0
+    },
+    "pump": {
+      "installedKits": 0,
+      "requiredKits": 2,
+      "powerOn": false,
+      "valveOpen": false,
+      "pipeConnected": true,
+      "watts": 2000,
+      "rateMlPerTick": 100,
+      "lastReason": "MISSING_KITS",
+      "lastDetail": "缺泵件 0/2"
+    },
+    "tank": {
+      "waterMl": 30000,
+      "capacityMl": 30000,
+      "initialMl": 30000
+    },
+    "seedbed": {
+      "waterMl": 0,
+      "capacityMl": 10000,
+      "stage": 0
+    },
+    "rewards": {
+      "firstIrrigation": false,
+      "firstIrrigationTick": null,
+      "unlocks": [],
+      "grantedReceipts": []
+    },
+    "ledger": {
+      "mined": {},
+      "produced": {},
+      "granted": {},
+      "consumed": {}
+    },
+    "diagnostics": [],
+    "layoutFallbackUsed": false,
+    "factory": {
+      "unlocked": false,
+      "sourceW": 24000,
+      "requestedW": 0,
+      "allocatedW": 0,
+      "tick": 0,
+      "seamMode": "sample",
+      "sampleSeamRemaining": 30,
+      "branchIronRemaining": 12,
+      "branchCopperRemaining": 4,
+      "waterBufferMl": 0,
+      "waterBufferCapMl": 10000,
+      "buffers": {
+        "feOre": 0,
+        "feSand": 0,
+        "feConc": 0,
+        "tailings": 0,
+        "fe": 0,
+        "roadBrick": 0
+      },
+      "tailBinCap": 10,
+      "outBinCap": 200,
+      "machines": [],
+      "mergerPointer": 0,
+      "nextMachineSeq": 1,
+      "stats": {
+        "replenishedOre": 0,
+        "extractedOre": 0,
+        "crushedSand": 0,
+        "washedConc": 0,
+        "washedTailings": 0,
+        "smeltedIngots": 0,
+        "pressedBricks": 0,
+        "collectedIngots": 0,
+        "collectedBricks": 0
+      },
+      "diagnosis": {
+        "code": "IDLE",
+        "message": "完成第一畦苗床通水后解锁 S2 自动化产线"
+      }
+    },
+    "homestead": {
+      "version": 1,
+      "pieces": [
+        {
+          "id": 1,
+          "kind": "plot",
+          "at": {
+            "x": 64,
+            "y": 0,
+            "z": 28,
+            "turn": 0
+          },
+          "growth": 0,
+          "pollinated": 0,
+          "boost": 0,
+          "waterMl": 0,
+          "lit": false
+        }
+      ],
+      "cargo": {
+        "wood": 8,
+        "seed": 7,
+        "metal": 6,
+        "grain": 0,
+        "ore": 4,
+        "brick": 2
+      },
+      "flaskMl": 0,
+      "stops": [
+        {
+          "visits": 0,
+          "restored": false,
+          "cooldown": 0,
+          "bonus": 0
+        },
+        {
+          "visits": 1,
+          "restored": true,
+          "cooldown": 300,
+          "bonus": 0
+        },
+        {
+          "visits": 0,
+          "restored": false,
+          "cooldown": 0,
+          "bonus": 0
+        }
+      ],
+      "ledger": {
+        "harvests": 2,
+        "pollinated": 0,
+        "prunings": 0,
+        "journeys": 0,
+        "sentOre": 0,
+        "collectedMl": 0,
+        "consumedMl": 2400,
+        "transfers": {
+          "wood": 0,
+          "grain": 0,
+          "fe": 0,
+          "roadBrick": 0
+        }
+      },
+      "succession": {
+        "version": 1,
+        "sites": [
+          {
+            "at": {
+              "x": 64,
+              "y": 0,
+              "z": 28,
+              "turn": 0
+            },
+            "growth": 960,
+            "wetTicks": 120
+          }
+        ]
+      }
+    }
+  }
+}

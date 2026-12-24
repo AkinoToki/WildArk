@@ -67,7 +67,7 @@ export function stormStatus(state: RecoverySnapshot) {
             ? '支路自检中 · 如停滞请查配电，或改用手动检修'
             : '上楼按 / 现场检修，或 Shift F → 回车定位，按 F 三次'
       : !supplied
-        ? '第 24 页设原水送出并接入工业区，或重启泵站'
+        ? '查看供水，设屋檐原水送出并接入工业区，或重启泵站'
         : !complete
           ? '等待水洗和尾料压砖 · ' + f.diagnosis.message
           : '产线复工 · ' + repair + ' / ' + source;
