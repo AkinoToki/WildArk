@@ -155,6 +155,12 @@ with sync_playwright() as pw:
         def click(selector):
             page.locator(selector).click()
             move([['',4]])
+        def check_shower_repair():
+            # The runoff panel collapses the checklist. Require the specific
+            # shower flag, plus the progress count that stays visible above it.
+            card.locator('section div:first-child[data-ok]').filter(
+                has_text='修复二层淋浴').wait_for(state='attached')
+            card.locator('header b').filter(has_text=re.compile(r'^[1-3] / 3$')).wait_for()
         def slots():
             return page.evaluate("""() => Object.fromEntries(Object.entries(localStorage).filter(([k])=>k.startsWith('wildark.recovery.v1.')))""")
         def original():
@@ -244,7 +250,7 @@ with sync_playwright() as pw:
             render('04-service')
             tap('f')
             assert '关支阀' in title.inner_text()
-            card.locator('section div[data-ok]').first.wait_for()
+            check_shower_repair()
             tap('f')
             assert '手动关闭' in hud.inner_text()
             tap('f')
@@ -308,7 +314,7 @@ with sync_playwright() as pw:
         assert '更换密封' in cue.inner_text()
         tap('f')
         tap('f')
-        card.locator('section div[data-ok]').first.wait_for()
+        check_shower_repair()
         tap('ArrowDown')
         tap('ArrowRight')
         tap('f')
