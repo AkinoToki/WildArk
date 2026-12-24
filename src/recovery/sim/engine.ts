@@ -1,3 +1,4 @@
+import {balanced,exchange} from './intertie';
 import { sampleProduction } from './networkMetrics';
 import { tickDistribution } from './distribution';
 import {
@@ -12,11 +13,12 @@ import {
   FACTORY_CONFIG,
   collectFactoryOutputs as rawCollectFactoryOutputs,
   createFactoryState,
-  stepFactory,
 } from './factory';
 import { computeSeedbedStage, createEcologyState, stepEcology } from './ecology';
 import { verifyEcologyConservation } from './ecologyAudit';
-import { tickHomestead } from './homestead';
+import { advanceClimate, phaseIndex } from './climate';
+import { validRunoff } from './homeWater';
+import { bottleCapacity, tickHomestead } from './homestead';
 import { resolveStarterLayout } from './seed';
 import {
   GENERATOR_VERSION,
@@ -705,6 +707,7 @@ export function stepRecovery(
   }
 
   state.header.tick += 1;
+  if (state.climate) advanceClimate(state.climate);
   state.header.revision += 1;
 
   const powered = (options.powered ?? true) && state.battery.switchOn;
@@ -866,15 +869,16 @@ export function stepRecovery(
     }
   }
 
-  battery.lastDrawW = state.battery.maxW - remainingWatts;
+  const bus = { battery, remaining: remainingWatts, enabled: powered };
 
   const firstIrrigationTriggered = grantFirstIrrigationRewards(state);
   if (state.factory?.unlocked) sampleProduction(state.factory);
-  if (state.factory?.unlocked && state.factory.machines.length > 0) {
-    stepFactory(state.factory);
-  }
+  exchange(state.homestead,state.factory,state.header.tick);
   stepEcology(state);
-  if (state.homestead) tickHomestead(state.homestead, options.raining ?? false);
+  if (state.homestead) tickHomestead(state.homestead, state.climate ? state.climate.front.state.rain > .45 : options.raining ?? false, options.sheltered,
+    state.climate ? { ...state.climate.front.state, phase: phaseIndex(state.climate) } : undefined, bus);
+  energySpentJ += energyPerTick(remainingWatts - bus.remaining);
+  battery.lastDrawW = state.battery.maxW - bus.remaining;
   const distributionChanged = tickDistribution(state);
 
   return {
@@ -994,11 +998,22 @@ export function verifyConservation(state: RecoverySnapshot): { ok: boolean; erro
     errors.push(`Water conservation mismatch: accounted=${accounted}, input=${input}`);
   }
 
+  const home = state.homestead;
+  if (home?.ledger.rain || home?.studios?.some(s => s.rain)) {
+    const stored = home.flaskMl + home.ledger.consumedMl - bottleCapacity +
+      home.pieces.reduce((sum,p) => sum + p.waterMl, 0);
+    if (!validRunoff(home,stored)) errors.push('Residential rainwater conservation mismatch');
+  }
+
+  if(!balanced(state.homestead,state.factory)) errors.push('Cross-building utility exchange mismatch');
   // 4. Energy conservation
   const b = state.battery;
   if (b.energyJ < 0 || b.energyJ > b.capJ) {
     errors.push(`Battery energy out of bounds: ${b.energyJ}/${b.capJ}`);
   }
+  const homesJ = state.homestead?.studios?.reduce((sum,s)=>sum+(s.rain?.board?.spentJ??0),0)??0;
+  if ((b.indoorJ !== undefined && (!Number.isSafeInteger(b.indoorJ) || b.indoorJ < 0 || b.indoorJ > b.totalSpentJ)) ||
+      homesJ > (b.indoorJ ?? 0)) errors.push('Invalid residential power ledger');
   const expectedJ = WORLD_CONFIG.battery.initialJ + b.totalCrankedJ - b.totalSpentJ;
   if (b.energyJ !== expectedJ) {
     errors.push(`Energy conservation mismatch: energyJ=${b.energyJ}, expected=${expectedJ}`);

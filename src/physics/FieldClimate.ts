@@ -1,3 +1,4 @@
+import { RainShelter } from './RainShelter';
 import { inSpillway } from '../east/SpillwayPlan';
 import { Vector3 } from 'three';
 import { DRY, type WeatherState } from '../core/Weather';
@@ -16,11 +17,14 @@ export class FieldClimate {
   private clock = 0;
   constructor(private readonly world: PhysicsWorld, readonly state: Readonly<WeatherState> = DRY) {}
 
+  shelter = new RainShelter();
+  rainAt(p:Vector3) { return this.state.rain && !this.shelter.protectedAt(p) ? this.state.rain : 0; }
+
   get frostScale() { return 1 + .5*this.state.wet; }
-  frostAt(point: Vector3) { return inSpillway(point) ? 1.5 : this.frostScale; }
+  frostAt(point: Vector3) { return inSpillway(point) ? 1.5 : this.shelter.protectedAt(point) ? 1 : this.frostScale; }
   get padScale() { return 1 + .25*this.state.wind; }
 
-  reset() { this.plumes.length = 0; this.clock = 0; }
+  reset() { this.shelter = new RainShelter(); this.plumes.length = 0; this.clock = 0; }
   step(dt: number) {
     this.clock += dt;
     for (let i=this.plumes.length-1; i>=0; --i) {
@@ -52,7 +56,7 @@ export class FieldClimate {
   }
 
   canSteam(point: Vector3) {
-    return this.world.isInWater(point) || inSpillway(point) || ((this.state.wet>.35 || this.state.rain>.45) &&
+    return this.world.isInWater(point) || inSpillway(point) || (!this.shelter.protectedAt(point) && (this.state.wet>.35 || this.state.rain>.45) &&
       Math.abs(point.y-meadowHeight(point.x,point.z))<=1.45);
   }
 
@@ -66,6 +70,7 @@ export class FieldClimate {
       return;
     }
     const runoff = inSpillway(point);
+    if (!water && !runoff && this.shelter.protectedAt(point)) return;
     const visible = phase === 'bio' ? changed > 0 :
       phase === 'cryo' ? (wet > .25 || runoff) && !water : wind > .3 || rain>.25 || water || runoff;
     if (!visible) return;

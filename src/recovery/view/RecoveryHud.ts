@@ -1,3 +1,4 @@
+import {OrderCard,checkpoint} from './OrderCard';
 import { factoryAdvice, factoryLines } from '../sim/factory';
 import { countInInventory } from '../sim/inventory';
 import { ITEM_BY_ID, RECIPE_BY_ID, WORLD_CONFIG } from '../sim/types';
@@ -31,6 +32,7 @@ function setText(el: Element, text: string): void {
  *    (never tears down buttons on 100ms ticks, so mouse/touch clicks always register).
  */
 export class RecoveryHud {
+  private readonly orderCard:OrderCard;
   private readonly cue = document.createElement('div');
   private readonly monitor = document.createElement('aside');
   private readonly dialog = document.createElement('dialog');
@@ -71,6 +73,11 @@ export class RecoveryHud {
   private rewardBannerEl!: HTMLElement;
 
   private saveWarnEl!: HTMLElement;
+  private previewRaw = '';
+  private cancelPreview(){
+    this.previewRaw='';
+    this.dialog.querySelector<HTMLElement>('[data-ref="import-preview"]')!.hidden=true;
+  }
   private ioBox!: HTMLTextAreaElement;
   private ioMsgEl!: HTMLElement;
 
@@ -107,7 +114,8 @@ export class RecoveryHud {
 
     this.boost.className = 'wa-trail-food';
     this.boost.hidden = true;
-    hud.append(this.cue, this.monitor, this.boost);
+    this.orderCard=new OrderCard(controller,()=>this.handleAction('trial'));
+    hud.append(this.cue, this.monitor, this.boost,this.orderCard.node);
 
     this.editor = new FactoryEditor(app, controller, () => {
       setText(this.ioMsgEl, '已返回调度，产线继续运行');
@@ -186,6 +194,12 @@ export class RecoveryHud {
     ).join('');
 
     this.bodyEl.innerHTML = `
+      <section class="wa-scenarios" data-panel="service">
+        <div><strong>住宅联调</strong><small>独立试玩 · 退出恢复原进度</small></div>
+        <button data-action="home_trial">一键住宅样板院</button>
+        <button data-action="storm_trial">雨夜抢修　↗</button>
+        <button hidden data-action="resume_storm">续接抢修</button>
+      </section>
       <div>
         <div class="wa-rec-card">
           <h3>复合检修台 · 串行作业（实时运转中）</h3>
@@ -264,10 +278,17 @@ export class RecoveryHud {
         <div class="wa-rec-status-line fault" data-ref="save-warn" hidden></div>
         <div class="wa-rec-actions">
           <button type="button" data-action="export_json">导出 JSON 存档</button>
-          <button type="button" data-action="import_json">导入 JSON 存档</button>
+          <button type="button" data-action="import_json">预览导入 JSON 存档</button>
           <button type="button" data-action="previous_json">取回导入前备份</button>
         </div>
-        <textarea class="wa-rec-io-area" aria-label="存档或蓝图 JSON" data-ref="io-box"
+        <section data-ref="import-preview" hidden>
+          <h3>即将替换检修院进度</h3><p data-ref="summary"></p>
+          <div class="wa-rec-actions">
+            <button data-action="apply_json">备份当前进度并导入</button>
+            <button data-action="cancel_json">取消</button>
+          </div>
+        </section>
+        <textarea class="wa-rec-io-area"  aria-label="存档或蓝图 JSON" data-ref="io-box"
           placeholder="导出存档或产线蓝图后可在此复制。也可粘贴存档或蓝图 JSON 后导入。"></textarea>
         <div class="wa-rec-actions wa-blueprint">
           <label>列 <input type="number" min="1" max="12" value="2" data-axis="x"></label>
@@ -311,6 +332,7 @@ export class RecoveryHud {
 
     this.saveWarnEl = q('save-warn');
     this.ioBox = q('io-box');
+    this.ioBox.addEventListener('input',()=>this.cancelPreview());
     this.ioMsgEl = q('io-msg');
 
     this.bodyEl.querySelector('[data-panel="factory"]')!.append(this.lines.element);
@@ -334,6 +356,7 @@ export class RecoveryHud {
   }
 
   private selectTab(tab: RecoveryTab, station?: string): void {
+    this.cancelPreview();
     this.tab = tab;
     for (const panel of this.bodyEl.children) {
       if (panel instanceof HTMLElement) panel.hidden = (panel.dataset.panel ?? 'service') !== tab;
@@ -341,6 +364,9 @@ export class RecoveryHud {
     for (const button of this.tabs.querySelectorAll('button')) {
       button.setAttribute('aria-pressed', String(button.dataset.action === 'tab_' + tab));
     }
+    const scenarios=this.dialog.querySelector<HTMLElement>('.wa-scenarios')!;
+    scenarios.hidden=tab!=='service'||this.controller.inTrial;
+    scenarios.querySelector<HTMLElement>('[data-action="resume_storm"]')!.hidden=!checkpoint();
     this.garden.focus(station);
     this.dialog.scrollTop = 0;
     this.bodyEl.scrollTop = 0;
@@ -370,6 +396,8 @@ export class RecoveryHud {
     showMonitor: boolean,
     visible: boolean
   ): void {
+    this.orderCard.update(visible&&!this.open);
+    if(this.controller.inHomeTrial)showMonitor=false;
     const buff = this.controller.state.ecology?.buffTicks ?? 0;
     this.boost.hidden = !visible || !buff || this.open;
     if (buff) setText(this.boost, `枫蜜行粮　${Math.ceil(buff / 10)} s`);
@@ -401,18 +429,24 @@ export class RecoveryHud {
 
   private handleAction(action: string, recipe?: string, lineId?: string): void {
     const c = this.controller;
+    if (action !== 'apply_json') this.cancelPreview();
     if (action.startsWith('tab_')) {
       this.selectTab(action.slice(4) as RecoveryTab);
       return;
     }
     switch (action) {
+      case 'storm_trial':
+      case 'home_trial':
+      case 'resume_storm':
       case 'rescue_trial':
       case 'line_trial':
       case 'delivery_trial':
       case 'trial': {
-        const delivery = action === 'rescue_trial' ? 'rescue' : action === 'line_trial' ? 'lines' : action === 'delivery_trial';
+        const wasHome=c.inHomeTrial;
+        const delivery = action==='home_trial'?'home':action==='storm_trial'||action==='resume_storm'?'storm':action === 'rescue_trial' ? 'rescue' : action === 'line_trial' ? 'lines' : action === 'delivery_trial';
         if (delivery && c.inTrial) return;
-        if (!c.toggleTrial(delivery)) {
+        const saved=action==='resume_storm'?checkpoint():undefined;
+        if ((action==='resume_storm'&&!saved)||!c.toggleTrial(delivery,saved)) {
           setText(this.ioMsgEl, '样板存档校验失败，已保留当前进度');
           break;
         }
@@ -426,8 +460,10 @@ export class RecoveryHud {
         for (const btn of this.dialog.querySelectorAll<HTMLButtonElement>('[data-action="export_json"], [data-action="import_json"]')) {
           btn.disabled = active;
         }
+        this.orderCard.reset();
         this.onTrialChange?.(active);
         this.selectTab(active && !delivery ? 'factory' : 'service');
+        if(c.inHomeTrial||wasHome){this.close();return;}
         if (delivery && this.onNetwork) {
           this.dialog.close();
           this.onNetwork();
@@ -526,12 +562,26 @@ export class RecoveryHud {
         setText(this.ioMsgEl, backup ? '导入前的备份已放入文本框，可复制或点击导入恢复。' : '暂无导入前备份。');
         break;
       }
+      case 'cancel_json': setText(this.ioMsgEl,'已取消导入'); break;
+      case 'apply_json':
       case 'import_json': {
         const raw = this.ioBox.value.trim();
         if (!raw) {
           setText(this.ioMsgEl, '请先在下方文本框粘贴 JSON 存档内容');
           break;
         }
+        if(c.inTrial)break;
+        if(action==='import_json'||raw!==this.previewRaw){
+          const result=c.store.previewJson(raw);
+          if(!result.summary){setText(this.ioMsgEl,result.error??'无效存档');break;}
+          this.previewRaw=raw;
+          const preview=this.dialog.querySelector<HTMLElement>('[data-ref="import-preview"]')!;
+          preview.hidden=false;
+          setText(preview.querySelector('[data-ref="summary"]')!,result.summary);
+          setText(this.ioMsgEl,'已校验，尚未导入。可取消后导出当前存档。');
+          break;
+        }
+        this.cancelPreview();
         const res = c.importSaveJson(raw);
         setText(
           this.ioMsgEl,
@@ -835,7 +885,7 @@ export class RecoveryHud {
     const seam = fac.seamMode === 'sample'
       ? `试样矿带余 ${fac.sampleSeamRemaining}` : `分支铁矿余 ${fac.branchIronRemaining}`;
     setText(this.facMetricsEl,
-      `电网 ${fac.allocatedW / 1000} / ${fac.sourceW / 1000} kW（需求 ${fac.requestedW / 1000} kW） · ${seam} · 设备 ${fac.machines.length} 台`);
+      `电网 ${fac.allocatedW / 1000} / ${fac.sourceW / 1000} kW（需求 ${fac.requestedW / 1000} kW）${fac.intertie ? " · 住宅支援 " + fac.intertie.boostW + " W / 回供 " + fac.intertie.feedW + " W" : ""} · ${seam} · 设备 ${fac.machines.length} 台`);
     setText(this.facBuffersEl, active
       ? `总库存　铁锭 ${fac.buffers.fe} · 路基砖 ${fac.buffers.roadBrick}　累计产锭 ${fac.stats.smeltedIngots}`
       : '双线各配一台压砖机，可将尾料压成蜂箱的地基砖。');

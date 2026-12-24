@@ -1,4 +1,7 @@
+import {auditRoof,type RoofUnit} from './roofPlan';
+import { auditCrafts, type Project } from './crafts';
 import { validateKitRooms, type KitLayout } from './kitRoom';
+import { tickRunoff, irrigate, validRunoff, type RainBudget, type Shower } from './homeWater';
 import { studioConflict, validateStudioData, type Plan, type StudioHouse } from './studio';
 import { hasGear, validateGear, type GearState } from './gear';
 import { lakeIrrigates } from './lakeChannel';
@@ -61,6 +64,9 @@ export interface HomesteadState {
   tiles?: Tile[];
   kitLayouts?: KitLayout[];
   studios?: StudioHouse[];
+  roofStock?: RoofUnit[];
+  cellStock?: number;
+  crafted?: Partial<Record<Project, number>>;
   plans?: Plan[];
   gear?: GearState;
   freight?: FreightState;
@@ -70,6 +76,8 @@ export interface HomesteadState {
   channelCleared?: boolean;
   stops: Stop[];
   cargo: Cargo;
+  /** Accessible from any sideboard. Remains in the save when furniture is packed. */
+  locker?: Partial<Cargo>;
   flaskMl: number;
   ledger: {
     harvests: number;
@@ -78,6 +86,12 @@ export interface HomesteadState {
     journeys: number;
     sentOre: number;
     collectedMl: number;
+    rain?: RainBudget;
+    retired?: import('./intertieLedger').Exchange;
+    seals?: number;
+    roof?: {solar:number; wind:number; collector?:number};
+    cells?: number;
+    repairs?: import('./furnitureCare').RepairBill;
     consumedMl: number;
     transfers: { wood: number; grain: number; fe: number; roadBrick: number };
   };
@@ -249,11 +263,14 @@ export function fedByLake(h: HomesteadState, p: Pick<Piece, 'at'>) {
 
 // One 100 ms step. The transfer out of a barrel equals the transfer into the soil.
 // Funds, water and time never advance while a module is in the pack.
-export function tickHomestead(h: HomesteadState, raining = false) {
+export function tickHomestead(h: HomesteadState, raining = false, sheltered = false,
+  sky: Shower = { rain: Number(raining), wind: raining ? .48 : 0 }, bus?:import('./homePower').SupplyBus) {
+  tickRunoff(h, sky,bus);
   tickFreight(h);
   tickSuccession(h, raining);
   for (const s of h.stops) if (s.cooldown > 0) s.cooldown--;
-  if (raining) {
+  // Only the carried flask follows the player. Outdoor crops and collectors keep working.
+  if (raining && !sheltered) {
     const fill = Math.min(12, bottleCapacity - h.flaskMl);
     h.flaskMl += fill;
     h.ledger.collectedMl += fill;
@@ -276,6 +293,7 @@ export function tickHomestead(h: HomesteadState, raining = false) {
         h.ledger.collectedMl += deficit;
         p.waterMl += deficit;
       } else if (deficit) {
+        p.waterMl += irrigate(h, p.at, deficit);
         for (const b of h.pieces) {
           if (b.kind !== 'cistern' || !b.at || !b.waterMl || !within(b.at, p.at, coverage.cistern))
             continue;
@@ -387,6 +405,35 @@ export function bookJourney(h: HomesteadState, from: number, to: number, feet: V
 }
 
 const integer = (n: number, max = 10_000_000) => Number.isSafeInteger(n) && n >= 0 && n <= max;
+export const lockerCapacity = 24;
+export function lockerUsed(h: HomesteadState) {
+  return supplies.reduce((sum, k) => sum + (h.locker?.[k] ?? 0), 0);
+}
+
+// One transaction per deliberate input. The personal locker is not a freight endpoint
+// or part of a portable blueprint, and only explicit crafting and cooking can spend its contents.
+export function moveLocker(h: HomesteadState, key: Supply, withdraw: boolean) {
+  return transferLocker(h,key,withdraw,1)===1;
+}
+
+export function transferLocker(h: HomesteadState, key: Supply, withdraw: boolean, limit: 1 | 5 | 24) {
+  if (!supplies.includes(key) || ![1, 5, 24].includes(limit)) return 0;
+  const n = h.locker?.[key] ?? 0;
+  const available = withdraw
+    ? Math.min(n, 10_000_000 - h.cargo[key])
+    : Math.min(h.cargo[key], lockerCapacity - lockerUsed(h));
+  const count = Math.min(limit, available);
+  if (count <= 0) return 0;
+  const delta = withdraw ? -count : count;
+  h.cargo[key] -= delta;
+  if (n + delta) (h.locker ??= {})[key] = n + delta;
+  else {
+    delete h.locker![key];
+    if (!lockerUsed(h)) delete h.locker;
+  }
+  return count;
+}
+
 const validMl = (n: number) => integer(n, Number.MAX_SAFE_INTEGER);
 const record = (x: unknown) => !!x && typeof x === 'object' && !Array.isArray(x);
 
@@ -414,7 +461,7 @@ export function validateHomestead(state: RecoverySnapshot): boolean {
     fe: ledger?.fe ?? 0,
     roadBrick: ledger?.roadBrick ?? 0,
   };
-  if (h === undefined) return !sent && Object.values(inputs).every((n) => n === 0);
+  if (h === undefined) return !state.ecology?.ledger.lockerGrain && !sent && Object.values(inputs).every((n) => n === 0);
   if (
     !record(h) ||
     h.version !== 1 ||
@@ -442,10 +489,27 @@ export function validateHomestead(state: RecoverySnapshot): boolean {
   )
     return false;
   const cargo = { ...plan.starter };
+  if (l.seals !== undefined) {
+    if (!integer(l.seals)) return false;
+    cargo.wood -= l.seals;
+    cargo.metal -= l.seals;
+  }
+  if (l.repairs !== undefined) {
+    if (!record(l.repairs) || !integer(l.repairs.wood) || !integer(l.repairs.metal)) return false;
+    cargo.wood -= l.repairs.wood;
+    cargo.metal -= l.repairs.metal;
+  }
+  if (h.locker !== undefined) {
+    if (!record(h.locker) ||
+        !Object.entries(h.locker).every(([k, n]) => supplies.includes(k as Supply) && integer(n, lockerCapacity)) ||
+        lockerUsed(h) > lockerCapacity) return false;
+    add(cargo, h.locker, -1);
+  }
   for (const key of Object.keys(exchangeRates) as Transfer[]) {
     if (!integer(l.transfers[key]) || inputs[key] !== l.transfers[key]) return false;
     add(cargo, exchangeRates[key], inputs[key]);
   }
+  cargo.grain -= state.ecology?.ledger.lockerGrain ?? 0;
   cargo.grain += 2 * (l.harvests + l.pollinated) - 2 * l.journeys;
   cargo.wood += 3 * l.prunings;
   cargo.seed += l.prunings + l.harvests;
@@ -502,8 +566,10 @@ export function validateHomestead(state: RecoverySnapshot): boolean {
     validateFreight(h, cargo) &&
     validateSuccession(h) &&
     validateDistribution(state, cargo) &&
+    auditRoof(h, cargo) &&
+    auditCrafts(h, cargo) &&
     spent === l.consumedMl &&
-    water + spent === bottleCapacity + l.collectedMl &&
+    validRunoff(h, water + spent - bottleCapacity) &&
     supplies.every((k) => integer(h.cargo[k]) && h.cargo[k] === cargo[k])
   );
 }

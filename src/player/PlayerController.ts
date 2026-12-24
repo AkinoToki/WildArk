@@ -58,6 +58,7 @@ export class PlayerController {
   public fieldRation = false;
   public trailBoots = false;
   public seated = false;
+  public householdPose?: 'sleep'|'meal';
   public get hovering(): boolean {
     return this.asAstra && this.locomotion === 'airborne' && this.movement.hovering;
   }

@@ -15,7 +15,7 @@ import { inMine } from './MineVolume';
 import { FLOE_HALF, FLOE_DEPTH, raisedCenter, vineSite } from './IcePlacement';
 import type { WeatherState } from '../core/Weather';
 import { FieldClimate } from './FieldClimate';
-import { MeadowReactions } from './MeadowReactions';
+import { MeadowReactions, meadowHeight } from './MeadowReactions';
 
 const RULES = chemistryRulesData;
 
@@ -159,6 +159,7 @@ export class PhysicsWorld {
   constructor(scene: THREE.Scene, callbacks: SandboxEventCallbacks, weather?: Readonly<WeatherState>) {
     this.meadow = new MeadowReactions(this.waterBounds,weather);
     this.climate = new FieldClimate(this,weather);
+    this.meadow.sheltered=(x,z)=>this.climate.shelter.top(x,z)>meadowHeight(x,z)+.15;
     this.scene = scene;
     this.callbacks = callbacks;
   }
@@ -205,14 +206,20 @@ export class PhysicsWorld {
     mesh: THREE.Object3D | null,
     label: string,
     traits: WorldTrait[] = [],
-    rotation?: THREE.Quaternion
+    rotation?: THREE.Quaternion,
+    convex?: number[]
   ): SandboxBody {
+    // A triangulated foundation uses triangular prisms so the exterior
+    // of a concave room has no invisible deck or ceiling.
+    const shape = convex ? RAPIER.ColliderDesc.convexHull(new Float32Array(convex))
+      : RAPIER.ColliderDesc.cuboid(halfExtents.x, halfExtents.y, halfExtents.z);
+    if (!shape) throw new Error('Degenerate structural collider');
     const rbDesc = RAPIER.RigidBodyDesc.fixed().setTranslation(pos.x, pos.y, pos.z);
     if (rotation) {
       rbDesc.setRotation({ x: rotation.x, y: rotation.y, z: rotation.z, w: rotation.w });
     }
     const body = this.world.createRigidBody(rbDesc);
-    const colDesc = RAPIER.ColliderDesc.cuboid(halfExtents.x, halfExtents.y, halfExtents.z)
+    const colDesc = shape
       .setFriction(RULES.sandbox.defaultFriction)
       .setRestitution(0.08);
     const collider = this.world.createCollider(colDesc, body);
@@ -394,7 +401,7 @@ export class PhysicsWorld {
         }
       }
     }
-    if (phase === 'thermal' && changed && this.climate.state.rain > .5) {
+    if (phase === 'thermal' && changed && this.climate.rainAt(point) > .5) {
       this.callbacks.onReactionLog('雨势压住了草火，火焰不会继续蔓延',phase);
     } else if (phase === 'thermal' && changed) {
       if (this.meadow.hasUpdraft(point)) {
@@ -406,7 +413,7 @@ export class PhysicsWorld {
       this.callbacks.onReactionLog('凝霜扑灭草火，霜带能阻断蔓延', phase);
     } else if (phase === 'bio' && changed) {
       this.callbacks.onReactionLog(this.climate.state.wet > .45 ? '湿润焦土加速复绿，吸引了萤火' : '草芽重新生长，吸引了萤火', phase, 'bio_regrow_scorched');
-    } else if (phase === 'kinetic' && changed && this.climate.state.rain <= .5) {
+    } else if (phase === 'kinetic' && changed && this.climate.rainAt(point) <= .5) {
       this.callbacks.onReactionLog('冲击掀起火星，加速草火蔓延', phase);
     }
     return changed;
@@ -1028,7 +1035,7 @@ export class PhysicsWorld {
       if (sb.state.isBurning) {
         if (Math.random() < 0.25) this.spawnBurst(pos.clone().add(new THREE.Vector3(0, 0.5, 0)), 0xff6b35, 1);
         if (sb.burnRemaining !== undefined) {
-          sb.burnRemaining -= clampedDt * (this.climate.state.rain > .5 ? 3 : 1);
+          sb.burnRemaining -= clampedDt * (this.climate.rainAt(pos) > .5 ? 3 : 1);
         }
         if (sb.burnRemaining !== undefined && (sb.burnRemaining <= 0 || this.isInWater(pos))) {
           sb.burnRemaining = undefined;
@@ -1206,7 +1213,7 @@ export class PhysicsWorld {
     // 5. Update Surface Patches (decay & updraft particles)
     for (let i = this.patches.length - 1; i >= 0; i--) {
       const p = this.patches[i];
-      p.remainingSec -= clampedDt * (p.kind === 'burning_zone' && this.climate.state.rain > .5 ? 3 : 1);
+      p.remainingSec -= clampedDt * (p.kind === 'burning_zone' && this.climate.rainAt(p.position) > .5 ? 3 : 1);
       if (p.hasUpdraft && this.particles.length < this.particleLimit && Math.random() < 24 * clampedDt) {
         const rx = (Math.random() - 0.5) * p.radius * 1.5;
         const rz = (Math.random() - 0.5) * p.radius * 1.5;

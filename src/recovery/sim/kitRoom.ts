@@ -1,7 +1,9 @@
-import { elbowPlan } from './roomPlan';
+import { craftShortage } from './crafts';
+import { filterAccessible, routeError } from './roomRoutes';
+import { assembledPlan } from './roomPlan';
 import { builtTiles, neighbor, span, stairRise, tileLimit, type Tile, type Side } from './architecture';
 import type { HomesteadState } from './homestead';
-import { arrange, preset, validLayout, type Furnishing, type StudioHouse } from './studio';
+import { arrange, furnishedError, preset, validLayout, type StudioDesign, type Furnishing, type StudioHouse } from './studio';
 
 export interface KitLayout {
   id: number;
@@ -9,7 +11,10 @@ export interface KitLayout {
   items: Furnishing[];
 }
 
-type Room = Omit<StudioHouse, 'items'> & { footprint: string };
+type Room = Omit<StudioHouse, 'items'> & {
+  footprint: string;
+  legacy?: { design: StudioDesign; footprint: string };
+};
 const key = ({ x, z }: { x: number; z: number }) => x + ',' + z;
 const scale = (cells: number, limit: number) => Math.min(limit, Math.max(4, Math.round(cells * span)));
 
@@ -60,19 +65,21 @@ function rooms(h: HomesteadState) {
       const id = 1000 + 100 * level + cells[0].id;
       const design = preset('cabin', id);
       const wide = turn % 2 ? rows : cols, deep = turn % 2 ? cols : rows;
-      // Preserve the exact frame used in R9 saves. L rooms have no legacy
-      // coordinates, so retain full tile spans including the recessed walls.
-      if (cols * rows === cells.length) {
-        design.width = scale(wide, 10);
-        design.depth = scale(deep, 8);
-      } else {
-        design.width = wide * span;
-        design.depth = deep * span;
-        design.kitPlan = elbowPlan(cells, edges, origin, turn, design.width, design.depth);
-        if (!design.kitPlan) continue;
-      }
+      design.width = wide * span;
+      design.depth = deep * span;
+      const plan = assembledPlan(cells, edges, origin, turn, design.width, design.depth);
+      if (!plan) continue;
+      if (level) delete plan.arrivals;
+      design.kitPlan = plan;
       design.windows = Math.max(1, Math.min(3, windows));
       design.roof = floor(cells[0])!.roof === 'terrace' ? 'flat' : 'gable';
+      const base = [turn, ...cells.map((t) => [t.id, t.at.x, t.at.y, t.at.z])];
+      // R9–R11 rectangular interiors used a clamped scale and a centred, virtual entrance.
+      // Their footprint omitted the door list. Keep that exact frame for old save validation.
+      const legacy = !plan.cut ? {
+        design: { ...design, kitPlan: undefined, width: scale(wide, 10), depth: scale(deep, 8) },
+        footprint: JSON.stringify(base),
+      } : undefined;
       out.push({
         id,
         design,
@@ -83,10 +90,8 @@ function rooms(h: HomesteadState) {
         },
         // Numeric tile IDs are recycled. Also bind the saved layout to its
         // actual footprint so splitting and joining rooms cannot reuse an old plan.
-        footprint: JSON.stringify([
-          turn, ...cells.map((t) => [t.id, t.at.x, t.at.y, t.at.z]),
-          ...(design.kitPlan ? doors.map((edge) => [edge.tile.id, edge.turn]) : []),
-        ]),
+        footprint: JSON.stringify([...base, ...doors.map((edge) => [edge.tile.id, edge.turn])]),
+        legacy,
       });
     }
   }
@@ -94,28 +99,96 @@ function rooms(h: HomesteadState) {
 }
 const copy = (items: Furnishing[]) => items.map((item) => ({ ...item }));
 
-export function kitRooms(h: HomesteadState): StudioHouse[] {
-  return rooms(h).map(({ id, design, at, footprint }) => {
-    const saved = h.kitLayouts?.find((l) => l.id === id && l.footprint === footprint);
-    return { id, design, at, items: saved ? copy(saved.items) : arrange(design) };
+/** Preserve the old relative position, then resolve conflicts with real walls,
+ * door clearances and the camp arrival. Never mutate a snapshot during inspection. */
+function fitRectangle(from: StudioDesign, to: StudioDesign, items: Furnishing[]) {
+  const placed: Furnishing[] = [], displaced: Furnishing[] = [];
+  const snap = (n: number) => Math.round(n * 4) / 4 || 0;
+  for (const f of items) {
+    const next = { ...f, x: snap(f.x * to.width / from.width), z: snap(f.z * to.depth / from.depth) };
+    (furnishedError(to, placed, next) ? displaced : placed).push(next);
+  }
+  // Leave every unobstructed piece in place before finding the closest fit for
+  // the others. A piece with no room stays available in the reusable catalogue.
+  for (const item of displaced) {
+    let best: Furnishing | undefined, score = Infinity;
+    for (const turn of [item.turn, (item.turn + 1) % 4]) {
+      for (let x = -to.width / 2; x <= to.width / 2; x += .25) {
+        for (let z = -to.depth / 2; z <= to.depth / 2; z += .25) {
+          const distance = (x - item.x) ** 2 + (z - item.z) ** 2 + (turn === item.turn ? 0 : .25);
+          if (distance >= score) continue;
+          const candidate = { ...item, x, z, turn };
+          if (!furnishedError(to, placed, candidate)) {
+            best = candidate;
+            score = distance;
+          }
+        }
+      }
+    }
+    if (best) placed.push(best);
+  }
+  return placed;
+}
+
+// A single bay doubles as a travel hub. Use corners instead of the centre
+// of each wall, keeping sightlines from the landing to every window and door.
+function defaultItems(design: StudioDesign): Furnishing[] {
+  if (design.width !== span || design.depth !== span) return arrange(design);
+  const out: Furnishing[] = [];
+  for (const f of [
+    {kind: 'chair', x: -1.25, z: -1.25, level: 0, turn: 0},
+    {kind: 'lamp', x: 1.25, z: -1.25, level: 0, turn: 0},
+    {kind: 'plant', x: -1.25, z: 1.25, level: 0, turn: 1},
+    {kind: 'rug', x: 0, z: 0, level: 0, turn: 0},
+  ] as const) if (!furnishedError(design, out, f)) out.push(f);
+  return out;
+}
+
+function readRooms(h: HomesteadState, live: boolean): StudioHouse[] {
+  return rooms(h).map(({ id, design, at, footprint, legacy }) => {
+    const saved = h.kitLayouts?.find((l) => l.id === id &&
+      (l.footprint === footprint || l.footprint === legacy?.footprint));
+    if (!live && legacy && saved?.footprint !== footprint) design = legacy.design;
+    let items = saved ? copy(saved.items) : defaultItems(design);
+    if (live && saved && legacy && saved.footprint === legacy.footprint)
+      items = fitRectangle(legacy.design, design, saved.items);
+    if (live && saved?.footprint !== footprint) items = filterAccessible(design, items);
+    return { id, design, at, items };
   });
 }
 
-export function furnishKitRoom(h: HomesteadState, id: number, items: Furnishing[]): boolean {
+/** Historical scaled plans (R9–R11) and old editor imports. */
+export const kitRooms = (h: HomesteadState) => readRooms(h, false);
+/** World, editor and furniture all use the same full-size grid. */
+export const liveKitRooms = (h: HomesteadState) => readRooms(h, true);
+
+function writeRoom(h: HomesteadState, id: number, items: Furnishing[], live: boolean): boolean {
   const room = rooms(h).find((r) => r.id === id);
-  if (!room || !validLayout(room.design, items)) return false;
+  if (!room) return false;
+  const frame = !live && room.legacy ? room.legacy : room;
+  if (!validLayout(frame.design, items) || craftShortage(h, items, id)) return false;
+  if (live && routeError(frame.design, items, 0)) return false;
   const layouts = (h.kitLayouts ??= []);
-  const layout = { id, footprint: room.footprint, items: copy(items) };
+  const layout = { id, footprint: frame.footprint, items: copy(items) };
   const index = layouts.findIndex((l) => l.id === id);
   if (index < 0) layouts.push(layout);
   else layouts[index] = layout;
   return true;
 }
+export const furnishKitRoom = (h: HomesteadState, id: number, items: Furnishing[]) =>
+  writeRoom(h, id, items, false);
+export const furnishLiveKitRoom = (h: HomesteadState, id: number, items: Furnishing[]) =>
+  writeRoom(h, id, items, true);
+
+function savedFrame(r: Room, footprint: string) {
+  if (r.footprint === footprint) return r.design;
+  if (r.legacy && r.legacy.footprint === footprint) return r.legacy.design;
+}
 
 export function pruneKitRooms(h: HomesteadState) {
   if (!h.kitLayouts) return;
   const live = rooms(h);
-  h.kitLayouts = h.kitLayouts.filter((l) => live.some((r) => r.id === l.id && r.footprint === l.footprint));
+  h.kitLayouts = h.kitLayouts.filter((l) => live.some((r) => r.id === l.id && savedFrame(r, l.footprint)));
   if (!h.kitLayouts.length) delete h.kitLayouts;
 }
 
@@ -126,8 +199,9 @@ export function validateKitRooms(h: HomesteadState) {
   const live = new Map(rooms(h).map((r) => [r.id, r]));
   for (const layout of h.kitLayouts) {
     const room = live.get(layout?.id);
-    if (!room || room.footprint !== layout.footprint || !validLayout(room.design, layout.items)) return false;
-    live.delete(room.id);
+    const design = room && savedFrame(room, layout.footprint);
+    if (!design || !validLayout(design, layout.items)) return false;
+    live.delete(layout.id);
   }
   return true;
 }

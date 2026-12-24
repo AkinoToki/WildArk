@@ -13,7 +13,8 @@ export function buildStairModel(d: StudioDesign, level: number) {
   const root = new T.Group();
   root.name = 'studio-stairs-' + level;
   if (!hasStairs(d) || (level !== 0 && level !== 1)) return root;
-  const { a, b: depth, lane, cx, cz, startZ, endX, innerX, innerZ, rise, mid } = studioStairs(d);
+  const { lane, cx, cz, startZ, endX, innerX, innerZ, outerX, outerZ, rise, mid, side } = studioStairs(d);
+  root.scale.x = side;
   const trim = enamel[d.palette];
   const b = new PaintedBatch(), light = new PaintedBatch();
   const half = lane / 2;
@@ -72,15 +73,25 @@ export function buildStairModel(d: StudioDesign, level: number) {
       b.limb(point(x, foot * slope - .126, foot), point(x, climb - .126, run), .134, trim, 'box');
     }
     if (level) return;
-    const rail = -half + .045;
+    const detached = upper ? d.stairForward : d.stairInset;
     const posts = Math.ceil(run / .62);
-    for (let i = 1; i < posts; i++) {
-      const t = run * i / posts;
-      b.add('box', trim, ...point(rail, t * slope + .37, t), .048, .97, .048);
-      b.add('box', brass, ...point(rail, t * slope + .756, t), .058, .06, .058);
-    }
-    for (const [y, size, color] of [[.365, .034, trim], [.843, .084, oak]]) {
-      b.limb(point(rail, y, 0), point(rail, y + climb, run), size, color, 'box');
+    for (const rail of detached ? [-half + .045, half - .045] : [-half + .045]) {
+      for (let i = 1; i < posts; i++) {
+        const t = run * i / posts;
+        b.add('box', trim, ...point(rail, t * slope + .37, t), .048, .97, .048);
+        b.add('box', brass, ...point(rail, t * slope + .756, t), .058, .06, .058);
+      }
+      for (const [y, size, color] of [[.365, .034, trim], [.843, .084, oak]]) {
+        b.limb(point(rail, y, 0), point(rail, y + climb, run), size, color, 'box');
+      }
+      if (rail > 0) {
+        // Continue along the now-exposed outer edge of the level turn.
+        for (const t of [0, run, run + lane / 2, run + lane - .045])
+          b.add('box', trim, ...point(rail, (t ? climb : 0) + .43, t), .061, .86, .061);
+        for (const [y, size, color] of [[.365, .034, trim], [.843, .084, oak]]) {
+          b.limb(point(rail, y + climb, run), point(rail, y + climb, run + lane - .045), size, color, 'box');
+        }
+      }
     }
   }
 
@@ -111,13 +122,15 @@ export function buildStairModel(d: StudioDesign, level: number) {
       for (const edge of [left, right])
         b.add('box', walnut, edge, -.665, z, .04, 1.33, front - back);
     };
-    well(endX, a, -depth, innerZ);
-    well(innerX, a, innerZ, startZ);
-    for (const [left, right, z] of [[endX, a, -depth], [endX, innerX, innerZ], [innerX, a, startZ]])
+    well(endX, outerX, outerZ, innerZ);
+    well(innerX, outerX, innerZ, startZ);
+    for (const [left, right, z] of [[endX, outerX, outerZ], [endX, innerX, innerZ], [innerX, outerX, startZ]])
       b.add('box', 0x493337, (left + right) / 2, -.665, z, right - left, 1.33, .04);
     mount(b, 'stair-descent');
-    // Guard the three closed edges of the L. The fourth edge is the step-off.
+    // Extend the balustrade wherever the walls no longer guard the opening.
     const path = [[endX, innerZ], [innerX, innerZ], [innerX, startZ], [cx + half, startZ]];
+    if (d.stairInset || d.stairForward) path.push([cx + half, cz - half]);
+    if (d.stairForward) path.push([endX, cz - half]);
     for (let i = 1; i < path.length; i++) {
       const [x, z] = path[i - 1], [u, v] = path[i];
       const n = Math.ceil(Math.hypot(x - u, z - v) / .65);
@@ -130,7 +143,8 @@ export function buildStairModel(d: StudioDesign, level: number) {
         b.limb([x, y, z], [u, y, v], size, color, 'box');
       }
     }
-    b.add('box', trim, cx + half, .44, startZ, .069, .88, .069);
+    const [lastX, lastZ] = path[path.length - 1];
+    b.add('box', trim, lastX, .44, lastZ, .069, .88, .069);
     marker(endX, innerZ);
   }
   mount(b, 'stair-frame');

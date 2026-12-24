@@ -4,6 +4,7 @@ import {
 import { RECIPE_BY_ID, type RecoverySnapshot } from './types';
 
 const { field: crop, maple: tree, apiary: bees, kitchen, spring } = ECOLOGY_CONFIG;
+import { dishes, recipes, ingredients, validPantry, type Pantry } from './kitchen';
 const defaults = createEcologyState();
 
 // Keep the products of imported counters and recipe rates within safe integer range.
@@ -27,6 +28,7 @@ function bloomTicks(growthTicks: number): number {
 
 export function isValidEcology(value: unknown): value is EcologyState {
   if (!record(value) || value.version !== ECOLOGY_CONFIG.version) return false;
+  if (!validPantry(value.pantry as Pantry | undefined)) return false;
   const { field, apiary, maple, stock, ledger } = value;
   if (!record(field) || !record(maple) || !record(apiary) || !record(stock) || !record(ledger)) return false;
   if (
@@ -51,11 +53,12 @@ export function isValidEcology(value: unknown): value is EcologyState {
     count(apiary.forageTicks, (apiary.built ? bees.apiaryHoneyTicks : bees.wildHoneyTicks) - 1) &&
     Object.keys(defaults.stock).every((key) => count(stock[key])) &&
     Object.keys(defaults.ledger).every((key) => count(ledger[key])) &&
+    (ledger.lockerGrain === undefined || count(ledger.lockerGrain)) &&
     validTransfers(ledger.transferred, TRANSFERABLE_STOCK) &&
     count(value.refillTicks, spring.refillTicks) && count(value.buffTicks, kitchen.buffTicks);
 }
 
-function verifyStock({ ledger, stock, maple, apiary }: EcologyState, errors: string[]): void {
+function verifyStock({ ledger, stock, maple, apiary, pantry }: EcologyState, errors: string[]): void {
   const grain = ledger.harvested * crop.grainPerHarvest +
     ledger.thrivingHarvests * crop.thrivingGrainBonus +
     ledger.pollinatedHarvests * crop.pollinationGrainBonus;
@@ -70,6 +73,14 @@ function verifyStock({ ledger, stock, maple, apiary }: EcologyState, errors: str
     mapleSeed: ledger.felled - ledger.replanted,
     ration: ledger.cooked - ledger.rationsUsed,
   };
+  for (const dish of dishes) {
+    const made = pantry?.[dish]?.made ?? 0;
+    for (const k of ingredients) expected[k] -= recipes[dish][k] * made;
+  }
+  // Cabinet grain has already left the field ledger. Offset only documented cooking inputs.
+  const stored=ledger.lockerGrain??0;
+  if(stored>grain-expected.grain)errors.push('Excess cabinet grain charged to meals');
+  expected.grain+=stored;
   for (const item of TRANSFERABLE_STOCK) expected[item] -= ledger.transferred?.[item] ?? 0;
   for (const item of Object.keys(expected) as (keyof typeof expected)[]) {
     if (stock[item] !== expected[item]) errors.push(`Ecology stock mismatch for ${item}`);

@@ -156,45 +156,48 @@ export class OperatorMotion {
   // the thighs point along +Z and the pelvis stays just behind that edge.
   private sit(p: PlayerController, t: number) {
     const breath = sin(2.22*t), breeze = sin(1.72*t);
-    const lap = this.astra ? -.79 : -.70;
+    const meal = p.householdPose === 'meal' ? .5+.5*sin(t*3) : 0;
+    const sleep = p.householdPose === 'sleep';
+    const lap = sleep ? 0 : this.astra ? -.79 : -.70;
     this.hips.position.set(0, this.astra ? .075 : .072, this.astra ? -.063 : .014);
+    if (sleep) this.hips.position.set(0,.033,.006*breath);
     this.spine(-.04+.012*breath);
     this.chest(-.02, .036*breeze);
     this.neck(.065, .039*breeze);
-    this.head(.21+.024*sin(1.4*t), .076*sin(.81*t), .022*sin(1.27*t));
+    this.head(sleep ? .08:.21+.024*sin(1.4*t)+meal*.17, sleep ? .18:.076*sin(.81*t), .022*sin(1.27*t));
     for (const digit of this.digits) digit(.09);
     for (const leg of this.limbs) {
       const s = leg.sign;
       // Keep the knees supported. Swing only the shins and toes, with
       // slightly different rhythms on each side and a soft pointed foot.
-      const thigh = -PI/2-leg.upperAngle+.06+.021*s;
+      const thigh = sleep ? -.22 : -PI/2-leg.upperAngle+.06+.021*s;
       const swing = -.225+.15*sin((2.67+s*.09)*t+1.25*s);
       leg.thigh(thigh,0,s*.028);
-      leg.shin(swing-thigh-leg.lowerAngle);
+      leg.shin(sleep ? .42 : swing-thigh-leg.lowerAngle);
       leg.ankle(.28-.45*swing,0,-s*.028);
       leg.shoulder(0,.035*s,-.13*s);
-      leg.arm(.14,0,-.20*s);
-      leg.elbow(-.16);
+      leg.arm(sleep ? -.12:.14-meal*.62,0,-.20*s);
+      leg.elbow(sleep ? -.45:-.16-meal*1.28);
       leg.hand(-.26,0,.249*s);
       leg.skirtFront(lap,0,.09*s);
-      leg.skirtBack(.84,0,.18*s);
+      leg.skirtBack(sleep ? .09:.84,0,.18*s);
       leg.lapel(lap,0,.15*s);
       leg.cuff(.24);
-      leg.coat(.83,0,.42*s);
+      leg.coat(sleep ? .08:.83,0,.42*s);
       if (leg.sides) {
         leg.sides.front(-.63,0,.32*s);
         leg.sides.back(.75,0,.33*s);
         leg.sides.opening(-.65,0,.38*s);
         leg.sides.hem(.68,0,.35*s);
       }
-      leg.ear?.(-.17+.036*sin(2*t+s),0,.035*s*breeze);
-      leg.tip?.(-.08+.066*sin(3*t+.5*s));
+      leg.ear?.(sleep ? 1.24 : -.17+.036*sin(2*t+s),0,sleep ? -.58*s : .035*s*breeze);
+      leg.tip?.(sleep ? .31 : -.08+.066*sin(3*t+.5*s));
       leg.lock(.07+.065*sin(2*t+s));
       leg.end(.1*sin(2*t+s-.43));
     }
-    this.skirt?.[0](-.65);
-    this.skirt?.[1](.85);
-    this.coat?.[0](.96);
+    this.skirt?.[0](sleep ? -.08 : -.65);
+    this.skirt?.[1](sleep ? .12:.85);
+    this.coat?.[0](sleep ? .09:.96);
     this.coat?.[1](.18);
     for (let i=0;i<this.tail.length;i++) {
       this.tail[i](i===0 ? .25 : .046,0,.12+.06*sin(2.2*t-.55*i));

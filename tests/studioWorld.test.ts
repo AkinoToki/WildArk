@@ -1,3 +1,4 @@
+import { roofGarden } from "../src/recovery/view/StudioPlans";
 import { describe, it, expect, vi } from 'vitest';
 import * as T from 'three';
 import { PhysicsWorld } from '../src/physics/PhysicsWorld';
@@ -51,6 +52,9 @@ describe('Studio plans in the live Rapier world', () => {
       const feet = new T.Vector3(53.48, 0, 1.32);
       const d = preset();
       expect(scene.probeStudio(h, feet, preset('lodge'), 45.25, 5.5, 0).reason).toBe('');
+      const sky = roofGarden(preset(), 'sky');
+      expect(scene.probeStudio(h, feet, sky, 45.25, 5.5, 3).reason).toBe('');
+      expect(scene.probeStudio(h, feet, sky, 44.5, 5.5, 1).reason).toBe('');
       const large = { ...d, width: 10, depth: 8 };
       expect(scene.probeStudio(h, feet, large, 42.5, 5, 0).reason).toContain('范围');
       expect(scene.probeStudio(h, feet.clone().setX(50.5), large, 42.5, 5, 0).reason).toBe('');
@@ -189,4 +193,41 @@ describe('Studio plans in the live Rapier world', () => {
       expect(preview.children).not.toContain(ghost);
     } finally { physics.world.free(); }
   });
+});
+
+it('supports a projecting deck over a drop but rejects an elevated obstruction', async () => {
+  const { physics, point, probe } = await site(3.65);
+  try {
+    const d = roofGarden(preset(), 'balcony');
+    physics.world.updateSceneQueries();
+    expect(probe(0, d).reason).toBe('');
+    physics.addStaticBox(point(1.55, 3, 3.75), new T.Vector3(.12,.4,.12), null, '梁');
+    physics.world.updateSceneQueries();
+    expect(probe(0, d).reason).toContain('阳台');
+  } finally {
+    physics.world.free();
+  }
+});
+
+import {entryEdge,rectangle} from '../src/recovery/sim/floorPlan';
+import {moveDoor} from '../src/recovery/sim/openings';
+it('checks both occupied thresholds and the complete landing before a live wall edit',async()=>{
+ const {physics,scene,at,point,h}=await site(3);
+ try{
+  const home={id:1,design:cabin,at,items:[]};
+  h.studios=[home];scene.sync(h);
+  const corners=rectangle(cabin);
+  const frame={...cabin,outline:[...entryEdge(cabin),...corners.slice(1),corners[0]]};
+  const side=moveDoor(frame,0,{x:2.5,z:0})!;
+  const back=moveDoor(frame,0,{x:0,z:-2})!;
+  const feet=point(0,.11,0);
+  expect(scene.renovationError(h,home,side,feet)).toBe('');
+  expect(scene.renovationError(h,home,side,point(0,.11,1.95))).toContain('门槛');
+  expect(scene.renovationError(h,home,side,point(2.5,0,0))).toContain('门槛');
+  expect(scene.renovationError(h,home,back,feet)).toContain('落脚');
+  physics.addStaticBox(point(4,.65,0),new T.Vector3(.18,.65,.2),null,'门前障碍');
+  physics.world.updateSceneQueries();
+  expect(scene.renovationError(h,home,side,feet)).toContain('落脚');
+  expect(home.design).toEqual(cabin);
+ }finally{physics.world.free()}
 });

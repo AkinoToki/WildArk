@@ -1,0 +1,56 @@
+import {it,expect} from 'vitest';
+import {Group, LineSegments} from 'three';
+import {createHomeTrial,trialHome} from '../src/recovery/world/StormContract';
+import {roomPulse} from '../src/recovery/world/RoomPulse';
+import {tapStreams} from '../src/recovery/world/TapStreams';
+import {stepRecovery,verifyConservation} from '../src/recovery/sim/engine';
+import {toggleDraw} from '../src/recovery/sim/flow';
+import {meter} from '../src/recovery/sim/homePower';
+import {routeError} from '../src/recovery/sim/roomRoutes';
+import {validateSnapshot,RecoveryStore} from '../src/recovery/storage/store';
+import {fieldSites,tracePlan,nearSites} from '../src/recovery/world/FieldService';
+
+it('charges the two sample lights, keeps landings and switches accessible and never refurnishes a checkpoint',()=>{
+  const state=createHomeTrial('storm'),s=trialHome(state)!;
+  for(const l of [0,1]) expect(routeError(s.design,s.items,l,undefined,true)).toBe('');
+  stepRecovery(state);
+  expect(meter(s)?.paid[0]).toBe(50);
+  expect(verifyConservation(state).ok).toBe(true);
+  const index=s.items.findIndex(f=>f.kind==='plant');
+  s.items.splice(index,1);
+  const copy=createHomeTrial('storm',new RecoveryStore(null).exportJson(state));
+  expect(trialHome(copy)?.items).toEqual(s.items);
+});
+it('drives wash feedback from real metered water and stops the stream after completion',()=>{
+  const state=createHomeTrial('home'),s=trialHome(state)!,sink=s.items[1];
+  const view=()=>roomPulse(s,0,0,sink,state);
+  const root=new Group(),run=tapStreams(root,s,0)!;
+  const mist=root.children[0] as LineSegments;
+  expect(toggleDraw(s,sink)).toContain('洗漱开始');
+  run(0);
+  expect(mist.visible).toBe(false);
+  expect(view().task).toContain('等待供水');
+  stepRecovery(state);
+  run(.1);
+  expect(mist.visible).toBe(true);
+  expect(view().task).toContain('mL/s');
+  for(let i=0;i<95;i++) stepRecovery(state);
+  run(9.6);
+  expect(mist.visible).toBe(false);
+  expect(view().task).toContain('清爽');
+  expect(s.rain!.bath!.washed).toBe(100);
+  expect(validateSnapshot(state).valid).toBe(true);
+});
+it('cleans before charging exactly one spare and preserves the repair ledger',()=>{
+  const state=createHomeTrial('home'),h=state.homestead!,s=trialHome(state)!;
+  const i=s.items.findIndex(t=>t.kind==='heater');
+  s.rain!.care={[i]:{wear:40,stain:true,damp:1}};
+  const plan=tracePlan(s,0,'cold');
+  const item=()=>nearSites(plan,fieldSites(h,plan),{x:-1.75,z:1.35}).find(o=>o.site.id==='item'+i);
+  expect(item()?.action.run()).toContain('已擦干');
+  const n=h.cargo.metal;
+  expect(item()?.action.run()).toContain('铁件');
+  expect(h.cargo.metal).toBe(n-1);
+  expect(item()).toBeUndefined();
+  expect(validateSnapshot(state).valid).toBe(true);
+});

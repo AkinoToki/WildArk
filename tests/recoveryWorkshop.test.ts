@@ -1,6 +1,7 @@
 import { PerspectiveCamera, Raycaster, Scene, Vector2, Vector3 } from 'three';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { PhysicsWorld } from '../src/physics/PhysicsWorld';
+import { newClimate } from '../src/recovery/sim/climate';
 import { verifyConservation } from '../src/recovery/sim/engine';
 import { factoryLines, machineAt, verifyFactoryConservation } from '../src/recovery/sim/factory';
 import { WORLD_CONFIG } from '../src/recovery/sim/types';
@@ -36,6 +37,38 @@ describe('Workshop · 3D plot, dispatch controls and reversible trial', () => {
   });
 
   afterEach(() => physics.world.free());
+
+  it('flushes an idle sky between checkpoints on page hide and never replays the same tick', () => {
+    control.state.climate = newClimate();
+    control.update(0.1, 0.1, true);
+    control.saveNow();
+    control.update(0.2, 0.2, true);
+    control.flushSave();
+    const loaded = new RecoveryStore(backend).load().snapshot!;
+    expect(loaded.climate?.solar).toBe(3);
+    expect(loaded.climate).toEqual(control.state.climate);
+    const committed = new Map(slots);
+    control.flushSave();
+    expect(slots).toEqual(committed);
+  });
+
+  for(const mode of ['home','storm'] as const) it('isolates '+mode+' from both save slots and resumes fractional time',()=>{
+    control.update(.065,.065,true);
+    control.saveNow();
+    const before=new Map(slots), original=structuredClone(control.state);
+    expect(control.toggleTrial(mode)).toBe(true);
+    expect(control.inHomeTrial).toBe(true);
+    expect(control.inDeliveryTrial).toBe(false);
+    expect(control.state.homestead!.studios).toHaveLength(2);
+    for(let i=0;i<120;i++)control.update(.1,.1,true);
+    control.saveNow();control.flushSave();
+    expect(slots).toEqual(before);
+    expect(new RecoveryStore(backend).load().snapshot!.homestead).toEqual(original.homestead);
+    expect(control.toggleTrial()).toBe(true);
+    expect(control.order).toBeUndefined();
+    expect(control.state).toEqual(original);
+    expect(control.update(.035,.035,true)).toHaveLength(1);
+  });
 
   it('restores the parked yard and fractional tick, without writing a single trial change', () => {
     control.update(0.065, 0.065, true);

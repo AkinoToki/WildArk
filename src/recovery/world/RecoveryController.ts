@@ -1,3 +1,4 @@
+import { createHomeTrial, RainOrder, type YardMode } from './StormContract';
 import { MineNavigator } from './MineRoute';
 import { mineCount,minePowered,resetMinePower } from '../sim/mineCircuit';
 import { mineStop,nextMineGoal,excerpts,ending,bridgeStatus } from './MineGuide';
@@ -114,7 +115,8 @@ export class RecoveryController {
   public onStateChange?: () => void;
 
   // Keep the original state and partial tick untouched while the player experiments.
-  private parked?: { state: RecoverySnapshot; accumulatorMs: number; delivery: boolean | 'lines' | 'rescue' };
+  private parked?: { state: RecoverySnapshot; accumulatorMs: number; delivery: boolean | 'lines' | 'rescue' | YardMode };
+  public order?: RainOrder;
 
   private accumulatorMs = 0;
   private lastPumpedMl = 0;
@@ -122,6 +124,7 @@ export class RecoveryController {
   private dirty = false;
   private clockTime = 0;
   public raining = false;
+  public sheltered = false;
   readonly navigator=new MineNavigator();
   private liftClock=-1;
   get ridingLift(){return this.liftClock>=0;}
@@ -224,7 +227,7 @@ export class RecoveryController {
         const home = this.state.homestead;
         if (
           home &&
-          ((this.raining && home.flaskMl < bottleCapacity) ||
+          ((this.raining && !this.sheltered && home.flaskMl < bottleCapacity) ||
             home.pieces.some((p) => !!p.at) ||
             home.freight?.orders.some((order) => order.elapsed < order.duration) ||
             home.succession?.sites.length ||
@@ -232,7 +235,8 @@ export class RecoveryController {
         ) {
           this.dirty = true;
         }
-        const res = stepRecovery(this.state, { raining: this.raining });
+        const res = stepRecovery(this.state, { raining: this.raining, sheltered:this.sheltered });
+        if(this.order?.tick()) this.sink.onLog?.('雨夜抢修完成 · 已解锁松风小屋图纸','bio');
         results.push(res);
         steps++;
         pumpedThisFrame += res.pumpedMl;
@@ -273,7 +277,9 @@ export class RecoveryController {
       this.lastPumpedMl = 0;
     }
 
-    if (this.dirty && (newDrops.length > 0 || this.dirtyTicks >= 20)) {
+    // An otherwise idle yard only needs a checkpoint every ten seconds.
+    if ((this.state.climate && this.dirtyTicks >= 100) ||
+        (this.dirty && (newDrops.length > 0 || this.dirtyTicks >= 20))) {
       this.saveNow();
     }
 
@@ -349,7 +355,7 @@ export class RecoveryController {
   }
 
   public flushSave(): void {
-    if (this.dirty) this.saveNow();
+    if (this.dirty || (this.state.climate && this.dirtyTicks > 0)) this.saveNow();
   }
 
   public saveNow(): void {
@@ -933,7 +939,7 @@ export class RecoveryController {
   }
 
   public get inDeliveryTrial() {
-    return !!this.parked?.delivery;
+    return !!this.parked?.delivery && !this.inHomeTrial;
   }
 
   public get inLineTrial() {
@@ -944,20 +950,23 @@ export class RecoveryController {
     return this.parked?.delivery === 'rescue';
   }
 
-  public toggleTrial(delivery: boolean | 'lines' | 'rescue' = false): boolean {
+  public get inHomeTrial() {return this.parked?.delivery==='home'||this.parked?.delivery==='storm';}
+  public toggleTrial(delivery: boolean | 'lines' | 'rescue' | YardMode = false, checkpoint?:string): boolean {
     if (this.parked) {
       const { state, accumulatorMs } = this.parked;
       this.parked = undefined;
+      this.order=undefined;
       this.resume(state, accumulatorMs);
     } else {
       let trial: RecoverySnapshot;
       try {
-        trial = delivery === 'rescue' ? createRescueTrial() : delivery === 'lines' ? createLineTrial() : delivery ? createDeliveryTrial() : createIrrigatedTrial();
+        trial = delivery==='home'||delivery==='storm'?createHomeTrial(delivery,checkpoint):delivery === 'rescue' ? createRescueTrial() : delivery === 'lines' ? createLineTrial() : delivery ? createDeliveryTrial() : createIrrigatedTrial();
       } catch {
         return false;
       }
       this.flushSave();
       this.parked = { state: this.state, accumulatorMs: this.accumulatorMs, delivery };
+      if(delivery==='storm')this.order=new RainOrder(trial);
       this.resume(trial, 0);
     }
     return true;

@@ -1,8 +1,15 @@
+import { glazing } from './WindowLight';
+import { artBays, floorDecor, type Decor, type FloorDecor } from '../sim/decor';
+import { blinds, galleryPrint, mullions } from './DecorModel';
+import {finishRooms} from './RoomFinish';
+import {polygonInterior,addDividers,floorBoardsByStyle} from './PlanModel';
 import { hasStairs, upperPanels } from '../sim/studioStairs';
 import { buildStairModel } from './StudioStairModel';
 import * as T from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { furniture, type FurnitureKind, type StudioDesign } from '../sim/studio';
+import {hangingWalls,hanger} from '../sim/hangings';
+import { topOf,tones,standard,type Ornament } from '../sim/surface';
+import { furniture,type Furnishing, type FurnitureKind, type StudioDesign } from '../sim/studio';
 import type { RoomBay } from '../sim/roomPlan';
 import { span } from '../sim/stairLayout';
 import { PaintedBatch } from './PaintedBatch';
@@ -10,7 +17,7 @@ import { PaintedBatch } from './PaintedBatch';
 const birch = 0xffdc98, oak = 0xc87d45, cedar = 0x985534, nut = 0x623a31, slate = 0x293943;
 const brass = 0xeeb55b, ivory = 0xffedc9, cream = 0xfff6dd, amber = 0xfba43c, coral = 0xd96345;
 const pine = 0x2b6362, sage = 0x72aaa0, ink = 0x272936;
-const themes = [
+export const themes = [
   { wall: 0xffebc3, trim: 0x31635d, cloth: 0x55a598, lining: 0xa5ceac },
   { wall: 0xffdbb0, trim: 0x97483e, cloth: 0xc46045, lining: 0xffad76 },
   { wall: 0xe1e8e9, trim: 0x354566, cloth: 0x5973a5, lining: 0x9ebada },
@@ -117,16 +124,39 @@ function vista(b: PaintedBatch, x: number, y: number, z: number, w: number, h: n
   }
 }
 
-function windowBay(b: PaintedBatch, light: PaintedBatch, x: number, w: number,
-                   theme: Theme, seed: number, drapes: boolean, sun: boolean) {
-  b.add('box', nut, x, 1.645, .039, w + .105, 1.546, .076);
-  vista(light, x, 1.655, .084, w, 1.394, seed, sun);
-  b.add('box', oak, x, 1.702, .141, .058, 1.416, .064);
-  b.add('box', oak, x, 1.921, .141, w, .061, .064);
+// Polygon windows are seeded by their edge and bay index. Count the
+// upper-storey suffix only for free plans, whose run numbers span both floors.
+export function accentBay(d: StudioDesign, level: number, edge: number, seed: number) {
+  const options = floorDecor(d, level);
+  if (!options?.art) return false;
+  const bays = artBays(d, level);
+  const slot = bays[(options.slot ?? 0) % bays.length];
+  const n = (level ? d.upperOutline ?? d.outline : d.outline)?.length;
+  if (!slot || slot.edge !== (n ? edge % n : edge)) return false;
+  return seed === d.seed + edge * 31 + (n ? 0 : 17 * level) + slot.index;
+}
+
+export function windowBay(b: PaintedBatch, light: PaintedBatch, x: number, w: number,
+                   theme: Theme, seed: number, drapes: boolean, sun: boolean,
+                   options?: FloorDecor, accent = false, wall?: T.Group) {
+  if (accent && options?.art) return galleryPrint(b, x, w, options.art);
+  const { frame = 0, curtain = 0 } = options ?? {};
+  b.add('box', [nut, nut, slate, ivory][frame], x, 1.645, .039, w + .105, 1.546, .076);
+  if (curtain !== 3) {
+    if (wall) glazing(wall,x,w,curtain===2);
+    vista(light, x, 1.655, .084, w, 1.394, seed, sun);
+    if (frame) mullions(b, x, w, frame);
+    else {
+      b.add('box', oak, x, 1.702, .141, .058, 1.416, .064);
+      b.add('box', oak, x, 1.921, .141, w, .061, .064);
+    }
+  }
   b.add('box', birch, x, .902, .11, w + .195, .087, .244);
   b.add('box', cedar, x, .846, .071, w + .104, .047, .161);
   b.add('round', brass, x, 2.458, .159, .043, w + .319, .043, 0, 0, quarter);
-  if (drapes) {
+  if (curtain >= 2) return blinds(b, x, w, curtain === 3);
+  if (curtain === 1 || drapes) {
+    if (curtain === 1) theme = { ...theme, lining: cream, cloth: 0xffddb4 };
     for (const side of sides) {
       for (let i = 0; i < 4; i++) {
         const dx = side * (w * .5 + .064 - i * .06);
@@ -145,7 +175,7 @@ function windowBay(b: PaintedBatch, light: PaintedBatch, x: number, w: number,
   }
 }
 
-function doorway(b: PaintedBatch, light: PaintedBatch, theme: Theme, lamps: boolean, x = 0) {
+export function doorway(b: PaintedBatch, light: PaintedBatch, theme: Theme, lamps: boolean, x = 0) {
   b.add('box', nut, x, 1.15, .06, 1.62, 2.3, .161);
   b.add('box', birch, x, 1.12, .148, 1.464, 2.24, .04);
   b.add('box', theme.trim, x, 1.097, .168, 1.4, 2.194, .048);
@@ -164,7 +194,8 @@ function panel(d: StudioDesign, level: number, side: number, open = false, bays?
   const b = new PaintedBatch(), light = new PaintedBatch(), root = new T.Group();
   const w = (bays ? bays.length * span : side % 2 ? d.depth : d.width) + .25;
   const distance = (side % 2 ? d.width : d.depth) / 2;
-  const theme = themes[d.palette], seed = d.seed + 31 * side + 17 * level;
+  const theme = themes[d.wallStyle ?? d.palette], seed = d.seed + 31 * side + 17 * level;
+  const options = floorDecor(d, level);
   const yaw = side * quarter;
   root.name = 'wall-' + side;
   root.userData.wall = side;
@@ -217,7 +248,7 @@ function panel(d: StudioDesign, level: number, side: number, open = false, bays?
       const x = -(bay.x - root.position.x) * Math.cos(yaw) + (bay.z - root.position.z) * Math.sin(yaw);
       if (bay.kind === 'door') { if (!open) doorway(b, light, theme, d.lamps, x); }
       else if (bay.kind === 'window') {
-        windowBay(b, light, x, 2.15, theme, seed + i, d.awning, side === 2);
+        windowBay(b, light, x, 2.15, theme, seed + i, d.awning, side === 2, undefined, false,root);
         if ((seed + i) % 2) greenery(b, x + .18, .944, .155, .234);
       } else if (i === 0 && side === 1) clock(b, x, 1.9);
       else if ((seed + i) % 3 === 0) {
@@ -226,15 +257,17 @@ function panel(d: StudioDesign, level: number, side: number, open = false, bays?
         vista(b, x, 1.72, .119, 1.54, .943, seed + i);
       }
     }
-  } else if (!side && level && hasStairs(d)) windowBay(b,light,0,2.15,theme,seed,d.awning,false);
+  } else if (!side && level && hasStairs(d)) windowBay(b,light,0,2.15,theme,seed,d.awning,false,options,false,root);
   else if (!side && !open) doorway(b, light, theme, d.lamps);
   else if (side === 2 || side === 3) {
     const windows = Math.max(1, Math.min(d.windows, Math.floor(w / 1.75)));
     const bay = w / windows;
     for (let i = 0; i < windows; i++) {
       const x = (i + .5) * bay - w / 2;
-      windowBay(b, light, x, Math.min(2.15, bay - .56), theme, seed + i, d.awning, side === 2 && seed % windows === i);
-      if ((seed + i) % 2) greenery(b, x + .18, .944, .155, .234);
+      const accent = accentBay(d, level, side, seed + i);
+      windowBay(b, light, x, Math.min(2.15, bay - .56), theme, seed + i, d.awning,
+        side === 2 && seed % windows === i, options, accent,root);
+      if (!accent && options?.curtain !== 3 && (seed + i) % 2) greenery(b, x + .18, .944, .155, .234);
     }
   } else if (side === 1) {
     const frame = Math.min(2.15, w * .405);
@@ -275,7 +308,7 @@ function panel(d: StudioDesign, level: number, side: number, open = false, bays?
 
 function floorBoards(b: PaintedBatch, level: number, seed: number,
                      cx: number, cz: number, w: number, depth: number) {
-  const boards = level ? [0xb5784e, 0xaf7046, 0xb0734b, 0xbf8357] : [0xdb9d61, 0xe2a966, 0xd49359, 0xe0a162];
+  const boards = floorBoardsByStyle[level];
   const rows = Math.round(depth / .325), spacing = depth / rows;
   for (let j = 0; j < rows; j++) {
     const z = cz - depth / 2 + (j + .5) * spacing;
@@ -296,6 +329,50 @@ function floorBoards(b: PaintedBatch, level: number, seed: number,
 }
 
 export function buildInterior(d: StudioDesign, level: number, open = false) {
+  const room = d.outline ? polygonInterior(d, open, level) : builtRoom(d, level, open);
+  if (hasStairs(d)) room.add(buildStairModel(d, level));
+  if(d.dividers?.length)addDividers(room,d,level);
+  finishRooms(room,d,level);
+  if(d.hangings?.length){
+    const walls=hangingWalls(d,level);
+    const panels=room.children.filter(o=>o.userData.wall!==undefined);
+    for(const h of d.hangings){
+      if(h.level!==level)continue;
+      const run=walls.find(w=>w.edge===h.edge);
+      if(!run)continue;
+      const {point,yaw}=hanger(run,h);
+      const p=point(h.edge<0?.069:.02);
+      const item=new T.Group(),b=new PaintedBatch(),lit=new PaintedBatch();
+      item.name='hanging-'+h.kind;
+      if(h.kind==='dial')clock(b,0,0);
+      if(h.kind==='view'){
+        b.add(bevel,nut,0,0,.025,1.04,.72,.06);
+        b.add('box',ivory,0,0,.059,.974,.65,.012);
+        vista(b,0,0,.069,.89,.56,d.seed+h.at,true);
+      }
+      if(h.kind==='sconce'){
+        const beam=h.beam??standard;
+        b.add(bevel,slate,0,0,.04,.287,.51,.09);
+        (beam.power?lit:b).add(soft,beam.power?tones[beam.tone].rgb:0x74675c,0,0,.11,.223,.382,.126);
+        for(const sign of sides)b.add(bevel,brass,0,.213*sign,.099,.314,.057,.173);
+        b.add('box',pine,0,0,.174,.029,.41,.018);
+      }
+      mount(item,b);mount(item,lit,true);
+      item.position.set(p.x,h.height/10,p.z);
+      item.rotation.y=yaw;
+      // Parent exterior objects to the actual cutaway, including oblique walls.
+      const parent=h.edge<0?room:panels[h.edge];
+      if(!parent)continue;
+      if(parent!==room){
+        item.position.sub(parent.position).applyQuaternion(parent.quaternion.clone().invert());
+        item.rotation.y=yaw-parent.rotation.y;
+      }
+      parent.add(item);
+    }
+  }
+  return room;
+}
+function builtRoom(d: StudioDesign, level: number, open: boolean) {
   const root = new T.Group();
   root.name = 'studio-room-' + level;
   const b = new PaintedBatch(), w = d.width, depth = d.depth;
@@ -320,9 +397,9 @@ export function buildInterior(d: StudioDesign, level: number, open = false) {
   plate(brass, -.283, .025, .49);
   plate(cedar, -.032, .054, .432);
   if (upstairs) {
-    for (const p of upperPanels(d)) floorBoards(b,level,d.seed,p.x,p.z,p.w,p.d);
-  } else floorBoards(b, level, d.seed, 0, wideZ, w, wideDepth);
-  if (cut) floorBoards(b, level, d.seed + 71, wingX, cut.z, w - cut.width, cut.depth);
+    for (const p of upperPanels(d)) floorBoards(b,d.floorStyle ?? level,d.seed,p.x,p.z,p.w,p.d);
+  } else floorBoards(b, d.floorStyle ?? level, d.seed, 0, wideZ, w, wideDepth);
+  if (cut) floorBoards(b, d.floorStyle ?? level, d.seed + 71, wingX, cut.z, w - cut.width, cut.depth);
   const floor = mount(root, b)!;
   floor.name = 'floor';
   // Darken the wall joins and cast a soft, warm window pool across the planks.
@@ -356,7 +433,6 @@ export function buildInterior(d: StudioDesign, level: number, open = false) {
   } else {
     for (let i = 0; i < 4; i++) root.add(panel(d, level, i, open && i === 0 && level === 0));
   }
-  if (hasStairs(d)) root.add(buildStairModel(d,level));
   return root;
 }
 
@@ -403,7 +479,7 @@ function sofa(b: PaintedBatch) {
   }
 }
 
-function desk(b: PaintedBatch, drafting: boolean) {
+function desk(b: PaintedBatch, drafting: boolean,bare=false) {
   const h = drafting ? .813 : .491, depth = drafting ? .75 : 1;
   legs(b, 1.458, depth, h, .091);
   b.add(bevel, cedar, 0, h - .084, 0, 1.343, .16, depth - .097);
@@ -411,6 +487,7 @@ function desk(b: PaintedBatch, drafting: boolean) {
   for (let j = -1; j <= 1; j++)
     b.add('box', j ? 0xe4a15e : 0xeaaa64, 0, h + .047, j * (depth - .06) / 3,
       1.395, .012, (depth - .06) / 3 - .006);
+  if(bare)return;
   if (drafting) {
     b.add('box', pine, -.143, h + .06, .014, .793, .009, .488, -.094);
     for (let i = -2; i <= 2; i++)
@@ -442,7 +519,7 @@ function chair(b: PaintedBatch) {
   b.add(bevel, oak, 0, 1.104, -.316, .714, .141, .094);
 }
 
-function cupboard(b: PaintedBatch, books: boolean) {
+function cupboard(b: PaintedBatch, books: boolean,bare=false) {
   const h = books ? 1.951 : .884, d = books ? .5 : .75;
   legs(b, 1.482, d, .195, .092);
   b.add('box', nut, 0, h / 2 + .076, .038 - d / 2, 1.444, h - .146, .064);
@@ -472,6 +549,7 @@ function cupboard(b: PaintedBatch, books: boolean) {
       b.add(bevel, i ? sage : pine, s * .323, .367 + i * .305, .309, .622, .283, .064);
       b.add('box', brass, s * .323, .371 + i * .305, .354, .166, .041, .03);
     }
+    if(bare)return;
     greenery(b, -.413, h + .053, -.064, .519);
     for (let j = 0; j < 4; j++) {
       b.add('round', j % 2 ? ivory : sage, .364, h + .074 + .047 * j, -.054, .388, .045, .388);
@@ -507,32 +585,124 @@ function gramophone(b: PaintedBatch) {
   b.limb([.231, .711, -.143], [.064, .655, .091], .026, ivory, 'round');
 }
 
-function carpet(b: PaintedBatch) {
-  b.add(bevel, pine, 0, .011, 0, 2.32, .022, 1.496);
-  b.add('box', ivory, 0, .024, 0, 2.209, .005, 1.377);
-  b.add('box', coral, 0, .029, 0, 2.158, .006, 1.326);
-  b.add('box', pine, 0, .034, 0, 1.884, .006, 1.09);
+const weaves = [
+  [pine, coral, sage, ivory],
+  [0x973f36, 0xf59e66, 0xda7049, 0xffe8b3],
+  [0x263967, 0x699ebb, 0x477694, 0xe3f4dd],
+  [0xd39130, 0x784936, 0xb47737, 0xfff1ca],
+];
+
+function carpet(b: PaintedBatch, rug = 0) {
+  const [field, border, knot, thread] = weaves[rug];
+  b.add(bevel, field, 0, .011, 0, 2.32, .022, 1.496);
+  b.add('box', thread, 0, .024, 0, 2.209, .005, 1.377);
+  b.add('box', border, 0, .029, 0, 2.158, .006, 1.326);
+  b.add('box', field, 0, .034, 0, 1.884, .006, 1.09);
   for (const s of sides) {
     for (let i = -12; i <= 12; i++)
-      b.add('box', i % 2 ? ivory : birch, s * 1.194, .012, .056 * i, .111, .019, .035);
+      b.add('box', i % 2 ? thread : birch, s * 1.194, .012, .056 * i, .111, .019, .035);
     for (let i = -6; i <= 6; i++)
       b.add('box', birch, i * .146, .034, s * .608, .059, .005, .059, quarter / 2);
   }
   for (let i = -1; i <= 1; i++) {
     const size = i ? .401 : .661;
-    for (const [j, c] of [ivory, sage, pine, brass].entries())
+    for (const [j, c] of [thread, knot, field, brass].entries())
       b.add('box', c, i * .61, .039 + j * .004, 0, size * (1 - j * .235), .004, size * (1 - j * .235), quarter / 2);
   }
 }
 
-export function buildFurniture(k: FurnitureKind) {
+export function mealBowl() {
+  const root = new T.Group(), b = new PaintedBatch();
+  root.name = 'meal-bowl';
+  b.add('round', pine, 0, .029, 0, .16, .058, .16);
+  b.add('round', slate, 0, .071, 0, .228, .058, .228);
+  b.add('round', brass, 0, .104, 0, .239, .014, .239);
+  b.add(soft, ivory, 0, .117, 0, .201, .04, .195);
+  for (const side of sides) {
+    b.add(soft, 0xe59a39, side*.041, .142, .006, .058, .025, .07);
+    b.add(leaf, pine, .009, .148, .025*side, .041, .027, .071, 0, side*.5);
+  }
+  mount(root,b);
+  return root;
+}
+
+function tabletop(obj:Ornament){
+ const root=new T.Group(), b=new PaintedBatch(),lit=new PaintedBatch();
+ root.name='top-'+obj.kind;
+ if(obj.kind==='fern')greenery(b,0,0,0,.34);
+ if(obj.kind==='books'){
+   for(let i=0;i<3;i++){
+     const h=.027+.056*i,c=[pine,coral,slate][i];
+     b.add(bevel,c,0,h,0,.39,.055,.275,(i-1)*.065);
+     b.add('box',ivory,0,h,.012,.38,.033,.267,(i-1)*.065);
+   }
+   b.add('box',brass,0,.169,0,.14,.006,.076,.065);
+   b.add('box',coral,.119,.125,.155,.034,.013,.065);
+ }
+ if(obj.kind==='cup'){
+   b.add('round',pine,-.025,.095,0,.168,.18,.168);
+   b.add('round',ivory,-.025,.186,0,.174,.018,.174);
+   b.add('round',nut,-.025,.196,0,.14,.006,.14);
+   b.add(loop,brass,.065,.106,0,.122,.126,.15);
+ }
+ if(obj.kind==='crystal'){
+   b.add('hex',slate,0,.036,0,.286,.072,.265);
+   for(const i of sides)b.add('bud',i<0?pine:0x69d9ca,.069*i,.17,0,.133,.3,.145,0,.21,-.25*i);
+   b.add('bud',0x97ece1,0,.256,0,.152,.402,.14,.43,.15);
+ }
+ if(obj.kind==='lantern'){
+   const beam=obj.beam??standard;
+   b.add('round',pine,0,.032,0,.24,.064,.24);
+   b.add('round',brass,0,.22,0,.041,.37,.041);
+   b.add('round',nut,0,.55,0,.08,.061,.08);
+   (beam.power?lit:b).add(shade,beam.power?tones[beam.tone].rgb:0x88766a,0,.429,0,.328,.22,.328);
+   b.add('round',brass,0,.321,0,.332,.022,.332);
+ }
+ mount(root,b);mount(root,lit,true);
+ root.rotation.y=obj.turn*quarter;
+ return root;
+}
+export function buildFurniture(k: FurnitureKind, decor?: Decor, level = 0,f?:Furnishing) {
   const root = new T.Group(), b = new PaintedBatch(), light = new PaintedBatch();
   const { w, d } = furniture[k];
   root.name = 'studio-' + k;
   switch (k) {
     case 'bed': bed(b); break;
+    case 'bench':
+      legs(b, 1.39, .64, .342, .087);
+      b.add(bevel, oak, 0, .341, 0, 1.5, .105, .75);
+      b.add('box', brass, 0, .295, .351, 1.38, .024, .035);
+      for (const s of sides) {
+        b.add(soft, sage, s*.36, .475, 0, .71, .199, .71);
+        b.add('box', ivory, s*.508, .477, .35, .085, .124, .016);
+        b.add(leaf, pine, s*.36, .57, 0, .05, .022, .05);
+      }
+      break;
+    case 'console':
+      legs(b, 1.39, .646, .782, .068, pine);
+      b.add(bevel, birch, 0, .812, 0, 1.5, .108, .75);
+      b.add('box', brass, 0, .765, 0, 1.48, .038, .731);
+      b.add('box', oak, 0, .194, -.25, 1.32, .058, .091);
+      for (const s of sides) {
+        b.add(bevel, pine, s*.3, .675, 0, .591, .162, .649);
+        b.add(bevel, brass, s*.3, .681, .34, .175, .032, .047);
+      }
+      break;
+    case 'hutch':
+      legs(b, 1.384, .64, .216, .096);
+      b.add(bevel, nut, 0, .956, -.015, 1.44, 1.57, .68);
+      b.add(bevel, oak, 0, 1.766, 0, 1.5, .096, .75);
+      b.add('box', brass, 0, 1.707, 0, 1.454, .022, .702);
+      for (const s of sides) {
+        b.add(bevel, pine, s*.344, .952, .303, .675, 1.456, .076);
+        b.add('box', sage, s*.344, 1.328, .34, .571, .549, .017);
+        for (let j=-2;j<=2;j++) b.add('box', pine, s*.344+j*.109, 1.328, .356, .035, .565, .023);
+        b.add(bevel, brass, s*.069, .894, .354, .037, .183, .039);
+        b.add('box', oak, s*.344, .358, .34, .534, .12, .02);
+      }
+      break;
     case 'sofa': sofa(b); break;
-    case 'table': desk(b, false); break;
+    case 'table': desk(b, false,!!f?.surface); break;
     case 'chair': chair(b); break;
     case 'shelf': cupboard(b, true); break;
     case 'plant': greenery(b, 0, 0, 0, .667); break;
@@ -540,18 +710,100 @@ export function buildFurniture(k: FurnitureKind) {
       b.add('round', slate, 0, .05, 0, .442, .1, .442);
       b.add('round', brass, 0, .863, 0, .046, 1.663, .046);
       b.add(leaf, brass, 0, 1.444, 0, .148, .169, .148);
-      light.add(shade, 0xffde8e, 0, 1.649, 0, .491, .395, .491);
+      light.add(shade, f?.beam?tones[f.beam.tone].rgb:0xffde8e, 0, 1.649, 0, .491, .395, .491);
       for (const [y, size] of [[1.467, .491], [1.836, .306]])
         b.add('round', brass, 0, y, 0, size, .035, size);
       break;
-    case 'rug': carpet(b); break;
-    case 'desk': desk(b, true); break;
+    case 'rug': carpet(b, (level ? decor?.upper : decor?.lower)?.rug); break;
+    case 'desk': desk(b, true,!!f?.surface); break;
+    case 'heater':
+      b.add('round',slate,0,.09,0,.61,.18,.61);
+      b.add('round',ivory,0,.81,0,.63,1.36,.63);
+      b.add(leaf,cream,0,1.47,0,.63,.27,.63);
+      for (const y of [.24,1.34]) b.add('round',pine,0,y,0,.65,.102,.65);
+      for (const x of [-.17,.17]){
+        b.add('round',brass,x,.32,.283,.041,.51,.041);
+        b.add('round',x>0?coral:sage,x,.49,.283,.082,.08,.082);
+      }
+      b.add(bevel,slate,0,.98,.307,.276,.35,.068);
+      b.add('box',sage,0,1.04,.344,.205,.095,.01);
+      b.add('round',brass,0,1.224,.302,.209,.075,.209,0,quarter);
+      b.add('round',cream,0,1.224,.343,.16,.012,.16,0,quarter);
+      b.add('box',coral,.018,1.243,.353,.016,.079,.009,0,0,-.748);
+      for(const side of sides) {
+        b.add('box',slate,.173*side,.73,.272,.057,.465,.04);
+        for(const y of [.61,.79]) b.add('hex',brass,.173*side,y,.304,.069,.028,.069,0,quarter);
+      }
+      b.add('round',brass,0,.90,.343,.082,.042,.082,0,quarter);
+      break;
+    case 'sink':
+      b.add(bevel, pine, 0,.38,0,.9,.76,.64);
+      for(const s of sides){
+        b.add(bevel, sage,s*.214,.42,.32,.406,.59,.04);
+        b.add('round',brass,s*.072,.55,.351,.04,.1,.04);
+        b.add('round',s<0?coral:pine,s*.16,.88,-.245,.085,.088,.085);
+      }
+      b.add(bevel,cream,0,.8,0,1,.12,.74);
+      // Soap dispenser, porcelain tray and a striped towel within the footprint.
+      b.add(bevel,ivory,.379,.878,.07,.152,.037,.253);
+      b.add(soft,coral,.379,.912,.059,.116,.052,.181);
+      b.add(soft,pine,-.397,.953,-.213,.132,.205,.121);
+      b.add('box',brass,-.376,1.08,-.213,.101,.053,.039);
+      b.add(bevel,cream,-.252,.376,.354,.246,.399,.031);
+      for(const y of [.23,.267]) b.add('box',pine,-.252,y,.371,.236,.017,.006);
+      b.add('round',sage,0,.865,.055,.68,.018,.43);
+      b.add('round',slate,0,.88,.055,.076,.016,.076);
+      b.add('round',brass,0,.97,-.25,.054,.26,.054);
+      b.add(bevel,brass,0,1.09,-.13,.06,.06,.29);
+      break;
+    case 'shower':
+      b.add(bevel,ivory,0,.064,0,.99,.128,.99);
+      b.add('box',sage,0,.13,0,.86,.02,.86);
+      b.add('round',slate,.26,.148,.26,.16,.018,.16);
+      b.add(bevel,pine,0,1.08,-.45,.97,2,.065);
+      for(const s of sides) {
+        b.add('round',brass,s*.46,1.07,.43,.04,2.07,.04);
+        b.add('box',brass,s*.46,2.08,0,.045,.05,.92);
+        b.add('round',brass,s*.08,1.05,-.33,.074,.09,.074);
+      }
+      b.add('box',brass,0,2.08,.43,.96,.05,.045);
+      for(let j=0;j<6;j++){
+        const x=-.425+.061*j,z=.4+.025*(j%2);
+        b.add('round',j%2?sage:ivory,x,1.17,z,.092,1.77,.087);
+        b.add('round',pine,x,.47,z,.095,.09,.09);
+      }
+      b.add('round',brass,0,1.43,-.356,.046,1.09,.046);
+      b.add('box',brass,0,1.95,-.175,.055,.058,.41);
+      b.add('round',cream,0,1.91,0,.32,.058,.32);
+      b.add('round',slate,0,1.879,0,.27,.016,.27);
+      b.add(bevel,brass,.288,1.248,-.312,.295,.046,.215);
+      for(const side of sides) {
+        const x=.288+.062*side;
+        b.add(soft,side>0?ivory:coral,x,1.37,-.314,.091,.2,.105);
+        b.add('round',slate,x,1.49,-.314,.061,.039,.061);
+      }
+      for(let i=0;i<5;i++) b.add('box',ivory,.26,.16,.209+.026*i,.1,.009,.009);
+      break;
+    case 'wc':
+      b.add(bevel,ivory,0,.428,-.33,.62,.85,.29);
+      b.add(bevel,pine,0,.855,-.33,.65,.057,.32);
+      b.add('round',brass,0,.89,-.33,.105,.032,.105);
+      b.add('round',cream,0,.225,.07,.46,.45,.64);
+      b.add(leaf,ivory,0,.35,.09,.657,.366,.76);
+      b.add('round',pine,0,.49,.1,.65,.075,.76);
+      b.add(bevel,sage,0,.536,.1,.59,.052,.69);
+      break;
     case 'stove': stove(b, light); break;
-    case 'cabinet': cupboard(b, false); break;
+    case 'cabinet': cupboard(b, false,!!f?.surface); break;
     case 'radio': gramophone(b); break;
   }
   mount(root, b);
   mount(root, light, true);
+  if(f?.surface)for(const obj of f.surface){
+    const top=tabletop(obj);
+    top.position.set(obj.u/20,topOf(f)!.y,obj.v/20);
+    root.add(top);
+  }
   if (k !== 'rug') shadow(root, w, d);
   return root;
 }

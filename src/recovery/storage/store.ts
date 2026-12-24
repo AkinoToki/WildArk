@@ -5,6 +5,7 @@ import trialData from '../../../data/recovery/irrigated-trial.json';
 import { computeSeedbedStage, createEcologyState } from '../sim/ecology';
 import { isValidEcology } from '../sim/ecologyAudit';
 import { isValidFactory } from '../sim/factory';
+import { validClimate } from '../sim/climate';
 import { validateHomestead } from '../sim/homestead';
 import { cloneSnapshot, createRecoveryWorld, verifyConservation } from '../sim/engine';
 import { fnv1a32 } from '../sim/seed';
@@ -231,6 +232,7 @@ export function validateSnapshot(raw: unknown): {
   if (raw.factory !== undefined && !isValidFactory(raw.factory, firstIrrigation)) {
     return { valid: false, error: '工业地块、在制品或矿带账目无效' };
   }
+  if (raw.climate !== undefined && !validClimate(raw.climate)) return { valid:false,error:'昼夜或天气进度无效' };
   if (raw.ecology !== undefined && !isValidEcology(raw.ecology)) {
     return { valid: false, error: '林田数据损坏或版本不兼容' };
   }
@@ -525,6 +527,17 @@ export class RecoveryStore {
       null,
       2
     );
+  }
+
+  previewJson(rawJson:string) {
+    // Validate and migrate the same way as import, with no persistent backend.
+    const result = new RecoveryStore(null).importJson(rawJson);
+    const s = result.snapshot;
+    if(!s)return {error:result.error ?? '存档校验失败'};
+    const stage = s.rewards.firstIrrigation ? '已通水' : '检修中';
+    const summary = [stage, '住宅 '+(s.homestead?.studios?.length??0)+' 栋','产线设备 '+(s.factory?.machines.length??0)+' 台',
+      '电池 '+s.battery.energyJ+' J','木料 '+(s.homestead?.cargo.wood??0),'铁件 '+(s.homestead?.cargo.metal??0)].join('　');
+    return {summary};
   }
 
   importJson(rawJson: string, currentSnapshot?: RecoverySnapshot): ImportResult {

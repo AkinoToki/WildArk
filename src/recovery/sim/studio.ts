@@ -1,4 +1,37 @@
-import { blocksStairs, hasStairs } from './studioStairs';
+import { craftShortage } from './crafts';
+import {hangingError,type Hanging} from './hangings';
+import { surfaceIssue,type Ornament,type Beam } from './surface';
+import { openingIssue } from './openings';
+import {
+  footprint,
+  outerSize,
+  itemsOverlap,
+  fitsUpperFurniture,
+  fitsWallLoop,
+  crossesPartition,
+} from './furniturePose';
+import { decorIssue, type Decor } from './decor';
+import {
+  deckDoors,
+  normal,
+  type Wing,
+  upperIssue,
+  upperDividerIssue,
+  upperContains,
+  type Opening,
+} from './upperPlan';
+import { validRoomStyles, type RoomStyle } from './roomStyles';
+import { outlineIssue, dividerIssue, lineBox, entrances, entryFrame, rectangularOutline } from './floorPlan';
+import { filterAccessible, routeError } from './roomRoutes';
+import {
+  inStairwell,
+  stairZones,
+  hasStairs,
+  stairLimits,
+  stairsFitOutline,
+  studioStairs,
+  validStairPlacement,
+} from './studioStairs';
 import { blocksDoor, roomContains, roomDoor, type KitPlan } from './roomPlan';
 import type { HomesteadState, Location, Cargo } from './homestead';
 
@@ -16,6 +49,26 @@ export interface StudioDesign {
   lamps: boolean;
   bend: number;
   spacing: number;
+  stairMirror?: boolean;
+  stairInset?: number;
+  stairForward?: number;
+  decor?: Decor;
+  upperOutline?: import('./floorPlan').Point[];
+  sideDecks?: Wing[];
+  extraVoids?: Opening[];
+  exits?: { edge: number; at: number }[];
+  entryX?: number;
+  entryWall?: { edge: number; at: number };
+  windowPlan?: import('./openings').Pane[];
+  balcony?: number;
+  atrium?: Opening;
+  outline?: import('./floorPlan').Point[];
+  dividers?: import('./floorPlan').Divider[];
+  floorStyle?: number;
+  wallStyle?: number;
+  roomStyles?: RoomStyle[];
+  hangings?: Hanging[];
+  lighting?: 0 | 1 | 2;
   path?: number[];
   smooth?: boolean;
   /** Derived from assembled kit tiles only, never accepted in a portable blueprint. */
@@ -31,19 +84,34 @@ export const furniture = {
   lamp: { name: '阅读灯', w: 0.5, d: 0.5 },
   rug: { name: '编织地毯', w: 2.5, d: 1.5 },
   desk: { name: '制图桌', w: 1.5, d: 0.75 },
+  heater: { name: '储水热水器', w: 0.75, d: 0.75 },
+  sink: { name: '净水盥洗台', w: 1, d: 0.75 },
+  shower: { name: '淋浴间', w: 1, d: 1 },
+  wc: { name: '节水坐便', w: 0.75, d: 1 },
   stove: { name: '铸铁暖炉', w: 1, d: 0.75 },
   cabinet: { name: '餐边柜', w: 1.5, d: 0.75 },
+  bench: { name: '窗边长凳', w: 1.5, d: 0.75 },
+  console: { name: '黄铜案台', w: 1.5, d: 0.75 },
+  hutch: { name: '巡林高柜', w: 1.5, d: 0.75 },
   radio: { name: '唱片机', w: 0.75, d: 0.5 },
 };
 export type FurnitureKind = keyof typeof furniture;
 export interface Furnishing {
+  surface?:Ornament[];
+  beam?:Beam;
+  bundle?: number;
+  /** Extra yaw in degrees after the saved quarter turn. Absent for cardinal poses. */
+  angle?: number;
+  on?: boolean;
   kind: FurnitureKind;
   x: number;
   z: number;
   turn: number;
   level: number;
 }
+import { remapWater, type HomeWater } from './homeWater';
 export interface StudioHouse {
+  rain?: HomeWater;
   /** Missing on R9/R10 houses, whose furniture predates the stairwell. */
   stairs?: 1;
   id: number;
@@ -93,6 +161,99 @@ export function preset(kind: StudioKind = 'cabin', seed = 2418): StudioDesign {
     spacing: 2,
   };
 }
+// A legacy entrance faces local +Z. Rotating the
+// surveyed plot also rotates the door, dividers, furniture and stair path.
+export function planIssue(d: StudioDesign): string {
+  const decorError = decorIssue(d);
+  if (decorError) return decorError;
+  if (!enclosed(d))
+    return d.upperOutline !== undefined ||
+      d.sideDecks !== undefined ||
+      d.extraVoids !== undefined ||
+      d.exits !== undefined ||
+      d.entryWall !== undefined ||
+      d.entryX !== undefined ||
+      d.windowPlan !== undefined ||
+      d.balcony !== undefined ||
+      d.atrium !== undefined ||
+      d.outline !== undefined ||
+      d.dividers !== undefined ||
+      d.roomStyles !== undefined ||
+      d.lighting !== undefined ||
+      d.wallStyle !== undefined ||
+      d.floorStyle !== undefined
+      ? '长廊和围栏无室内'
+      : '';
+  if (
+    d.exits !== undefined &&
+    (!d.outline ||
+      !Array.isArray(d.exits) ||
+      d.exits.length > 3 ||
+      Array.from(d.exits).some(
+        (v) => !v || !int(v.edge, 0, 31) || !Number.isSafeInteger(v.at * 4) || !Number.isFinite(v.at),
+      ))
+  )
+    return '最多三扇副门，请检查位置';
+  if (d.outline !== undefined) {
+    if (d.roof !== 'flat' && (d.upperOutline || !rectangularOutline(d))) return '自由轮廓采用平顶';
+    const problem = outlineIssue(d);
+    if (problem) return problem;
+    if (!stairsFitOutline(d)) return '楼梯或平台超出外墙，请调整位置或修改轮廓';
+  }
+  const problem = upperIssue(d) || dividerIssue(d) || upperDividerIssue(d) || openingIssue(d);
+  if (problem) return problem;
+  const sites = entrances(d);
+  const used = new Set<number>();
+  for (const site of sites) {
+    const gate = entryFrame(site);
+    if (used.has(gate.edge)) return '同一墙段仅能设置一扇入户门';
+    used.add(gate.edge);
+    if (site !== d) {
+      if (
+        site.entryWall &&
+        d.outline?.[gate.edge]?.z === d.depth / 2 &&
+        d.outline[(gate.edge + 1) % d.outline.length].z === d.depth / 2
+      )
+        return '正面请使用连续直墙坐标';
+      const issue = outlineIssue(site) || openingIssue(site) || dividerIssue(site);
+      if (issue) return issue;
+      if (
+        sites.slice(0, sites.indexOf(site)).some((other) => {
+          const prev = entryFrame(other);
+          return Math.hypot(prev.x - gate.x, prev.z - gate.z) < 2.5;
+        })
+      )
+        return '两扇入户门中心至少相距 2.5 米';
+    }
+    if (!site.entryWall || !hasStairs(d)) continue;
+    for (const distance of [0.1, 0.45, 0.9]) {
+      const p = gate.point(0, -distance);
+      if (inStairwell(d, p.x, p.z, 0.45)) return '入户门与楼梯相撞，请换墙或调整梯位';
+    }
+  }
+  if (d.dividers?.length && hasStairs(d)) {
+    const { innerX, outerX, innerZ, outerZ, side, a, b } = studioStairs(d);
+    for (const wall of d.dividers) {
+      const crosses = (l: number, r: number, back: number, front: number) =>
+        lineBox(
+          wall.a,
+          wall.b,
+          ((l + r) * side) / 2,
+          (back + front) / 2,
+          (r - l) / 2 + 0.18,
+          (front - back) / 2 + 0.18,
+        );
+      if (crosses(innerX, outerX, outerZ, b) || crosses(-a, outerX, outerZ, innerZ))
+        return '隔断与楼梯或平台相撞';
+    }
+  }
+  if (d.outline || d.dividers?.length)
+    for (let i = 0; i < d.floors; i++) {
+      const error = routeError(d, [], i);
+      if (error) return error;
+    }
+  return '';
+}
 export function validDesign(d: StudioDesign) {
   return (
     record(d) &&
@@ -102,6 +263,13 @@ export function validDesign(d: StudioDesign) {
     int(d.width, 4, 10) &&
     int(d.depth, 4, 8) &&
     int(d.floors, 1, enclosed(d) ? 2 : 1) &&
+    validStairPlacement(d) &&
+    (d.wallStyle === undefined || int(d.wallStyle, 0, 3)) &&
+    (d.floorStyle === undefined || int(d.floorStyle, 0, 3)) &&
+    (d.lighting === undefined || int(d.lighting, 0, 2)) &&
+    !planIssue(d) &&
+    !hangingError(d) &&
+    validRoomStyles(d) &&
     int(d.palette, 0, 3) &&
     ['gable', 'flat', 'shed'].includes(d.roof) &&
     int(d.windows, 1, 3) &&
@@ -116,6 +284,30 @@ export function validDesign(d: StudioDesign) {
         d.path.length === 5 &&
         Array.from(d.path).every((n) => Number.isFinite(n) && int(n * 4, -8, 8))))
   );
+}
+/** Search only on an explicit edit. Imported plans and saves are validated
+ * exactly as stored. Try the original hand and its reflection at each offset,
+ * in order of total 25 cm steps from the current position. */
+export function fitPlanStairs(d: StudioDesign): StudioDesign | undefined {
+  if (!hasStairs(d) || !int(d.width, 4, 10) || !int(d.depth, 4, 8)) return;
+  if (validDesign(d)) return d;
+  if (outlineIssue(d) || dividerIssue(d)) return;
+  const offsets: { stairInset: number; stairForward: number; distance: number }[] = [];
+  const maxInset = stairLimits({ ...d, stairForward: 0 }).inset;
+  for (let x = 0; x <= maxInset; x += 0.25) {
+    const maxForward = stairLimits({ ...d, stairInset: x }).forward;
+    for (let z = 0; z <= maxForward; z += 0.25) {
+      const distance = Math.abs(x - (d.stairInset ?? 0)) + Math.abs(z - (d.stairForward ?? 0));
+      offsets.push({ stairInset: x, stairForward: z, distance });
+    }
+  }
+  offsets.sort((a, b) => a.distance - b.distance);
+  for (const { stairInset, stairForward } of offsets) {
+    for (const stairMirror of [!!d.stairMirror, !d.stairMirror]) {
+      const next = { ...d, stairInset, stairForward, stairMirror };
+      if (stairsFitOutline(next) && validDesign(next)) return next;
+    }
+  }
 }
 export function needPlan(h: HomesteadState, d: StudioDesign): Plan | undefined {
   if (d.kind === 'lodge' && !h.plans?.includes('lodge')) return 'lodge';
@@ -132,7 +324,12 @@ export function studioCost(d: StudioDesign): Partial<Cargo> {
   if (d.kind === 'fence') return { wood: Math.ceil(d.width / 3) };
   if (d.kind === 'gallery') return { wood: Math.ceil(d.width / 2) + 1, metal: 1 };
   return {
-    wood: 3 + Math.ceil((d.width * d.depth) / 12) + 2 * (d.floors - 1),
+    wood:
+      (d.sideDecks?.length ?? 0) +
+      (d.balcony ? 1 : 0) +
+      3 +
+      Math.ceil((d.width * d.depth) / 12) +
+      2 * (d.floors - 1),
     brick: d.floors,
     metal: (d.windows === 3 ? 2 : 1) + (d.kind === 'atelier' ? 1 : 0),
   };
@@ -144,17 +341,39 @@ export function studioSize(d: StudioDesign, turn: number) {
     : (d.path ? Math.max(...d.path.map(Math.abs)) : Math.abs(d.bend)) + (d.kind === 'gallery' ? 1.3 : 0.3);
   return turn % 2 ? { x: l, z: w } : { x: w, z: l };
 }
-export function studioDoor({ design, at }: Pick<StudioHouse, 'design' | 'at'>): Vec3Like {
-  const door = roomDoor(design);
+export function studioDoor({ design, at }: Pick<StudioHouse, 'design' | 'at'>, outward = 0.85): Vec3Like {
+  const door = design.kitPlan ? roomDoor(design) : entryFrame(design).point(0, outward);
   const dx = [0, 1, 0, -1][at.turn],
     dz = [1, 0, -1, 0][at.turn];
-  const dist = door.z + 0.85;
+  const dist = door.z + (design.kitPlan ? outward : 0);
   return { x: at.x + dx * dist + dz * door.x, z: at.z + dz * dist - dx * door.x, y: at.y };
 }
 type Area = { x: number; z: number };
+// Elevated construction occupies only the actual front projection. It
+// must clear rooftops but need not rest on flat, supported ground.
+export function projections(d: StudioDesign, at: Location) {
+  const axis = normal(at.turn);
+  return deckDoors(d)
+    .filter((l) => l.projection > 0)
+    .map(({ side, center, box, projection: depth }) => {
+      const n = normal(side);
+      const x = center.x + n.x * (side ? depth / 2 : box.d - depth / 2);
+      const z = center.z + n.z * (side ? depth / 2 : box.d - depth / 2);
+      const half = (side % 2 ? box.d : box.w) / 2 + 0.06,
+        along = depth / 2 + 0.06;
+      return {
+        at: { ...at, x: at.x + axis.z * x + axis.x * z, z: at.z + axis.z * z - axis.x * x },
+        size: (side + at.turn) % 2 ? { x: along, z: half } : { x: half, z: along },
+      };
+    });
+}
+export const projection = (d: StudioDesign, at: Location) => projections(d, at)[0];
 function footprints(d: StudioDesign, at: Location) {
   const areas = [{ at: at as Vec3Like, size: studioSize(d, at.turn) }];
-  if (enclosed(d)) areas.push({ at: studioDoor({ design: d, at }), size: { x: 0.77, z: 0.77 } });
+  areas.push(...projections(d, at));
+  if (enclosed(d))
+    for (const design of entrances(d))
+      areas.push({ at: studioDoor({ design, at }), size: { x: 0.77, z: 0.77 } });
   return areas;
 }
 function overlaps(a: Area, b: Area, sa: Area, sb: Area) {
@@ -193,8 +412,7 @@ export function studioSiteError(h: HomesteadState, d: StudioDesign, at: Location
   return '';
 }
 export function furnitureSize(f: Furnishing) {
-  const { w, d } = furniture[f.kind];
-  return f.turn % 2 ? { w: d, d: w } : { w, d };
+  return outerSize(footprint(f));
 }
 export function furnishedError(
   d: StudioDesign,
@@ -207,31 +425,149 @@ export function furnishedError(
     !enclosed(d) ||
     !record(f) ||
     !own(furniture, f.kind) ||
+    (f.bundle !== undefined && !int(f.bundle, 1, itemLimit)) ||
+    (f.on !== undefined && (typeof f.on !== 'boolean' || !['lamp', 'radio', 'stove'].includes(f.kind))) ||
     !int(f.level, 0, d.floors - 1) ||
     !int(f.turn, 0, 3) ||
+    (f.angle !== undefined && ((legacy && hasStairs(d)) || !int(f.angle, 0, 89))) ||
     ![f.x, f.z].every((n) => Number.isFinite(n) && Number.isSafeInteger(n * 4))
   )
     return '家具或楼层无效';
-  const { w, d: depth } = furnitureSize(f);
-  if (!roomContains(d, f.x, f.z, w / 2, depth / 2)) return '家具超出墙边';
-  if (!legacy && blocksStairs(d, f.level, f.x, f.z, w / 2, depth / 2)) return '楼梯和平台需要留出通道';
-  if ((!f.level || legacy) && f.kind !== 'rug' && blocksDoor(d, f.x, f.z, w / 2, depth / 2))
-    return '入口需要留出通道';
+  const topIssue=surfaceIssue(f);
+  if(topIssue)return topIssue;
+  const shape = footprint(f);
+  const { w, d: depth } = outerSize(shape);
+  const contains =
+    f.level && d.upperOutline
+      ? (s: StudioDesign, x: number, z: number, hx: number, hz: number) =>
+          upperContains(s, x, z, hx, hz, true)
+      : roomContains;
+  if (f.angle && f.level && d.upperOutline) {
+    // Keep every previously legal clearance, then test the actual orientation
+    // when the axis-aligned envelope touches a corner or the edge of a void.
+    if (!contains(d, f.x, f.z, w / 2 + 0.1, depth / 2 + 0.1) && !fitsUpperFurniture(d, shape))
+      return '请避开二层外墙、挑空和阳台门';
+  } else if (f.angle && d.outline) {
+    if (!fitsWallLoop(shape, d.outline, 0.1)) return '请与外墙留出距离';
+  } else {
+    if (!contains(d, f.x, f.z, w / 2, depth / 2)) return '家具超出墙边';
+    if (d.outline && !contains(d, f.x, f.z, w / 2 + 0.1, depth / 2 + 0.1)) return '请与外墙留出距离';
+  }
+  if (crossesPartition(d, f, shape)) return '家具碰到隔断或门洞';
+  if (!legacy && stairZones(d, f.level).some((rect) => itemsOverlap(shape, rect)))
+    return '楼梯和平台需要留出通道';
+  if ((!f.level || legacy) && f.kind !== 'rug') {
+    if (d.entryWall || d.exits?.length)
+      for (const site of entrances(d)) {
+        const gate = entryFrame(site);
+        if (itemsOverlap(shape, { ...gate.point(0, -0.75), c: gate.c, s: gate.s, hx: 0.75, hz: 0.75 }))
+          return '入口需要留出通道';
+      }
+    else if (blocksDoor(d, f.x, f.z, w / 2, depth / 2)) return '入口需要留出通道';
+  }
   let n = 0;
   for (let i = 0; i < items.length; i++) {
     const other = items[i];
     if (i === omit || other.level !== f.level) continue;
     n++;
     if ((other.kind === 'rug') !== (f.kind === 'rug')) continue;
-    const size = furnitureSize(other);
-    if (2 * Math.abs(f.x - other.x) < w + size.w && 2 * Math.abs(f.z - other.z) < depth + size.d)
-      return '这里已有家具';
+    if (itemsOverlap(shape, footprint(other))) return '这里已有家具';
   }
   return n >= itemLimit ? '每层最多布置 ' + itemLimit + ' 件' : '';
 }
 // One reusable furnishing set is part of the building cost. Moving a chair
 // never creates field materials. Only the layout is stored in the save.
+// When the original rectangular set no longer fits, try wall-facing seats,
+// a sleeping area and a work surface around the envelope before smaller props.
+// Each accepted object must leave all portals reachable, even in a concave room.
+function furnishPlan(d: StudioDesign, level: number, variant: number) {
+  const items: Furnishing[] = [];
+  const a = d.width / 2,
+    b = d.depth / 2;
+  const facing = variant % 2 ? -1 : 1;
+  const offer = (kind: FurnitureKind, slots: number[][]) => {
+    for (const [x, z, turn = 0] of slots) {
+      const f = { kind, x, z, turn, level };
+      if (furnishedError(d, items, f)) continue;
+      items.push(f);
+      if (kind === 'rug' || !routeError(d, items, level, undefined, true)) return true;
+      items.pop();
+    }
+    return false;
+  };
+  const corners = (x: number, z: number) => [
+    [-a + x, -b + z],
+    [a - x, -b + z],
+    [-a + x, b - z, 2],
+    [a - x, b - z, 2],
+  ];
+  // In a duplex both rear corners are often cut away or occupied by the
+  // stairwell. Face a bed away from the opening at the front of the upper floor.
+  const side = d.stairMirror ? -1 : 1;
+  const frontBeds = [
+    [side * (a - 2.5), b - 1.25, 2],
+    [0, b - 1, 1],
+    [side * (1.25 - a), b - 1, 1],
+    [side * (a - 1.25), b - 1, 3],
+  ];
+  offer(level || (d.kind === 'cabin' && d.floors === 1) ? 'bed' : 'cabinet', [
+    ...(level ? frontBeds : []),
+    [-a + 2, -b + 1.25],
+    [-a + 1, -b + 1.25],
+    [a - 1, -b + 1.25],
+    [-a + 1.25, -b + 1, 1],
+  ]);
+  offer('sofa', [
+    [-a + 0.75, b - 1.25, 1],
+    [a - 0.75, b - 1.25, 3],
+    [-a + 1.25, b - 0.75, 2],
+    [-a + 1.25, -b + 0.75],
+  ]);
+  offer('desk', [
+    [a - 0.5, -b + 1.25, 3],
+    [a - 1, -b + 0.5],
+    [a - 1, b - 0.5, 2],
+    [-a + 0.5, -b + 1, 1],
+  ]);
+  offer('rug', [
+    [0, b - 1],
+    [0, 1.25],
+    [0, -b + 1],
+    [0, 0],
+  ]);
+  offer('table', [
+    [a - 1.25, b - 0.75],
+    [-a + 1.25, b - 0.75],
+    [0, 0],
+  ]);
+  offer('chair', [
+    [a - 1, b - 1.75, 2],
+    [-a + 1, b - 1.75, 2],
+    [a - 1.5, -b + 1.25, 3],
+    [1, 0, 3],
+  ]);
+  offer('plant', [[a - 0.5, -1], ...corners(0.5, 0.5).map(([x, z]) => [x * facing, z])]);
+  offer(
+    variant % 3 === 0 ? 'radio' : 'lamp',
+    corners(0.5, 0.5).concat([
+      [0, -b + 0.5],
+      [a - 0.5, 0.75],
+      [-a + 0.5, 0.75],
+    ]),
+  );
+  offer('shelf', [
+    [0, -b + 0.5],
+    [-a + 1, -b + 0.5],
+    [a - 1, -b + 0.5],
+  ]);
+  return items;
+}
 export function arrange(d: StudioDesign, level = 0, variant = d.seed) {
+  if (d.outline || d.dividers?.some((w) => w.level === level)) return furnishPlan(d, level, variant);
+  const layout = suggest(d, level, variant);
+  return !layout.length || d.kitPlan ? layout : filterAccessible(d, layout);
+}
+function suggest(d: StudioDesign, level: number, variant: number) {
   const out: Furnishing[] = [];
   if (!enclosed(d)) return out;
   if (d.kitPlan) {
@@ -268,7 +604,7 @@ export function arrange(d: StudioDesign, level = 0, variant = d.seed) {
   }
   const a = d.width / 2,
     b = d.depth / 2,
-    mirror = !hasStairs(d) && (variant + level) % 2 ? -1 : 1;
+    mirror = hasStairs(d) && d.stairMirror ? -1 : !hasStairs(d) && (variant + level) % 2 ? -1 : 1;
   function put(kind: FurnitureKind, x: number, z: number, turn = 0) {
     const f = { kind, x: x * mirror || 0, z, turn: mirror < 0 ? (4 - turn) % 4 : turn, level };
     if (!furnishedError(d, out, f)) out.push(f);
@@ -278,6 +614,7 @@ export function arrange(d: StudioDesign, level = 0, variant = d.seed) {
     if (level) {
       if (a < 2.5 || b < 2.5) put('bed', a - 2.5, b - 0.75, 1);
       else put('bed', a - 2.5, b - 1.25, 2);
+      if (!out.some((item) => item.kind === 'bed')) put('bed', -a + 1.25, b - 0.75, 1);
       put('desk', -a + 1, b - 0.5, 2);
       put('lamp', -a + 0.5, b - 1.5);
       put('plant', a - 0.5, b - 0.5);
@@ -316,6 +653,12 @@ export function validLayout(d: StudioDesign, items: Furnishing[], legacy = false
     if (furnishedError(d, seen, f, -1, legacy)) return false;
     seen.push(f);
   }
+  if (
+    items.some((f) => f.bundle && !items.some((v) => v !== f && v.bundle === f.bundle && v.level === f.level))
+  )
+    return false;
+  if (d.outline || d.dividers?.length || items.some((f) => f.bundle))
+    for (let level = 0; level < d.floors; level++) if (routeError(d, items, level)) return false;
   return true;
 }
 // Called only after the original, pre-stair layout has passed validation. Keep
@@ -325,8 +668,8 @@ export function fitLegacyStairs(d: StudioDesign, items: Furnishing[]) {
   const placed: Furnishing[] = [],
     displaced: Furnishing[] = [];
   for (const f of items) {
-    const size = furnitureSize(f);
-    (blocksStairs(d, f.level, f.x, f.z, size.w / 2, size.d / 2) ? displaced : placed).push(f);
+    const shape = footprint(f);
+    (stairZones(d, f.level).some((zone) => itemsOverlap(shape, zone)) ? displaced : placed).push(f);
   }
   for (const f of displaced) {
     let best: Furnishing | undefined,
@@ -364,6 +707,13 @@ export function buildStudio(
   if (lack) return '还缺' + lack;
   const layout = items ?? Array.from({ length: d.floors }, (_, i) => arrange(d, i)).flat();
   if (!validLayout(d, layout)) return '请检查家具位置';
+  const missing = craftShortage(h, layout);
+  if (missing) return missing;
+  if (enclosed(d))
+    for (let level = 0; level < d.floors; level++) {
+      const error = routeError(d, layout, level);
+      if (error) return error;
+    }
   const list = (h.studios ??= []);
   let id = 1;
   while (list.some((s) => s.id === id)) id++;
@@ -372,7 +722,7 @@ export function buildStudio(
     id,
     ...(hasStairs(d) ? { stairs: 1 as const } : {}),
     at: { ...at },
-    design: { ...d },
+    design: structuredClone(d),
     items: layout.map((i) => ({ ...i })),
   });
   return '';
@@ -383,6 +733,7 @@ export function dismantle(h: HomesteadState, id: number, feet: Vec3Like) {
   if (!list || !s || flat(feet, s.at) > reach(h) || Math.abs(feet.y - s.at.y) > 2) return false;
   const cost = studioCost(s.design);
   for (const k of supplies) h.cargo[k] += cost[k] ?? 0;
+  remapWater(h,s);
   list.splice(list.indexOf(s), 1);
   return true;
 }
@@ -407,7 +758,16 @@ export function validateStudioData(h: HomesteadState, cargo: Cargo) {
       studioSiteError({ ...h, pieces: [], tiles: [], studios: prior }, s.design, s.at) ||
       needPlan(h, s.design) ||
       (s.stairs !== undefined && (s.stairs !== 1 || !hasStairs(s.design))) ||
-      !validLayout(s.design, s.items, s.stairs === undefined)
+      !validLayout(
+        s.design,
+        s.items,
+        s.stairs === undefined &&
+          !s.design.outline &&
+          !s.design.dividers &&
+          !s.design.stairInset &&
+          !s.design.stairForward &&
+          !s.design.stairMirror,
+      )
     )
       return false;
     const cost = studioCost(s.design);

@@ -655,3 +655,107 @@
   text-align: left;
   padding: 7px 12px;
 }
+.wa-cupboard {
+  margin-top: 9px;
+  font: 600 12px/1.6 var(--font-ui);
+  font-variant-numeric: tabular-nums;
+}
+.wa-cupboard div {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1fr;
+  padding: 1px 8px;
+}
+.wa-cupboard div:first-child { color: #96d5c8; border-bottom: 1px solid #96d5c855 }
+.wa-cupboard .current { color: #142024; background: var(--yellow) }
+.wa-cupboard span { text-align: right }
+.wa-cupboard .wa-stock-fill { display:block; height:4px; background:#44565f; padding:0; margin:6px 0 }
+.wa-stock-fill i { display:block; height:100%; background:#9ce2c7 }
+.wa-recipe-list {font: 600 12px/1.65 var(--font-ui);margin-top:9px;min-width:min(272px,75vw);font-variant-numeric:tabular-nums}
+.wa-recipe-list header {color:#9de6ce;padding-bottom:5px;border-bottom:1px solid #a8ffe24d}
+.wa-recipe-list header span {float:right}
+.wa-recipe-list div {display:grid;grid-template-columns:2fr 1fr 42px;align-items:center;padding:4px 8px}
+.wa-recipe-list div span {opacity:.8}
+.wa-recipe-list .chosen {background:var(--yellow);color:#172732}
+.wa-recipe-list strong {text-align:right}
+.wa-recipe-list footer {border-top:1px solid #a8ffe24d;padding-top:6px;color:#d5ecea}
+.wa-recipe-list div.wa-dish-locked { grid-template-columns:1fr auto; color:#9db6bb; font-size:11px; }
+.wa-recipe-list div.wa-dish-locked b::before { content:'◇ '; }
+@media(max-height:550px) {
+ .wa-recipe-list { font-size:11px; margin-top:3px; line-height:1.36; }
+ .wa-recipe-list div { padding:2px 6px; }
+}
+
+.wa-runoff {
+  font: 600 12px/1.65 var(--font-ui);
+  margin: 9px 0 3px;
+  min-width: min(310px, 76vw);
+  font-variant-numeric: tabular-nums;
+}
+.wa-runoff header {color:#96e5dc; padding-bottom:4px; border-bottom:1px solid #94ded74d}
+.wa-runoff header span {float:right}
+.wa-runoff div {display:grid;grid-template-columns: 1fr 1.35fr 46px; padding:3px 7px; border-left:2px solid transparent}
+.wa-runoff div span:nth-child(2) {color:#a8cfd8}
+.wa-runoff div span:last-child {text-align:right}
+.wa-runoff [data-worn] span:last-child {color:#ffbc83}
+.wa-runoff [data-focus] {border-color:var(--yellow);background:#ffe77f29;color:#ffed8c}
+.wa-runoff footer {padding-top:6px;border-top:1px solid #94ded74d;color:#9ddfcd}
+@media(max-height:520px){.wa-runoff div{padding-block:0}.wa-runoff{line-height:1.4}}
+.wa-runoff .wa-branch {margin:5px 0 2px;padding:3px 7px;background:#5bcbc51c;color:#9fece6;border-left:2px solid #60cfc5}
+.wa-runoff section + section {padding:2px 8px 6px;color:#d8e2df}
+.wa-runoff .wa-pipes {display:block;width:100%;height:min(21vh,160px);background:#09171c9c;margin:5px 0}
+.wa-runoff .wa-stream {display:grid;grid-template-columns:72px 1fr 70px;align-items:center;padding:1px 7px;gap:6px}
+.wa-stream b {height:5px;background:#345057}
+.wa-stream i {display:block;height:100%;background:linear-gradient(90deg,#46a4b7,#97efd8)}
+.wa-stream em {font-style:normal;text-align:right;color:#a4e8e6}
+.wa-runoff .wa-trip {background:#e56b3a24;color:#ffbd86;border-color:#f79b57}
+.wa-runoff .wa-gauge {display:block;height:4px;margin:5px 0 7px;background:#668a8e4d}
+.wa-gauge i {display:block;height:100%;background:linear-gradient(90deg,#279995,#88f6d3)}
+.wa-runoff .wa-legend,.wa-runoff .wa-slots {display:flex;gap:10px;align-items:center;margin:7px 0 2px;color:#90e2d6}
+.wa-legend b:nth-child(2){color:#ffbf65}
+.wa-legend span {margin-left:auto;color:#bbd3da}
+.wa-trend {width:100%;display:block;background:#00101b55}
+.wa-slots b {flex:1;text-align:center;background:#49667345;color:#a3b6bd;border-bottom:2px solid transparent}
+.wa-slots .armed {color:#84d4cc}
+.wa-slots .firing {background:#75e5c9;color:#0b2028}
+.wa-slots .picked {border-color:#ffce57}
+.wa-ranks {display:grid;grid-template-columns:1fr 1fr;column-gap:14px;margin-top:6px}
+.wa-ranks span {border-bottom:1px solid #456779}
+.wa-ranks strong {float:right;color:#89e3d8}
+.wa-circuit{width:100%;display:block;background:radial-gradient(#8fc6da29 1px,transparent 1px) 0 0/11px 11px,#08151c94;margin:6px 0;font:600 11px var(--font-ui);font-variant-numeric:tabular-nums}
+
+.wa-home-nav {pointer-events:auto; font:600 12px/1.35 var(--font-ui);margin-top:7px;max-width:min(340px,78vw)}
+.wa-home-nav :is(section,article,aside){display:flex;gap:3px;margin-bottom:4px}
+.wa-home-nav button {flex:1; background:#25404b;color:#d7e9ed;cursor:pointer;border:1px solid #82b7bd36;font:inherit;padding:5px 2px;white-space:nowrap}
+.wa-home-nav section:first-child button:last-child {flex:.55;color:#ffd967}
+.wa-home-nav section:nth-last-child(2) button:nth-child(3){color:#9fefe3}
+.wa-home-nav button:is(:hover,[aria-pressed="true"]){background:#94e7d9!important;color:#102127!important}
+.wa-home-nav aside {flex-direction:column;max-height:76px;overflow:auto}
+.wa-home-nav aside button{color:#ffca93;background:#683e2b;text-align:left;padding-left:8px}
+.wa-home-nav article {display:grid;grid-template-columns:1fr 1fr;max-height:185px;overflow:auto}
+.wa-home-nav article button{text-align:left;padding:6px}
+.wa-hud .wa-field-cue:has(.wa-home-nav:not([hidden])) {pointer-events:auto;max-height:76vh;overflow:auto;scrollbar-width:thin}
+.wa-field-cue:has(.wa-home-nav article:not([hidden])) .wa-runoff {display:none}
+.wa-home-nav small {font-size:11px;color:#a7c6ce}
+
+.wa-inspection, .wa-indoor {
+  margin-top: 8px;
+  text-align: left;
+  padding: 8px 10px;
+  background: linear-gradient(105deg,#102d35ee,#16242ddd);
+  border-left: 3px solid var(--trace,#7be4cc);
+  font: 500 12px/1.65 var(--font-ui);
+  color: #e3ecef;
+  font-variant-numeric: tabular-nums;
+}
+.wa-inspection strong {color:var(--trace);font-size:14px}
+.wa-inspection div:nth-child(2){color:#afc5cd;white-space:pre-wrap}
+.wa-inspection small {color:#cfdae2;font-size:11px}
+.wa-field-cue:has(.wa-inspection:not([hidden])) {width:min(323px,44vw);white-space:normal}
+.wa-indoor[data-warning]{--trace:#ffc074}
+.wa-indoor strong{color:var(--trace,#8eead9)}
+.wa-indoor span{float:right;color:#c2dce7;margin-left:14px}
+.wa-indoor div{height:3px;background:#06171b;margin:6px 0}
+.wa-indoor i{display:block;background:var(--trace,#88dfd2);height:100%;width:var(--progress);transition:width .15s}
+.wa-indoor em{font:inherit;color:#ffe3a6}
+.wa-hud .wa-field-cue:has(.wa-indoor:not([hidden])){max-width:min(395px,47vw)}
+@media(max-width:840px){.wa-indoor span{display:none}.wa-indoor{font-size:11px}}

@@ -32,3 +32,5 @@
   #wa-weather span { display:none; }
   .wa-env-bar .wa-env-btn { padding-inline:5px; }
 }
+.wa-sun-status {margin-bottom: 12px}
+#wa-forecast {max-height: calc(100vh - 80px);overflow-y:auto}

@@ -111,6 +111,7 @@ export class MeadowReactions {
   private readonly growing = new Map<number, number>();
   private clock = 0;
 
+  sheltered?: (x:number,z:number) => boolean;
   constructor(private readonly water: WaterBounds, private readonly weather: Readonly<WeatherState> = DRY) {
     for (let i = 0; i < this.grass.length; i++) {
       this.grass[i] = Number(isGrass(this.x(i), this.z(i), water));
@@ -168,8 +169,9 @@ export class MeadowReactions {
         const i = row * SIZE + col, p = i * 4;
         if (!this.grass[i] || (x - this.x(i)) ** 2 + (z - this.z(i)) ** 2 > radius * radius) continue;
 
+        const covered=this.sheltered?.(this.x(i),this.z(i));
         if (phase === 'thermal') {
-          if (this.ignite(i, Math.max(1,reach))) changed++;
+          if (this.ignite(i, Math.max(1,covered ? SPREAD_STEPS : reach))) changed++;
         } else if (phase === 'cryo') {
           this.burning.delete(i);
           this.pixels[p] = 0;
@@ -181,7 +183,7 @@ export class MeadowReactions {
           // New shoots show through as green, damp turf. Retain the frost
           // timer as a firebreak even after the visible ice has melted.
           this.pixels[p + 2] = Math.min(42, this.pixels[p + 2]);
-          this.growing.set(i, growth);
+          this.growing.set(i, covered ? GROW_TICKS : growth);
           this.pixels[p + 3] = 255;
           changed++;
         } else if (phase === 'kinetic' && this.burning.has(i) && this.fuel[i]) {
@@ -227,7 +229,7 @@ export class MeadowReactions {
       // same tick. Downwind (+X, -Z) costs less fuel than crossing the wind.
       for (const i of [...this.burning]) {
         const p = i * 4;
-        const shower = this.weather.rain > .5;
+        const shower = this.weather.rain > .5 && !this.sheltered?.(this.x(i),this.z(i));
         const age = this.age[i] = Math.min(BURN_TICKS, this.age[i] + (shower ? 3 : 1));
         this.pixels[p + 1] = Math.min(255, age * 8);
         this.pixels[p] = Math.round(255 * (1 - (age / BURN_TICKS) ** 3));

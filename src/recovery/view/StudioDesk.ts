@@ -1,3 +1,30 @@
+import { remapCare } from '../sim/furnitureCare';
+import { remapWater } from '../sim/homeWater';
+import { available, craft, craftBill, craftLimit, craftShortage, isProject, projectKeys, projects, requires } from '../sim/crafts';
+import { setCandidates, grouping, roomSet, moveSet, sameSet, setIssue, snapSet } from '../sim/furnitureSets';
+import { refitHangings } from '../sim/hangings';
+import { DetailDesk } from './DetailDesk';
+import { living } from '../sim/living';
+import { furnitureDegrees, setFurnitureDegrees } from '../sim/furniturePose';
+import { dressFloor } from '../sim/decor';
+import { decorControls } from './DecorControls';
+import {
+  paintRoom,
+  zoneAt,
+  roomsOn,
+  assignPurpose,
+  purposes,
+  uses,
+  missingPieces,
+  type Purpose,
+} from '../sim/roomStyles';
+import { applianceAction, toggleAppliance } from '../world/HomeFurniture';
+import { roomPicker } from './RoomPicker';
+import { PlanEditor, finishChoices, stairPreview } from './PlanEditor';
+import { planObstruction } from './StudioPlans';
+import { fitPlanStairs, planIssue } from '../sim/studio';
+import { stairLimits, validStairPlacement, hasStairs } from '../sim/studioStairs';
+import { routeError } from '../sim/roomRoutes';
 import {
   courtyard,
   courtyardNames,
@@ -14,7 +41,6 @@ import {
   dismantle,
   enclosed,
   furniture,
-  furnishedError,
   itemLimit,
   needPlan,
   plans,
@@ -23,6 +49,7 @@ import {
   studioLimit,
   study,
   templates,
+  validDesign,
   validLayout,
   type Furnishing,
   type FurnitureKind,
@@ -30,15 +57,15 @@ import {
   type StudioHouse,
   type StudioKind,
 } from '../sim/studio';
-import { kitRooms, furnishKitRoom } from '../sim/kitRoom';
+import { liveKitRooms as kitRooms, furnishLiveKitRoom as furnishKitRoom } from '../sim/kitRoom';
 import { type HomesteadScene, snap } from '../world/HomesteadScene';
-import { coversVisitor, inHome, homeLevel } from '../world/HomePassage';
+import { localFeet, coversVisitor, inHome, homeLevel } from '../world/HomePassage';
 import { studioPathZ } from '../world/StudioExterior';
 import { StudioStage } from './StudioStage';
 import { alternatives, DraftHistory, makeDraft, parseDraft, type Draft } from './StudioDraft';
 import './studio.css';
 
-type Mode = 'design' | 'site' | 'room' | 'walk';
+type Mode = 'fine' | 'design' | 'site' | 'room' | 'walk';
 const colors = ['湖松青', '红陶', '靛蓝', '金麦'];
 const names = ['南', '东', '北', '西'];
 const quarter = Math.PI / 2;
@@ -48,7 +75,9 @@ const range = (key: string, label: string, v: number, min: number, max: number, 
   `<label class="st-range">${label}<input aria-label="${label}" type="range" data-tune="${key}" value="${v}" min="${min}" max="${max}"><output>${v}${unit}</output></label>`;
 const studioName = (s: StudioHouse) =>
   s.id >= 1000
-    ? (s.design.kitPlan ? 'L 形居室 ' : '拼装房 ') + (s.id % 100) + (s.id >= 1100 ? ' · 二层' : ' · 一层')
+    ? (s.design.kitPlan?.cut ? 'L 形居室 ' : '拼装房 ') +
+      (s.id % 100) +
+      (s.id >= 1100 ? ' · 二层' : ' · 一层')
     : templates[s.design.kind] + ' ' + s.id;
 const layout = `
 <div class="st-view">
@@ -67,6 +96,7 @@ export class StudioDesk {
   readonly root = document.createElement('section');
   private stage!: StudioStage;
   private view: HTMLElement;
+  private editor?: PlanEditor;
   private mode: Mode = 'design';
   private yard?: Courtyard;
   private history = new DraftHistory();
@@ -74,7 +104,22 @@ export class StudioDesk {
   private target?: StudioHouse;
   private held?: Furnishing;
   private moving = -1;
+  private pack: Furnishing[] = [];
+  private magnet = true;
+  private alignment = '';
   private level = 0;
+  private zone = -1;
+  private detail = new DetailDesk(
+    (draft) => {
+      if ((!draft.design.kitPlan && !validDesign(draft.design)) || !validLayout(draft.design, draft.items))
+        return this.notify('请检查家具位置');
+      this.history.push(draft);
+      this.persist();
+      this.paint();
+    },
+    () => this.paint(),
+    (s) => this.notify(s),
+  );
   private variant = 0;
   private confirmId = 0;
   private choices: StudioDesign[] = [];
@@ -106,7 +151,7 @@ export class StudioDesk {
     return this.mode === 'site' && !this.root.hidden;
   }
   private get inside() {
-    return this.mode === 'room' || this.mode === 'walk';
+    return this.mode === 'room' || this.mode === 'walk' || this.mode === 'fine';
   }
   private el(selector: string) {
     return this.root.querySelector<HTMLElement>(selector)!;
@@ -126,11 +171,28 @@ export class StudioDesk {
     this.root.innerHTML = layout;
     this.view = this.el('.st-model');
     this.root.addEventListener('click', (e) => {
+      const pick = (e.target as Element).closest<SVGGElement>('[data-region]');
+      if (pick) return this.act('zone:' + pick.dataset.region);
       const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-st]');
-      if (b && !b.disabled) this.act(b.dataset.st!);
+      if (b && !b.disabled) return this.act(b.dataset.st!);
+      const svg = (e.target as Element).closest<SVGSVGElement>('[data-surface]');
+      if (svg && this.mode === 'fine') {
+        const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM()!.inverse());
+        this.detail.map(this.draft, this.level, { x: p.x, z: p.y });
+      }
     });
     this.root.addEventListener('input', (e) => {
       const t = e.target as HTMLInputElement;
+      // Keep the slider alive during pointer capture and keyboard repeats.
+      if (t.hasAttribute('data-angle') && this.held) {
+        setFurnitureDegrees(this.held, t.valueAsNumber);
+        t.nextElementSibling!.textContent = furnitureDegrees(this.held) + '°';
+        const issue = this.issue();
+        this.stage.preview(this.members(), !!issue, this.grabbed());
+        this.el('.st-bottom small').textContent = this.itemHint(issue);
+        this.root.querySelector<HTMLButtonElement>('.st-bottom [data-st="drop"]')!.disabled = !!issue;
+        return;
+      }
       if (!t.dataset.tune) return;
       this.pendingTune ??= this.draft;
       const key = t.dataset.tune,
@@ -138,7 +200,7 @@ export class StudioDesk {
       const d = { ...this.pendingTune.design, [key]: value };
       this.history.value = this.revised(d, this.pendingTune);
       t.nextElementSibling!.textContent = value + (key === 'windows' ? ' 扇' : ' m');
-      this.stage.show(d, undefined);
+      this.stage.show(this.d, undefined);
       this.caption();
       this.footer();
     });
@@ -193,7 +255,17 @@ export class StudioDesk {
   }
   private revised(d: StudioDesign, base = this.draft) {
     const b = base.design;
+    if (b.hangings?.length) d = refitHangings(b, d);
+    if (!validStairPlacement(d)) {
+      d = { ...d };
+      delete d.stairInset;
+      delete d.stairForward;
+      if (!hasStairs(d)) delete d.stairMirror;
+    }
     if (
+      b.stairMirror !== d.stairMirror ||
+      b.stairForward !== d.stairForward ||
+      b.stairInset !== d.stairInset ||
       b.kind !== d.kind ||
       b.width !== d.width ||
       b.depth !== d.depth ||
@@ -214,6 +286,7 @@ export class StudioDesk {
   open(id?: number) {
     this.root.hidden = false;
     this.stage ??= new StudioStage(this.view, this.hero);
+    this.zone = -1;
     this.mode = 'design';
     this.level = 0;
     this.stage.resetCamera(false);
@@ -223,6 +296,8 @@ export class StudioDesk {
   }
   hide() {
     if (this.root.hidden) return;
+    this.editor?.close();
+    this.editor = undefined;
     this.root.hidden = true;
     this.yard = undefined;
     this.scene.clearPreview();
@@ -230,12 +305,15 @@ export class StudioDesk {
     this.keys.clear();
     this.down = undefined;
     this.held = undefined;
+    this.pack = [];
+    this.alignment = '';
     this.moving = -1;
     this.pendingTune = undefined;
     this.overlay();
     if (this.original) this.history.reset(this.original);
     this.original = undefined;
     this.target = undefined;
+    this.zone = -1;
     this.mode = 'design';
   }
   reset() {
@@ -250,6 +328,7 @@ export class StudioDesk {
     this.overlay();
     this.original ??= this.draft;
     this.target = s;
+    this.zone = -1;
     this.mode = edit ? 'room' : 'walk';
     this.level = edit ? homeLevel(s, this.feet) : 0;
     this.history.reset({ design: s.design, items: s.items });
@@ -261,13 +340,17 @@ export class StudioDesk {
     if (this.original) this.history.reset(this.original);
     this.original = undefined;
     this.target = undefined;
+    this.zone = -1;
     this.mode = 'design';
     this.level = 0;
     this.scene.clearPreview();
     this.paint();
   }
   private modify(d: StudioDesign) {
-    this.history.push(this.revised(d));
+    const draft = this.revised(d);
+    const issue = planIssue(draft.design);
+    if (issue) return this.notify(issue);
+    this.history.push(draft);
     this.paint();
   }
   private caption() {
@@ -305,6 +388,35 @@ export class StudioDesk {
       <div class="st-row">${btn('prevYard', '‹')}<b>设计种子　${plan.seed}</b>${btn('nextYard', '›')}</div>
       <p>整体旋转、选址并一次建造。建成后可分别布置、套用或拆除各栋建筑。</p></div>`;
   }
+  private stairControls() {
+    const d = this.d;
+    if (!hasStairs(d)) return '';
+    const limits = stairLimits(d);
+    const shift = (key: 'stairInset' | 'stairForward', label: string, max: number) => {
+      const v = d[key] ?? 0;
+      return (
+        '<div class="st-row"><b>' +
+        label +
+        '</b>' +
+        btn(key + ':-1', '−', undefined, !v) +
+        '<output>' +
+        v +
+        ' m</output>' +
+        btn(key + ':1', '＋', undefined, v >= max) +
+        '</div>'
+      );
+    };
+    return (
+      '<div class="st-row"><b>楼梯</b>' +
+      btn('mirror:1', '靠左', !!d.stairMirror) +
+      btn('mirror:0', '靠右', !d.stairMirror) +
+      '</div>' +
+      stairPreview(d) +
+      shift('stairInset', '离侧墙', limits.inset) +
+      shift('stairForward', '离后墙', limits.forward) +
+      '<p>黄色标记为入户与起步点。每次移动 25 cm。调整楼梯将重新布置家具，可撤销。</p>'
+    );
+  }
   private controls() {
     if (this.yard) return this.yardControls(this.yard);
     const d = this.d;
@@ -320,13 +432,18 @@ export class StudioDesk {
           `<button data-st="kind:${k}" aria-pressed="${d.kind === k}"><img alt="" src="${this.stage.thumb(preset(k))}"><span>${templates[k]}${k === 'lodge' && !this.h.plans?.includes('lodge') ? ' · 锁' : ''}</span></button>`,
       )
       .join('')}<button data-st="compare"><i aria-hidden="true"></i><span>对比 6 款</span></button></div>
-    <div class="st-section">${range('width', enclosed(d) ? '面宽' : '跨度', d.width, 4, 10)}
+    <div class="st-section">
+    ${enclosed(d) ? '<div class="st-row">' + btn('plan', d.outline ? '编辑自由户型' : '户型 · 隔断') + btn('decorate', '室内装修') + '</div>' : ''}
+    ${d.outline || d.dividers?.length ? '<small>已绘制户型 · 清除隔断并恢复矩形后可改尺寸</small>' : range('width', enclosed(d) ? '面宽' : '跨度', d.width, 4, 10)}
     ${
       enclosed(d)
-        ? range('depth', '进深', d.depth, 4, 8) +
+        ? (d.outline || d.dividers?.length ? '' : range('depth', '进深', d.depth, 4, 8)) +
           range('windows', '开窗', d.windows, 1, 3, ' 扇') +
           `<div class="st-row">${btn('floors:1', '一层', d.floors === 1)}${btn('floors:2', '二层' + (this.h.plans?.includes('upper') ? '' : ' · 锁'), d.floors === 2)}</div>
-      <div class="st-row">${btn('roof:gable', '双坡', d.roof === 'gable')}${btn('roof:flat', '平顶', d.roof === 'flat')}${btn('roof:shed', '单坡' + (this.h.plans?.includes('shed') ? '' : ' · 锁'), d.roof === 'shed')}</div>`
+      ${this.stairControls()}` +
+          (d.outline
+            ? '<small>自由轮廓 · 平顶</small>'
+            : `<div class="st-row">${btn('roof:gable', '双坡', d.roof === 'gable')}${btn('roof:flat', '平顶', d.roof === 'flat')}${btn('roof:shed', '单坡' + (this.h.plans?.includes('shed') ? '' : ' · 锁'), d.roof === 'shed')}</div>`)
         : range('spacing', '柱间距', d.spacing, 1, 3) +
           `<div class="st-row">${btn('straight', '直线')}${btn('line', '折线', !d.smooth && this.points().some((n) => n !== 0))}${btn('curve', '曲线', !!d.smooth)}</div>
       <canvas data-path width="560" height="176" aria-label="拖动五个路径控制点"></canvas><small>上下拖动控制点调整走向</small>`
@@ -371,12 +488,55 @@ export class StudioDesk {
       this.d.floors === 2
         ? `<div class="st-row">${btn('level:0', '一层', this.level === 0)}${btn('level:1', '二层', this.level === 1)}</div>`
         : '';
+    if (this.mode === 'fine')
+      return `<div class="st-section">${floors}<div class="st-row"><b>试光</b>${['晴昼','黄昏','星夜'].map((name,i)=>btn('sky:'+i,name,this.stage.sky===i)).join('')}</div>${this.detail.controls(this.draft, this.level)}</div>`;
     if (this.mode === 'walk')
       return `<div class="st-section">${floors}<h3>${this.target ? '回到家中' : '室内预览'}</h3>
       <p>W A S D 或方向键移动，拖动场景环绕视角。${this.d.floors === 2 ? '预览可点楼层切换，返回世界后可沿楼梯行走。' : ''}</p>
       <div class="st-pad">${['KeyW', 'KeyA', 'KeyS', 'KeyD'].map((key, i) => `<button data-step="${key}" aria-label="${['前', '左', '后', '右'][i]}移">${'↑←↓→'[i]}</button>`).join('')}</div></div>`;
-    return `<div class="st-section">${floors}<div class="st-row"><strong>配套家具</strong><small>${count} / ${itemLimit} 件</small></div>
-      <div class="st-catalogue st-props">${(Object.keys(furniture) as FurnitureKind[]).map((k) => `<button data-st="item:${k}" aria-pressed="${this.held?.kind === k}"><img alt="" src="${this.stage.thumb(k)}"><span>${furniture[k].name}</span></button>`).join('')}</div>
+    const zones = this.d.kitPlan ? [] : roomsOn(this.d, this.level);
+    if (this.zone >= zones.length) this.zone = -1;
+    const style = this.d.roomStyles?.find((s) => s.level === this.level && s.room === this.zone);
+    const missing = style?.purpose ? missingPieces(this.draft.items, zones, style) : [];
+    const profile = this.zone >= 0 ? living(this.draft, this.level, this.zone, zones) : undefined;
+    const stats = profile?.purpose
+      ? `<div class="st-life">
+    ${[
+      ['配套', profile.support, profile.total],
+      ['照明', profile.illumination, 3],
+      ['舒适', profile.comfort, 3],
+    ]
+      .map(
+        ([name, n, max]) =>
+          `<div>${name} <b>${n} / ${max}</b><i style="--fill:${(Number(n) * 100) / Number(max)}%"></i></div>`,
+      )
+      .join('')}
+    <small>${profile.ready ? (profile.purpose === 'sleep' ? '舒适卧室 · 床边每秒恢复 2 生命与四相各 25 技力' : ['study', 'lounge', 'dining'].includes(profile.purpose) ? '舒适座席 · 坐下每秒恢复四相各 5 技力' : '生活配套齐全') : '配齐家具，打开灯具，再添地毯、绿植或装饰。'}</small></div>`
+      : '';
+    const functionPanel =
+      this.zone < 0
+        ? ''
+        : `<div class="st-uses">${uses.map((k) => btn('use:' + k, purposes[k].name, style?.purpose === k)).join('')}</div>
+    ${style?.purpose ? `<div class="st-row"><b>${purposes[style.purpose].name}</b>${btn('use:none', '取消用途')}</div><small>${missing.length ? '建议补齐 · ' + missing.map((k) => furniture[k].name).join('、') : '配套家具已齐'}</small>` : '<small>选择用途可查看本区的配套家具建议。</small>'}`;
+    const appliances = this.draft.items
+      .map((f, index) =>
+        f.level === this.level && applianceAction(f)
+          ? btn('toggle:' + index, applianceAction(f) + ' · ' + (index + 1))
+          : '',
+      )
+      .join('');
+    const decor = this.d.kitPlan
+      ? ''
+      : `<div class="st-row">${btn('plan', this.target ? '改造门窗 · 隔断' : '户型 · 隔断')}<b>${this.zone < 0 ? '全屋饰面' : '局部饰面'}</b></div>
+    ${roomPicker(this.d, zones, this.zone, this.level)}${functionPanel}${stats}
+    ${finishChoices({ ...this.d, ...style }, this.level)}
+    <div class="st-row st-scenes"><b>全屋光照</b>${['自然', '暖暮', '月色'].map((name, i) => btn('lighting:' + i, name, (this.d.lighting ?? 0) === i)).join('')}</div>${decorControls(this.d, this.level)}`;
+    return `<div class="st-section">${floors}<div class="st-row">${btn('make','家具制作图鉴')}<small>巡林系列　${projectKeys.filter(k=>!requires(this.h,k)).length} / 3 已解锁</small></div>${decor}${appliances ? '<div class="st-switches">' + appliances + '</div>' : ''}<div class="st-row">${btn('magnet', this.magnet ? '吸附 · 开' : '吸附 · 关', this.magnet)}${btn('link', '自选组合', false, count < 2)}</div>
+    <div class="st-row"><b>组合摆放</b><small>R 整组旋转</small></div>
+    <div class="st-uses">${uses.map((k) => btn('set:' + k, purposes[k].name, style?.purpose === k)).join('')}</div>
+    <small>点选套组预览，按住 Alt 暂停吸附。方向键微调。</small>
+    <div class="st-row"><strong>配套家具</strong><small>${count} / ${itemLimit} 件</small></div>
+      <div class="st-catalogue st-props">${(Object.keys(furniture) as FurnitureKind[]).map((k) => `<button data-st="item:${k}" aria-pressed="${this.held?.kind === k}"><img alt="" src="${this.stage.thumb(k)}"><span>${furniture[k].name}${isProject(k)?(requires(this.h,k)?' · 锁': ' ×'+Math.max(0,this.stock(k))):''}</span></button>`).join('')}</div>
       <div class="st-row">${btn('arrange', '自动布置')}${btn('clear', '清空本层')}</div></div>`;
   }
   private paint() {
@@ -393,6 +553,7 @@ export class StudioDesk {
       : this.inside
         ? btn('back', this.target ? '我的建筑' : '‹ 外观') +
           btn('room', '布置', this.mode === 'room') +
+          btn('fine', '细装', this.mode === 'fine') +
           btn('walk', '漫游', this.mode === 'walk')
         : btn('single', '单栋', !this.yard) +
           btn('yards', '院落', !!this.yard) +
@@ -431,7 +592,7 @@ export class StudioDesk {
       pad.onlostpointercapture = () => this.keys.delete(pad.dataset.step!);
     }
   }
-  private footer() {
+  private footer(issue = this.issue()) {
     const d = this.d;
     if (this.yard) {
       const cost = courtyardCost(this.yard),
@@ -463,13 +624,15 @@ export class StudioDesk {
     let content = `<small>${plan ? '图纸解锁后可重复使用' : lack ? '还缺 ' + lack : '用料　' + describe(cost)}</small>
       <div class="st-row">${!this.placing && enclosed(d) ? btn('room', '查看室内') : ''}${build}</div>`;
     if (this.inside) {
-      content = `<small>${this.mode === 'walk' ? '拖动环绕 · 滚轮缩放' : this.held ? furniture[this.held.kind].name + '　' + (this.issue() || '点击地板放下') : '点击家具搬动 · 右键收纳 · 拖动空处环绕'}</small>
+      content = `<small>${this.mode === 'walk' ? '拖动环绕 · 滚轮缩放' : this.held ? this.itemHint(issue) : '点击家具搬动 · 右键收纳 · 拖动空处环绕'}</small>
+      ${this.held && !this.pack.length ? `<label class="st-range">朝向<input type="range" data-angle aria-label="家具朝向" min="0" max="359" step="1" value="${furnitureDegrees(this.held)}"><output>${furnitureDegrees(this.held)}°</output></label>` : ''}
       <div class="st-row">${
         this.held
-          ? btn('turn', 'R 旋转') +
+          ? btn('turn', 'R +90°') +
+            (this.pack.length && this.moving >= 0 ? btn('unlink', '解组') : '') +
             (this.moving >= 0 ? btn('store', '收纳') : '') +
             btn('cancel', '取消') +
-            btn('drop', '放置', true, !!this.issue())
+            btn('drop', '放置', true, !!issue)
           : this.mode === 'walk'
             ? btn('decorate', '布置家具') +
               (this.target
@@ -487,6 +650,8 @@ export class StudioDesk {
               : btn('new', '返回外观', true)
       }</div>`;
     }
+    if (this.mode === 'fine')
+      content = `<small>编辑即生效 · 可撤销</small><div class="st-row">${btn('room', '返回布置')}${btn('walk', '室内漫游', true)}</div>`;
     this.el('.st-bottom').innerHTML = content;
   }
   private overlay(title = '', body = '') {
@@ -495,6 +660,42 @@ export class StudioDesk {
     el.innerHTML = title
       ? `<div class="st-modal"><div class="st-row"><strong>${title}</strong>${btn('dismiss', '关闭 ×')}</div>${body}</div>`
       : '';
+  }
+  private stock(key: typeof projectKeys[number]) {
+    return available(this.h, key, this.draft.items, this.target?.id);
+  }
+  private workshop(filter='all') {
+    const h=this.h;
+    const madeCount=projectKeys.filter(k=>h.crafted?.[k]).length;
+    const tabs=[['all','手作图纸'],['ready','可制作'],['locked','待解锁'],['basic','基础家具']];
+    const nav='<div class="st-index">'+tabs.map(([k,name])=>btn('make:'+k,name,filter===k)).join('')+'</div>';
+    const basic = (Object.keys(furniture) as FurnitureKind[]).filter(k=>!isProject(k));
+    const title='家具制作图鉴　/　巡林收藏 '+madeCount+' · '+projectKeys.length;
+    if(filter==='basic'){
+      const cards=basic.map(k=>{
+        const f=furniture[k];
+        return `<button data-st="placeCraft:${k}"><img src="${this.stage.thumb(k)}" alt=""><b>${f.name}</b><small>${f.w} × ${f.d} m</small></button>`;
+      }).join('');
+      return this.overlay(title,nav+'<p>基础家具 · 已开放　选择后直接布置，无需材料</p><div class="st-basic">'+cards+'</div>');
+    }
+    const cards=projectKeys.map((key,i)=>{
+      const {cost,use}=projects[key],prior=requires(h,key),f=furniture[key];
+      const bill=craftBill(h,key),lack=describe(bill.missing),stored=describe(bill.stored);
+      const made=h.crafted?.[key]??0,n=this.stock(key);
+      const reason=prior?'需先制作'+furniture[prior].name:made>=craftLimit?'已达上限':lack?'还缺 '+lack:'';
+      if ((filter==='locked'&&!prior)||(filter==='ready'&&reason))return '';
+      return `<div class="st-project"><img alt="" src="${this.stage.thumb(key)}"><div>
+        <b>0${i+1}　${f.name}</b>　${prior?'未解锁':made?'已收集':'新图纸'}
+        <small>${f.w} × ${f.d} m　·　${use}</small>
+        <small>用料　${describe(cost)}</small>
+        <em>${reason||(stored?'自动取柜　'+stored:'随身材料充足')}</em>
+        </div><div>${btn('craft:'+key,'制作 1 件',!reason,!!reason)}
+        ${btn('placeCraft:'+key,'布置',false,n<=0)}
+        <small>${n<0?'待补 '+(-n):'可用 '+n} / 已制 ${made}</small></div></div>`;
+    }).join('');
+    this.overlay(title,nav+'<div class="st-supply">背包　'+(describe(h.cargo)||'空')+'<br>储物柜　'+(describe(h.locker??{})||'空')+'</div>'+
+      (cards||'<p>'+(filter==='locked'?'已解锁全部巡林图纸':'当前材料不足，请查看手作图纸')+'</p>')+
+      '<p>背包优先，缺口自动从柜中补齐。首次制作解锁下一张图纸。收起后可再次布置。</p>');
   }
   private catalogue() {
     const houses = this.houses();
@@ -524,6 +725,65 @@ export class StudioDesk {
     const s = () => this.houses().find((h) => h.id === i);
     const d = this.d;
     switch (cmd) {
+      case 'plan':
+        this.cancelHeld();
+        this.keys.clear();
+        this.editor = new PlanEditor(
+          this.root,
+          this.draft,
+          this.level,
+          !!this.target,
+          this.guest(),
+          (draft, level) => {
+            this.editor?.close();
+            this.editor = undefined;
+            if (draft) {
+              if (this.obstructs(draft.items)) return this.notify('请移开角色或关闭自动布置');
+              this.zone = -1;
+              this.history.push(draft);
+              this.mode = 'room';
+              this.level = level ?? 0;
+              this.persist();
+            }
+            this.paint();
+          },
+          (design) => this.remodelError(design),
+        );
+        return;
+      case 'use': {
+        if (this.zone < 0 || (arg !== 'none' && !uses.includes(arg as Purpose))) return;
+        const design = assignPurpose(d, this.level, this.zone, arg === 'none' ? undefined : (arg as Purpose));
+        this.history.push({ ...this.draft, design });
+        this.persist();
+        break;
+      }
+      case 'zone':
+        this.zone = i;
+        break;
+      case 'toggle': {
+        const item = this.draft.items[i];
+        if (item && item.level === this.level && applianceAction(item)) {
+          this.history.push({ ...this.draft, items: toggleAppliance(this.draft.items, item) });
+          this.persist();
+        }
+        break;
+      }
+      case 'decor':
+        this.history.push({ ...this.draft, design: dressFloor(d, this.level, arg) });
+        this.persist();
+        break;
+      case 'sky':
+        this.stage.sky=i;
+        break;
+      case 'lighting':
+        this.history.push({ ...this.draft, design: { ...d, lighting: i as 0 | 1 | 2 } });
+        this.persist();
+        break;
+      case 'floorStyle':
+      case 'wallStyle':
+        this.history.push({ ...this.draft, design: paintRoom(d, this.level, this.zone, cmd, i) });
+        this.persist();
+        break;
       case 'single':
         this.yard = undefined;
         this.stage.resetCamera(false);
@@ -598,9 +858,10 @@ export class StudioDesk {
       case 'undo':
       case 'redo':
         if (this.history.travel(cmd === 'redo')) {
-          if (this.obstructs(this.draft.items)) {
+          const issue = craftShortage(this.h, this.draft.items, this.target?.id) || this.remodelError(this.d) || planObstruction(this.d, this.draft.items, this.guest());
+          if (issue || this.obstructs(this.draft.items)) {
             this.history.travel(cmd === 'undo');
-            return this.notify('请先移开室内的角色');
+            return this.notify(issue || '请先移开室内的角色');
           }
           if (!enclosed(this.d)) this.mode = 'design';
           if (this.level >= this.d.floors) this.level = 0;
@@ -619,8 +880,35 @@ export class StudioDesk {
         return this.modify({ ...d, roof: arg as StudioDesign['roof'] });
       case 'color':
         return this.modify({ ...d, palette: i as StudioDesign['palette'] });
-      case 'floors':
-        return this.modify({ ...d, floors: i as 1 | 2 });
+      case 'mirror':
+        return this.modify({ ...d, stairMirror: !!i });
+      case 'stairInset':
+      case 'stairForward': {
+        const next = { ...d, [cmd]: (d[cmd] ?? 0) + i * 0.25 };
+        if (validStairPlacement(next)) this.modify(next);
+        return;
+      }
+      case 'floors': {
+        if (i === d.floors) return;
+        if (i === 1) {
+          return this.modify({
+            ...d,
+            floors: 1,
+            upperOutline: undefined,
+            balcony: undefined,
+            sideDecks: undefined,
+            extraVoids: undefined,
+            windowPlan: d.windowPlan?.filter((p) => !p.level),
+            atrium: undefined,
+            dividers: d.dividers?.filter((w) => !w.level),
+            roomStyles: d.roomStyles?.filter((s) => !s.level),
+          });
+        }
+        const upper = { ...d, floors: 2 as const };
+        const next = fitPlanStairs(upper);
+        if (!next) return this.notify(planIssue(upper) || '未找到安全梯位，请调整隔断或选择凹廊复式');
+        return this.modify(next);
+      }
       case 'lamps':
       case 'awning':
         return this.modify({ ...d, [cmd]: !d[cmd] });
@@ -660,7 +948,7 @@ export class StudioDesk {
       case 'share': {
         this.overlay(
           '建筑图纸',
-          `<p>复制图纸到其他存档，或粘贴已有图纸预览。解锁和物资仍按当前世界结算。</p><textarea aria-label="建筑图纸内容" spellcheck="false" maxlength="16000"></textarea>
+          `<p>复制图纸到其他存档，或粘贴已有图纸预览。解锁和物资仍按当前世界结算。</p><textarea aria-label="建筑图纸内容" spellcheck="false" maxlength="65536"></textarea>
           <div class="st-row">${btn('select', '全选图纸')}${btn('import', '载入预览', true)}</div>`,
         );
         this.root.querySelector('textarea')!.value = JSON.stringify({
@@ -679,14 +967,79 @@ export class StudioDesk {
         this.overlay();
         break;
       }
+      case 'fine':
+        if (arg) return this.detail.act(arg, this.draft, this.level);
+        this.detail.reset();
+        this.detail.section = 'top';
+        this.mode = 'fine';
+        break;
       case 'room':
       case 'walk':
         this.mode = cmd;
         break;
       case 'level':
+        this.detail.reset();
+        this.zone = -1;
         this.level = i;
         break;
+      case 'magnet':
+        this.magnet = !this.magnet;
+        if (this.held) {
+          this.alignment = '';
+          const b = this.el('[data-st=magnet]');
+          b.textContent = this.magnet ? '吸附 · 开' : '吸附 · 关';
+          b.setAttribute('aria-pressed', String(this.magnet));
+          this.ghost();
+          return;
+        }
+        break;
+      case 'set':
+        if (uses.includes(arg as Purpose)) this.selectSet(arg as Purpose);
+        return;
+      case 'link': {
+        this.cancelHeld();
+        this.footer();
+        const list = this.draft.items
+          .map((f, j) =>
+            f.level !== this.level
+              ? ''
+              : `<label><input type="checkbox" data-piece="${j}" ${f.bundle ? 'disabled' : ''}>${furniture[f.kind].name}　${f.bundle ? '组 ' + f.bundle : '(' + f.x + ', ' + f.z + ')'}</label>`,
+          )
+          .join('');
+        this.overlay(
+          '自选组合',
+          `<p>勾选本层至少两件家具。已编组的家具可在场景中点选后解组。</p><div class="st-pieces">${list}</div>${btn('join', '确认组合', true)}`,
+        );
+        return;
+      }
+      case 'join': {
+        const indices = Array.from(
+          this.root.querySelectorAll<HTMLInputElement>('[data-piece]:checked'),
+          (v) => Number(v.dataset.piece),
+        );
+        if (indices.length < 2) return this.notify('至少选择两件家具');
+        this.overlay();
+        this.changeItems(grouping(this.draft.items, indices));
+        return;
+      }
+      case 'unlink':
+        if (this.moving >= 0) this.changeItems(grouping(this.draft.items, this.grabbed(), true));
+        return;
+      case 'make':
+        return this.workshop(arg);
+      case 'craft':
+        if (isProject(arg) && craft(this.h,arg)) {
+          this.save('已制作 · ' + furniture[arg].name);
+          this.paint();
+        }
+        return this.workshop();
+      case 'placeCraft':
       case 'item':
+        if (cmd === 'placeCraft') {
+          this.overlay();
+          this.paint();
+        }
+        if (isProject(arg) && this.stock(arg)<=0) return this.workshop();
         this.selectItem(arg as FurnitureKind);
         return;
       case 'store':
@@ -739,6 +1092,7 @@ export class StudioDesk {
           this.pos.turn = (this.pos.turn + 1) % 4;
           this.refreshSite();
         } else if (this.held) {
+          this.alignment = '';
           this.held.turn = (this.held.turn + 1) % 4;
           this.ghost();
         }
@@ -780,14 +1134,22 @@ export class StudioDesk {
     }
     this.paint();
   }
+  private remodelError(d: StudioDesign) {
+    return this.target ? this.scene.renovationError(this.h, this.target, d, this.feet) : '';
+  }
   private persist() {
     const t = this.target;
     if (!t) return;
     const items = this.draft.items;
-    if (!validLayout(t.design, items)) return;
+    if (!validLayout(this.d, items) || craftShortage(this.h, items, t.id)) return;
     if (t.id >= 1000) {
       if (!furnishKitRoom(this.h, t.id, items)) return;
-    } else t.items = structuredClone(items);
+    } else {
+      remapWater(this.h, t, this.d);
+      remapCare(t, items);
+      t.design = structuredClone(this.d);
+      t.items = structuredClone(items);
+    }
     this.save('已更新室内布置');
   }
   private obstructs(items: Furnishing[]) {
@@ -797,22 +1159,101 @@ export class StudioDesk {
       coversVisitor(this.target, items, this.feet)
     );
   }
+  private guest() {
+    const t = this.target;
+    return t && inHome(t, this.feet)
+      ? {
+          ...localFeet(t, this.feet),
+          level: homeLevel(t, this.feet),
+          covers: (items: Furnishing[]) => this.obstructs(items),
+        }
+      : undefined;
+  }
+  private passage(items: Furnishing[], level = this.level) {
+    const target = this.target;
+    const visitor =
+      target && inHome(target, this.feet) && homeLevel(target, this.feet) === level
+        ? localFeet(target, this.feet)
+        : undefined;
+    return routeError(this.d, items, level, visitor);
+  }
   private changeItems(items: Furnishing[]) {
+    const missing = craftShortage(this.h, items, this.target?.id);
+    if (missing && items.length >= this.draft.items.length) return this.notify(missing);
     if (this.obstructs(items)) return this.notify('请给室内的角色留出站位');
-    if (!validLayout(this.d, items)) return;
+    if (!validLayout(this.d, items)) return this.notify('位置或通路无效，请调整布置');
+    const blocked = this.passage(items);
+    if (blocked && items.length >= this.draft.items.length) return this.notify(blocked);
     this.history.push({ ...this.draft, items });
     this.persist();
     this.paint();
   }
   private removeItem(index: number) {
-    this.changeItems(this.draft.items.filter((_, idx) => idx !== index));
+    const items = this.draft.items;
+    this.changeItems(items.filter((f, idx) => idx !== index && !sameSet(f, items[index])));
+  }
+  private grabbed() {
+    if (this.moving < 0) return [];
+    const result = [this.moving];
+    if (this.pack.length)
+      this.draft.items.forEach((f, j) => {
+        if (j !== this.moving && sameSet(f, this.held!)) result.push(j);
+      });
+    return result;
+  }
+  private lift(index: number) {
+    this.moving = index;
+    this.held = { ...this.draft.items[index] };
+    const other = this.draft.items.filter((f, j) => index !== j && sameSet(f, this.held!));
+    this.pack = other.length ? [this.draft.items[index], ...other] : [];
+  }
+  private rest() {
+    const moving = this.grabbed();
+    return this.draft.items.filter((_, i) => !moving.includes(i));
+  }
+  private members() {
+    return this.pack.length ? moveSet(this.pack, this.held!) : [this.held!];
   }
   private issue() {
     if (!this.held) return '';
+    const group = this.members(),
+      rest = this.rest();
     return (
-      furnishedError(this.d, this.draft.items, this.held, this.moving) ||
-      (this.obstructs([this.held]) ? '这里是角色的站位' : '')
+      craftShortage(this.h, [...rest, ...group], this.target?.id) ||
+      setIssue(this.d, rest, group) ||
+      (this.obstructs(group) ? '这里是角色的站位' : '') ||
+      this.passage([...rest, ...group])
     );
+  }
+  private itemHint(issue: string) {
+    const label = this.pack.length ? this.pack.length + ' 件组合' : furniture[this.held!.kind].name;
+    return (
+      label +
+      '　' +
+      (issue ||
+        (this.alignment ? this.alignment + ' · ' : '') +
+          (this.pack.length ? 'R 转向 · 点击放置' : '点击放置 · [ ] 微调'))
+    );
+  }
+  private selectSet(key: Purpose) {
+    this.cancelHeld();
+    this.pack = roomSet(key, this.level, this.draft.items);
+    const zones = this.zone >= 0 ? roomsOn(this.d, this.level) : [];
+    const center = zones[this.zone]?.center ?? { x: 0, z: 0 };
+    this.held = { ...this.pack[0], x: snap(center.x), z: snap(center.z) };
+    // Try the selected room first, without ever replacing its existing furniture.
+    let attempts = 0;
+    for (const pose of setCandidates(this.d, this.held, center)) {
+      const members = moveSet(this.pack, pose);
+      if (zones.length && members.some((f) => zoneAt(zones, f.x, f.z) !== this.zone)) continue;
+      if (setIssue(this.d, this.draft.items, members) || this.obstructs(members)) continue;
+      if (!this.passage([...this.draft.items, ...members])) {
+        this.held = pose;
+        break;
+      }
+      if (++attempts >= 16) break;
+    }
+    this.ghost();
   }
   private selectItem(kind: FurnitureKind) {
     this.cancelHeld();
@@ -827,15 +1268,18 @@ export class StudioDesk {
   }
   private ghost() {
     if (!this.held) return;
-    this.stage.preview(this.held, !!this.issue(), this.moving);
+    const issue = this.issue();
+    this.stage.preview(this.members(), !!issue, this.grabbed());
     this.root
       .querySelectorAll<HTMLElement>('[data-st^="item:"]')
       .forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.st === 'item:' + this.held!.kind)));
-    this.footer();
+    this.footer(issue);
   }
   private cancelHeld() {
     this.moving = -1;
     this.held = undefined;
+    this.pack = [];
+    this.alignment = '';
     this.stage.clearGhost();
     this.root
       .querySelectorAll<HTMLElement>('[data-st^="item:"]')
@@ -843,10 +1287,12 @@ export class StudioDesk {
   }
   private drop() {
     if (!this.held) return;
-    if (this.issue()) return this.notify(this.issue());
+    const issue = this.issue();
+    if (issue) return this.notify(issue);
     const items = this.draft.items.slice();
-    if (this.moving >= 0) items[this.moving] = this.held;
-    else items.push(this.held);
+    const members = this.members();
+    if (this.moving >= 0) this.grabbed().forEach((idx, j) => (items[idx] = members[j]));
+    else items.push(...members);
     this.changeItems(items);
   }
   private beginPointer(e: PointerEvent) {
@@ -881,8 +1327,7 @@ export class StudioDesk {
         dy = e.clientY - g.y;
       if (Math.hypot(dx, dy) < 4 && !g.moved) return;
       if (!g.moved && g.index >= 0) {
-        this.moving = g.index;
-        this.held = { ...this.draft.items[g.index] };
+        this.lift(g.index);
       }
       g.moved = true;
       if (!this.held) {
@@ -892,12 +1337,20 @@ export class StudioDesk {
         return;
       }
     }
-    if (this.held) {
+    // A picked item can be rotated in place without following the cursor to the slider.
+    if (this.held && (g || this.moving < 0 || e.type === 'pointerup')) {
       const hit = this.stage.point(e);
-      if (hit && (this.held.x !== snap(hit.x) || this.held.z !== snap(hit.z))) {
-        this.held.x = snap(hit.x);
-        this.held.z = snap(hit.z);
-        this.ghost();
+      if (hit) {
+        const point =
+          this.magnet && !e.altKey
+            ? snapSet(this.d, this.rest(), this.pack.length ? this.pack : [this.held], this.held, hit)
+            : { x: snap(hit.x), z: snap(hit.z), hint: '' };
+        if (this.held.x !== point.x || this.held.z !== point.z || this.alignment !== point.hint) {
+          this.held.x = point.x;
+          this.held.z = point.z;
+          this.alignment = point.hint;
+          this.ghost();
+        }
       }
     }
   }
@@ -917,13 +1370,16 @@ export class StudioDesk {
         this.pos.z = p.z;
         this.refreshSite();
       }
+    } else if (this.mode === 'fine' && !g.moved && this.detail.section === 'top') {
+      const hit = this.stage.surfaceHit(e);
+      if (hit) this.detail.place(this.draft, hit, hit.index);
+      else this.notify('请点击家具台面或侧栏网格');
     } else if (this.mode === 'room') {
       if (this.held) {
         this.movePointer(e);
         this.drop();
       } else if (g.index >= 0) {
-        this.moving = g.index;
-        this.held = { ...this.draft.items[g.index] };
+        this.lift(g.index);
         this.ghost();
       }
     }
@@ -992,7 +1448,7 @@ export class StudioDesk {
     this.footer();
   }
   frame(force = false) {
-    if (this.root.hidden) return;
+    if (this.root.hidden || this.editor) return;
     const now = performance.now(),
       dt = (now - this.last) / 1000;
     this.last = now;
@@ -1028,6 +1484,7 @@ export class StudioDesk {
     this.camera.updateMatrixWorld();
   }
   key(e: KeyboardEvent) {
+    if (this.editor) return this.editor.key(e);
     const code = e.code;
     if (code === 'Escape') {
       e.preventDefault();
@@ -1039,17 +1496,33 @@ export class StudioDesk {
       else this.close();
       return;
     }
-    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
+      if (
+        !e.target.hasAttribute('data-angle') ||
+        !['KeyR', 'BracketLeft', 'BracketRight', 'Enter'].includes(code)
+      )
+        return;
+    }
     if (code === 'Tab') return;
     if ((e.ctrlKey || e.metaKey) && code === 'KeyZ') {
       e.preventDefault();
-      if (!this.yard && (this.mode === 'design' || this.mode === 'room') && this.el('.st-overlay').hidden)
+      if (
+        !this.yard &&
+        (this.mode === 'design' || this.mode === 'room' || this.mode === 'fine') &&
+        this.el('.st-overlay').hidden
+      )
         this.act(e.shiftKey ? 'redo' : 'undo');
       return;
     }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if ((code === 'Space' || code === 'Enter') && e.target instanceof HTMLButtonElement) return;
     e.preventDefault();
+    if (this.held && (code === 'BracketLeft' || code === 'BracketRight') && this.el('.st-overlay').hidden) {
+      if (this.pack.length) return this.notify('组合按 R 转向，解组后可逐度旋转');
+      const delta = (code === 'BracketLeft' ? -1 : 1) * (e.shiftKey ? 15 : 1);
+      setFurnitureDegrees(this.held, furnitureDegrees(this.held) + delta);
+      return this.ghost();
+    }
     if (e.repeat && !code.startsWith('Arrow')) return;
     if (!this.el('.st-overlay').hidden) return;
     if (code === 'KeyI') return this.close();
@@ -1076,7 +1549,10 @@ export class StudioDesk {
       p.x = snap(p.x + v.x * step);
       p.z = snap(p.z + v.z * step);
       if (this.placing) this.refreshSite();
-      else this.ghost();
+      else {
+        this.alignment = '';
+        this.ghost();
+      }
     }
   }
 }

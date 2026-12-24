@@ -5,7 +5,7 @@ import { EnergyCircuit } from '../src/arts/EnergyCircuit';
 import type { InputSnapshot } from '../src/core/InputManager';
 import { PhysicsWorld } from '../src/physics/PhysicsWorld';
 import { PlayerController } from '../src/player/PlayerController';
-import { studioStairs } from '../src/recovery/sim/studioStairs';
+import { studioStairs, stairPath } from '../src/recovery/sim/studioStairs';
 import { newHomestead } from '../src/recovery/sim/homestead';
 import { arrange, preset, type StudioHouse } from '../src/recovery/sim/studio';
 import {
@@ -20,7 +20,8 @@ import { HomesteadScene } from '../src/recovery/world/HomesteadScene';
 
 const idle = { moveX: 0, moveZ: 0, mouseDX: 0, mouseDY: 0, selectSlot: null } as InputSnapshot;
 const vec = (x: number, y: number, z: number) => new Vector3(x, y, z);
-async function sample(turn: number, width = 6, depth = 5) {
+async function sample(turn: number, width = 6, depth = 5,
+  placement: Pick<StudioHouse['design'], 'stairMirror' | 'stairInset' | 'stairForward'> = {}) {
   const p = new PhysicsWorld(new Scene(), {
     onFloatingNumber: vi.fn(),
     onReactionLog: vi.fn(),
@@ -35,7 +36,7 @@ async function sample(turn: number, width = 6, depth = 5) {
   const sound = new SoundSynth();
   sound.enabled = false;
   const hero = new PlayerController(p.scene, new PerspectiveCamera(), p, new EnergyCircuit(), sound);
-  const design = { ...preset(), floors: 2 as const, width, depth };
+  const design = { ...preset(), floors: 2 as const, width, depth, ...placement };
   const house: StudioHouse = {
     id: 1,
     design,
@@ -49,7 +50,8 @@ async function sample(turn: number, width = 6, depth = 5) {
       .applyAxisAngle(vec(0, 1, 0), (turn * Math.PI) / 2)
       .add(house.at);
   const plan = studioStairs(design);
-  hero.position.copy(world(plan.cx, 0.11, (plan.startZ + plan.b - 0.26) / 2));
+  const [base] = stairPath(design);
+  hero.position.copy(world(base.x, 0.11, base.z));
   hero.yaw = 1.32;
   hero.camera.position.copy(hero.position).add(vec(0, 4, 5));
   const frame = (input: InputSnapshot, dt: number, walking = false) => {
@@ -70,8 +72,18 @@ describe('Two-storey Rapier walkthrough', () => {
     [1, 6, 5],
     [2, 6, 5],
     [3, 6, 5],
-  ])('turn %i %ix%i traverses both flights, then descends', async (turn, width, depth) => {
-    const { hero, house, p, frame, scene } = await sample(turn, width, depth);
+    // Mirrored minimum, offset one flight at a time, then move the whole corner.
+    [0, 4, 4, 1, 0, 0],
+    [1, 6, 5, 1, 0.75, 0],
+    [2, 6, 5, 1, 0, 0.75],
+    [3, 6, 5, 1, 0.75, 0.75],
+    [1, 10, 8, 0, 2.75, 3.75],
+    [2, 10, 8, 1, 2.75, 3.75],
+  ])('turn %i %ix%i traverses both flights, then descends (#%#)',
+    async (turn, width, depth, mirror = 0, stairInset = 0, stairForward = 0) => {
+    const { hero, house, p, frame, scene } = await sample(turn, width, depth, {
+      stairMirror: !!mirror, stairInset, stairForward,
+    });
     try {
       const dt = turn % 2 ? 0.05 : 1 / 60;
       for (const down of [false, true]) {

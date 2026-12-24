@@ -112,9 +112,10 @@ export class GardenPanel {
     this.display('hive',
       `${apiary.built ? '砖基蜂箱' : '野蜂'} · 待取蜜 ${apiary.honey} · 铁锭 ${countInInventory(state.bag, 'fe')} · 砖 ${countInInventory(state.bag, 'roadBrick')}`,
       apiary.forageTicks / (apiary.built ? bees.apiaryHoneyTicks : bees.wildHoneyTicks));
+    const stored = state.homestead?.locker?.grain ?? 0;
     this.display('kitchen',
-      `谷物 ${stock.grain} · 枫汁 ${stock.sapMl} mL · 蜜 ${stock.honey} · 行粮 ${stock.ration}`,
+      `谷物 ${stock.grain}${stored?' + 柜'+stored+'（自动补足）':''} · 枫汁 ${stock.sapMl} mL · 蜜 ${stock.honey} · 行粮 ${stock.ration}`,
       buffTicks ? buffTicks / kitchen.buffTicks :
-        Math.min(1, stock.grain / kitchen.grain, stock.sapMl / kitchen.sapMl, stock.honey / kitchen.honey));
+        Math.min(1, (stock.grain + stored) / kitchen.grain, stock.sapMl / kitchen.sapMl, stock.honey / kitchen.honey));
   }
 }

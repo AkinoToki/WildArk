@@ -1,4 +1,11 @@
-import { hasStairs, studioStairs, inStairwell } from '../sim/studioStairs';
+import { localSurface, topOf } from '../sim/surface';
+import { furnitureYaw, gapSquared, footprint } from '../sim/furniturePose';
+import { studySky } from '../world/WindowLight';
+import { addRoomLighting, paintAppliance } from '../world/HomeFurniture';
+import { entryFrame, hitsDivider } from '../sim/floorPlan';
+import { RoomSight } from '../world/RoomSight';
+import { upperContains } from '../sim/upperPlan';
+import { hasStairs, studioFloor, upperFloor, stairPath, inStairwell } from '../sim/studioStairs';
 import { courtyardModel } from '../world/Courtyard';
 import type { Courtyard } from '../sim/courtyard';
 import * as T from 'three';
@@ -6,7 +13,7 @@ import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { buildExterior } from '../world/StudioExterior';
 import { buildFurniture, buildInterior } from '../world/StudioInterior';
 import { roomContains, roomDoor } from '../sim/roomPlan';
-import { furnitureSize, type Furnishing, type StudioDesign, type FurnitureKind } from '../sim/studio';
+import { furniture, type Furnishing, type StudioDesign, type FurnitureKind } from '../sim/studio';
 
 const up = new T.Vector3(0, 1, 0);
 const ground = new T.Plane(up, 0);
@@ -28,6 +35,7 @@ export class StudioStage {
   private readonly renderer = new T.WebGLRenderer({ antialias: true, alpha: true });
   private readonly camera = new T.OrthographicCamera(-5, 5, 5, -5, 0.1, 100);
   private readonly scene = new T.Scene();
+  private readonly sight = new RoomSight();
   private readonly ray = new T.Raycaster();
   private readonly sun = new T.DirectionalLight(0xffe7bb, 2.18);
   private readonly ground = new T.Mesh(
@@ -54,6 +62,7 @@ export class StudioStage {
   pitch = 0.48;
   zoom = 1;
   bounds = false;
+  sky = 0;
   constructor(
     private host: HTMLElement,
     private hero: T.Group,
@@ -88,6 +97,7 @@ export class StudioStage {
     this.needsDraw = true;
   }
   clear() {
+    this.sight.restore();
     this.clearGhost();
     this.removeHero();
     dispose(this.model);
@@ -129,7 +139,11 @@ export class StudioStage {
     this.design = d;
     this.renderer.domElement.hidden = false;
     this.ground.visible = !inside;
-    this.sun.position.set(inside ? 4 : -5, 10, 6);
+    const sky=studySky[this.sky];
+    this.sun.intensity=inside?[1.68,.96,.28][this.sky]:2.18;
+    this.sun.color.setHex(inside?[0xffe7bb,0xffa259,0x95baff][this.sky]:0xffe7bb);
+    if(inside)this.sun.position.copy(sky.dir).normalize().multiplyScalar(14);
+    else this.sun.position.set(-5,10,6);
     this.model = yard ? courtyardModel(yard) : inside ? buildInterior(d, level) : buildExterior(d);
     this.scene.add(this.model);
     const box = this.frameModel(this.model);
@@ -140,13 +154,34 @@ export class StudioStage {
     this.layout = items ?? [];
     this.layout.forEach((f, i) => {
       if (f.level !== level) return;
-      const p = buildFurniture(f.kind);
+      const p = buildFurniture(f.kind, this.design?.decor, f.level, f);
+      paintAppliance(p, f);
       p.userData.index = i;
       p.position.set(f.x, 0, f.z);
-      p.rotation.y = f.turn * quarter;
+      p.rotation.y = furnitureYaw(f);
       this.scene.add(p);
       this.props.push(p);
     });
+    if (inside) addRoomLighting(this.model, d, this.layout, level, this.props,true)?.(sky);
+    if (inside && d.atrium && level === 1) {
+      // Frame the upper plate first. Through the void, show the real lower
+      // fittings, without letting them intercept clicks on the upper floor.
+      const lower = buildInterior(d, 0);
+      lower.position.y = studioFloor - upperFloor;
+      for (const f of this.layout)
+        if (!f.level) {
+          const prop = buildFurniture(f.kind, d.decor, 0, f);
+          paintAppliance(prop, f);
+          prop.position.set(f.x, 0, f.z);
+          prop.rotation.y = furnitureYaw(f);
+          lower.add(prop);
+        }
+      addRoomLighting(lower, d, this.layout, 0,[],true)?.(sky);
+      lower.userData.below = true;
+      const duplicate = this.model.getObjectByName('stair-descent');
+      if (duplicate) duplicate.visible = false;
+      this.model.add(lower);
+    }
     if (walk) this.addHero();
     this.dirty();
   }
@@ -154,10 +189,15 @@ export class StudioStage {
     const a = clone(this.hero);
     const door = roomDoor(this.design!);
     if (this.level && hasStairs(this.design!)) {
-      const { a: halfWidth, cz, endX } = studioStairs(this.design!);
-      a.position.set((endX - halfWidth + 0.26) / 2, 0, cz);
-    } else a.position.set(door.x, 0, door.z - 0.85);
-    a.rotation.set(0, Math.PI * 0.86, 0);
+      const { x, z } = stairPath(this.design!)[2];
+      a.position.set(x, 0, z);
+    } else {
+      const pos = this.design!.entryWall
+        ? entryFrame(this.design!).point(0, -0.85)
+        : { x: door.x, z: door.z - 0.85 };
+      a.position.set(pos.x, 0, pos.z);
+    }
+    a.rotation.set(0, Math.PI * 0.86 + (this.level ? 0 : entryFrame(this.design!).yaw), 0);
     a.visible = true;
     a.scale.setScalar(0.88);
     this.avatar = a;
@@ -165,11 +205,15 @@ export class StudioStage {
   }
   private passable(x: number, z: number) {
     const d = this.design!;
-    if (!roomContains(d, x, z, 0.35) || (hasStairs(d) && inStairwell(d, x, z, 0.32))) return false;
+    if (
+      hitsDivider(d, this.level, x, z, 0.4) ||
+      !(this.level ? upperContains : roomContains)(d, x, z, 0.48) ||
+      (hasStairs(d) && inStairwell(d, x, z, 0.32))
+    )
+      return false;
     return !this.layout.some((f) => {
       if (f.level !== this.level || f.kind === 'rug') return false;
-      const s = furnitureSize(f);
-      return Math.abs(f.x - x) < s.w / 2 + 0.28 && Math.abs(f.z - z) < s.d / 2 + 0.28;
+      return gapSquared(footprint(f), x, z) < 0.4 ** 2;
     });
   }
   step(dx: number, dz: number, dt: number) {
@@ -213,7 +257,9 @@ export class StudioStage {
     c.updateProjectionMatrix();
     c.updateMatrixWorld(true);
     if (!preview && this.inside) {
-      for (const obj of this.model.children) {
+      for (const obj of this.model.children.flatMap((child) =>
+        child.userData.below ? child.children : [child],
+      )) {
         const side = obj.userData.wall;
         if (side !== undefined) obj.visible = pitch < 1.48 && Math.cos(yaw - side * quarter) < -0.02;
       }
@@ -232,6 +278,11 @@ export class StudioStage {
     if (!this.needsDraw && !force) return;
     if (this.outline) this.outline.visible = this.bounds;
     this.project(w, h);
+    this.sight.restore();
+    if (this.avatar) {
+      this.scene.updateMatrixWorld(true);
+      this.sight.reveal(this.camera, this.avatar.position, [this.model, ...this.props]);
+    }
     this.renderer.render(this.scene, this.camera);
     this.needsDraw = false;
   }
@@ -285,6 +336,16 @@ export class StudioStage {
     while (obj && obj.userData.index === undefined) obj = obj.parent ?? undefined;
     return (obj?.userData.index ?? -1) as number;
   }
+  surfaceHit(e: PointerEvent | MouseEvent) {
+    const index = this.pick(e),
+      item = this.layout[index];
+    const top = item && topOf(item);
+    if (!top) return;
+    const hit = this.ray.ray.intersectPlane(new T.Plane(up, -top.y), new T.Vector3());
+    if (!hit) return;
+    const p = localSurface(item, hit);
+    if (Math.abs(p.x) <= 0.76 && Math.abs(p.z) <= top.depth / 2 + 0.01) return { ...p, index };
+  }
   point(e: PointerEvent | MouseEvent) {
     this.aim(e);
     return this.ray.ray.intersectPlane(ground, new T.Vector3());
@@ -295,23 +356,30 @@ export class StudioStage {
     this.props.forEach((p) => (p.visible = true));
     this.dirty();
   }
-  preview(f: Furnishing, bad: boolean, moving: number) {
-    if (this.ghost?.name !== f.kind) {
+  preview(input: Furnishing[] | Furnishing, bad: boolean, selection: number[] | number) {
+    const moving = Array.isArray(selection) ? selection : [selection];
+    const members = Array.isArray(input) ? input : [input];
+    const signature = JSON.stringify(members.map((f) => [f.kind, f.surface]));
+    if (this.ghost?.name !== signature) {
       this.clearGhost();
-      const g = buildFurniture(f.kind);
-      g.name = f.kind;
-      const s = furnitureSize({ ...f, turn: 0 });
-      const base = new T.Mesh(
-        new T.BoxGeometry(s.w + 0.045, 0.025, s.d + 0.045),
-        new T.MeshBasicMaterial({ transparent: true, opacity: 0.66, depthWrite: false }),
-      );
-      base.name = 'marker';
-      base.position.y = 0.059;
-      g.add(base);
-      this.ghost = g;
-      this.scene.add(g);
+      this.ghost = new T.Group();
+      this.ghost.name = signature;
+      this.scene.add(this.ghost);
+      for (const f of members) {
+        const g = buildFurniture(f.kind, this.design?.decor, f.level, f);
+        g.name = f.kind;
+        const s = furniture[f.kind];
+        const base = new T.Mesh(
+          new T.BoxGeometry(s.w + 0.045, 0.025, s.d + 0.045),
+          new T.MeshBasicMaterial({ transparent: true, opacity: 0.66, depthWrite: false }),
+        );
+        base.name = 'marker';
+        base.position.y = 0.059;
+        g.add(base);
+        this.ghost.add(g);
+      }
     }
-    for (const p of this.props) p.visible = p.userData.index !== moving;
+    for (const p of this.props) p.visible = !moving.includes(p.userData.index);
     this.ghost.traverse((o) => {
       if (o instanceof T.Mesh) {
         o.material.color.setHex(
@@ -319,8 +387,11 @@ export class StudioStage {
         );
       }
     });
-    this.ghost.position.set(f.x, 0.073, f.z);
-    this.ghost.rotation.y = f.turn * quarter;
+    this.ghost.children.forEach((obj, i) => {
+      const f = members[i];
+      obj.position.set(f.x, 0.073, f.z);
+      obj.rotation.y = furnitureYaw(f);
+    });
     this.dirty();
   }
 }

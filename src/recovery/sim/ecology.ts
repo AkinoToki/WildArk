@@ -1,3 +1,4 @@
+import { payKitchen } from './kitchen';
 import data from '../../../data/recovery/ecology.json';
 import { countInInventory, hasItems, removeItemsAtomic } from './inventory';
 import { TICK_MS, type RecoverySnapshot, type SeedbedState } from './types';
@@ -20,6 +21,7 @@ export const TRANSFERABLE_STOCK = ['wood', 'residue', 'grain', 'ration', 'honey'
 export type TransferableStock = typeof TRANSFERABLE_STOCK[number];
 
 export interface EcologyState {
+  pantry?: import('./kitchen').Pantry;
   version: number;
   field: {
     stage: 'empty' | 'growing' | 'bloom' | 'mature';
@@ -54,6 +56,7 @@ export interface EcologyState {
     felled: number;
     replanted: number;
     cooked: number;
+    lockerGrain?: number;
     rationsUsed: number;
     transferred?: Partial<Record<TransferableStock, number>>;
   };
@@ -156,7 +159,7 @@ export function checkEcologyAction(state: RecoverySnapshot, action: EcologyActio
       return result(maple.stage === 'felled' && stock.mapleSeed > 0,
         '已补种枫苗', '采伐成熟枫树后可用留下的枫种补种');
     case 'cook':
-      return result(stock.grain >= kitchen.grain && stock.sapMl >= kitchen.sapMl && stock.honey >= kitchen.honey,
+      return result(stock.grain + (state.homestead?.locker?.grain ?? 0) >= kitchen.grain && stock.sapMl >= kitchen.sapMl && stock.honey >= kitchen.honey,
         '已用谷物、枫汁和蜂蜜制成 1 份行粮',
         `每份行粮需要 ${kitchen.grain} 谷物、${kitchen.sapMl} mL 枫汁和 ${kitchen.honey} 蜂蜜`);
     case 'eat':
@@ -241,9 +244,7 @@ export function applyEcologyAction(state: RecoverySnapshot, action: EcologyActio
       maple.growthTicks = 0;
       break;
     case 'cook':
-      stock.grain -= kitchen.grain;
-      stock.sapMl -= kitchen.sapMl;
-      stock.honey -= kitchen.honey;
+      payKitchen(ecology,state.homestead,kitchen);
       stock.ration++;
       ledger.cooked++;
       break;

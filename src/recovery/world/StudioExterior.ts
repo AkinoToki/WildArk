@@ -1,9 +1,15 @@
+import {dimensions,chimney,turbine,tower} from '../sim/roofShape';
+export {dimensions} from '../sim/roofShape';
+import {polygonExterior, polygonSolids, dividerSolids} from './PlanModel';
+import { entryFrame } from '../sim/floorPlan';
+import { frontRange } from '../sim/openings';
 import { hasStairs, studioStairs, upperPanels, studioFloor, upperFloor } from '../sim/studioStairs';
 import * as T from 'three';
 import type { StudioDesign } from '../sim/studio';
 import { PaintedBatch } from './PaintedBatch';
 
 export interface ExteriorSolid {
+  convex?: number[];
   x: number;
   y: number;
   z: number;
@@ -42,20 +48,6 @@ const cap = new T.CylinderGeometry(0.075, 0.5, 1, 8);
 const octagon = new T.CylinderGeometry(0.5, 0.5, 1, 8);
 type Shape = Parameters<PaintedBatch['add']>[0];
 
-function dimensions(d: StudioDesign) {
-  const h = 3 * d.floors;
-  const run = d.width / 2 + 0.18;
-  const rise =
-    d.roof === 'flat'
-      ? 0
-      : d.roof === 'shed'
-        ? 1.05
-        : Math.min(d.kind === 'lodge' ? 1.12 : 1.55, d.width * 0.215 + (d.kind === 'cabin' ? 0.18 : 0));
-  const pitch = Math.atan2(rise, d.roof === 'shed' ? run * 2 : run);
-  const peak = h + 0.09 + rise;
-  return { h, run, rise, pitch, peak };
-}
-
 /** Hermite tangents use a harmonic mean, and vanish at extrema. A segment
  * cannot overshoot its two knots, so the same envelope covers curved paths. */
 export function studioPathZ(d: StudioDesign, x: number): number {
@@ -78,7 +70,7 @@ export function studioPathZ(d: StudioDesign, x: number): number {
   );
 }
 
-function route(d: StudioDesign) {
+export function route(d: StudioDesign) {
   const at = (x: number) => ({ x, z: studioPathZ(d, x) });
   const curved = !!d.path && d.smooth;
   const posts = [at(-d.width / 2)];
@@ -141,34 +133,6 @@ function roofPanels(d: StudioDesign): ExteriorSolid[] {
   }));
 }
 
-function chimney(d: StudioDesign): ExteriorSolid {
-  const { h, peak } = dimensions(d);
-  const side = d.seed % 2 ? -1 : 1;
-  const x = d.roof === 'shed' ? -d.width * 0.29 : side * d.width * 0.29;
-  const height = Math.min(2.2, peak - h + (d.kind === 'atelier' ? 1.216 : 0.56) + (d.seed % 5) * 0.045);
-  return { x, y: h + height / 2, z: -0.24 * d.depth, w: 0.47, h: height, d: 0.51 };
-}
-
-function turbine(d: StudioDesign): ExteriorSolid {
-  const { h, peak, pitch } = dimensions(d);
-  const roof = peak - (d.roof === 'gable' ? 0.29 * d.width * Math.tan(pitch) : d.roof === 'flat' ? 0 : 0.64);
-  const height = roof - h + 0.63;
-  return { x: -chimney(d).x, y: h + height / 2, z: 0.12, w: 1.26, h: height, d: 1.24 };
-}
-
-function tower(d: StudioDesign): ExteriorSolid {
-  const { h, peak } = dimensions(d);
-  const height = Math.min(2.26, peak - h + 1.14);
-  return {
-    x: d.roof === 'shed' ? -d.width * 0.21 : 0,
-    y: h + height / 2,
-    z: d.depth * 0.21,
-    w: 1.23,
-    h: height,
-    d: 1.23,
-  };
-}
-
 export function exteriorSolids(d: StudioDesign): ExteriorSolid[] {
   if (d.kind === 'fence' || d.kind === 'gallery') {
     const { posts, bays } = route(d);
@@ -218,7 +182,8 @@ const wallThickness = 0.18;
 /** The closed-door blocker is mounted separately, so opening it never replaces
  * the walls or invalidates contacts with them. Forward is local +Z. */
 export function walkableDoor(d: StudioDesign): ExteriorSolid {
-  return { x: 0, y: doorHeight / 2, z: d.depth / 2 - 0.17, w: doorHalf * 2, h: doorHeight, d: wallThickness };
+  const door=entryFrame(d);
+  return { ...door.point(0,-.17), ...(door.yaw ? {yaw:door.yaw} : {}), y: doorHeight / 2, w: doorHalf * 2, h: doorHeight, d: wallThickness };
 }
 
 /** Split the front plane around the doorway, including the lintel above it. */
@@ -241,7 +206,7 @@ function perimeter(w: number, depth: number, thickness: number, h: number): Exte
 // Use one smooth support surface per flight. A separate solid along the inner edge
 // follows the rail, keeping the capsule off the vertical sides and out of the void.
 function stairSolids(d: StudioDesign): ExteriorSolid[] {
-  const { innerX, innerZ, cx, cz, lane, mid, startZ, endX, rise } = studioStairs(d);
+  const { innerX, innerZ, outerX, outerZ, cx, cz, lane, mid, startZ, endX, rise, side } = studioStairs(d);
   const runZ = startZ - innerZ,
     runX = innerX - endX;
   const flight = (upper: boolean): ExteriorSolid => {
@@ -257,10 +222,11 @@ function stairSolids(d: StudioDesign): ExteriorSolid[] {
       h: 0.12,
       d: lane,
       yaw: upper ? 0 : -Math.PI / 2,
-      roll: -angle,
+      // Rotation about local Z rises along -X. Reflect only the X flight.
+      roll: upper ? -angle * side : -angle,
     };
   };
-  return [
+  const solids: ExteriorSolid[] = [
     flight(false),
     flight(true),
     { x: cx, y: studioFloor + mid - 0.07, z: cz, w: lane, h: 0.14, d: lane },
@@ -268,9 +234,24 @@ function stairSolids(d: StudioDesign): ExteriorSolid[] {
     { x: (innerX + endX) / 2, y: 1.98, z: innerZ, w: runX + 0.04, h: 3.82, d: 0.07 },
     { x: cx, y: upperFloor + 0.44, z: startZ, w: lane, h: 0.89, d: 0.07 },
   ];
+  // A detached edge needs its own guard, spanning both the corner and flight.
+  if (d.stairInset) solids.push({
+    x: outerX, y: 1.98, z: (outerZ + startZ) / 2, w: 0.07, h: 3.82, d: startZ - outerZ + 0.04,
+  });
+  if (d.stairForward) solids.push({
+    x: (endX + outerX) / 2, y: 1.98, z: outerZ, w: outerX - endX + 0.04, h: 3.82, d: 0.07,
+  });
+  for (const solid of solids) solid.x *= side;
+  return solids;
 }
 
 export function walkableSolids(d: StudioDesign): ExteriorSolid[] {
+  if (d.outline) return [
+    ...polygonSolids(d),
+    ...(d.roof==='flat'?[]:roofPanels(d)),
+    ...(hasStairs(d) ? stairSolids(d) : []),
+    ...dividerSolids(d),
+  ];
   const boxes = exteriorSolids(d);
   if (d.kind === 'fence' || d.kind === 'gallery') return boxes;
   const shell = boxes.shift()!;
@@ -287,10 +268,10 @@ export function walkableSolids(d: StudioDesign): ExteriorSolid[] {
     }
     boxes.push({ x: 0, y: i * 3 - 0.07, z: 0, w: shell.w, h: 0.14, d: shell.d });
   }
-  return boxes;
+  return boxes.concat(dividerSolids(d));
 }
 
-function doorLeaf(d: StudioDesign, side: number) {
+export function doorLeaf(d: StudioDesign, side: number) {
   const b = new PaintedBatch();
   const [deep, mid, pale] = palettes[d.palette];
   const x = side * (doorHalf / 2);
@@ -306,15 +287,31 @@ function doorLeaf(d: StudioDesign, side: number) {
   leaf.castShadow = leaf.receiveShadow = true;
   leaf.name = side < 0 ? 'door-left' : 'door-right';
   leaf.userData.slide = side * doorHalf;
-  leaf.position.z = d.depth / 2 - 0.294;
+  const door=entryFrame(d), pos=door.point(0,-.294);
+  leaf.rotation.y=door.yaw;
+  leaf.position.x=leaf.userData.originX=pos.x;
+  leaf.position.z=leaf.userData.originZ=pos.z;
+  if (d.outline) {
+    // A corner can be only 1.25 m from a moved door. Telescope the hidden
+    // part of the panel once it reaches the jamb rather than piercing the return.
+    const { left, right } = frontRange(d);
+    leaf.userData.pocket = (d.entryWall
+      ? (side<0?door.length-d.entryWall.at:d.entryWall.at)
+      : (side < 0 ? leaf.position.x - left : right - leaf.position.x)) - 0.12;
+  }
+
   return leaf;
 }
 
 /** The two pocket doors retract behind the trim, staying clear of furniture. */
-export function setDoorOpen(root: T.Group, fraction: number) {
+export function setDoorOpen(root: T.Group, fraction: number, index = 0) {
   const t = Number.isFinite(fraction) ? T.MathUtils.clamp(fraction, 0, 1) : 0;
   for (const part of root.children) {
-    if (part.userData.slide) part.position.x = part.userData.slide * t;
+    const { slide, originX, pocket } = part.userData;
+    if (!slide || (part.userData.gate ?? 0) !== index) continue;
+    part.position.x = (originX ?? 0) + Math.cos(part.rotation.y) * slide * t;
+    part.position.z = part.userData.originZ - Math.sin(part.rotation.y)*slide*t;
+    if (pocket !== undefined) part.scale.x = T.MathUtils.clamp(pocket / doorHalf - t, 0, 1);
   }
 }
 
@@ -476,6 +473,16 @@ class Exterior {
       plank(deep, x, 1.665 + height / 2 + 0.083, 0.105, width + 0.08, 0.096, 0.205);
       plank(honey, x, 1.665 - height / 2 - 0.056, 0.132, width + 0.08, 0.115, 0.216);
       if (!planter) return;
+      // Two trailing evergreen stems and a dark return below the sill.
+      // Analytic offsets preserve the existing seeded facade sequence.
+      if(width>=.86 && !machine) for(const side of sides) {
+        const u=x+side*(width*.5-.17), len=side===1?4:6;
+        for(let i=0;i<len;i++) {
+          const shift=(i%2?1:-1)*side, y=1.665-height/2-.035-.089*i;
+          stamp('bud',i%3===0?0x8ebf65:0x448162,u+shift*.042,y,.37,.121,.186,.065,-shift*.7);
+          if(i<len-1) stamp('box',0x446650,u,y-.043,.361,.021,.105,.019);
+        }
+      }
       const y = 1.665 - height / 2 - 0.11;
       plank(deep, x, y, 0.191, width - 0.05, 0.198, 0.246);
       plank(mid, x, y + 0.04, 0.31, width - 0.02, 0.147, 0.075);
@@ -521,6 +528,16 @@ class Exterior {
       }
       if (d.awning) {
         const aw = Math.min(span - 0.4, 2.38);
+        if (this.walkable && d.lamps && span>3) {
+          // Recessed porch beacons clear both moving door leaves.
+          for(const sign of sides) {
+            const u=sign*(doorHalf+.094);
+            plank(ink,u,1.778,.188,.184,.44,.121);
+            stamp('box',0xffce77,u,1.79,.262,.119,.302,.05,0,0,true);
+            for(const y of [1.61,1.81,1.965]) plank(brass,u,y,.29,.172,.024,.062);
+            plank(deep,u,2,.219,.224,.052,.234);
+          }
+        }
         const lift = this.walkable ? 0.116 : 0;
         for (let i = -4; i <= 4; i++) {
           const color = i % 2 === 0 ? mid : cream;
@@ -912,10 +929,11 @@ class Exterior {
     }
   }
 
-  build() {
+  build(roofOnly=false) {
     const group = new T.Group();
     group.name = 'studio_' + this.spec.kind;
-    if (this.spec.kind === 'gallery' || this.spec.kind === 'fence') this.path();
+    if(roofOnly)this.roof();
+    else if (this.spec.kind === 'gallery' || this.spec.kind === 'fence') this.path();
     else this.house();
     const body = new T.Mesh(
       this.batch.bake(),
@@ -945,13 +963,20 @@ class Exterior {
   }
 }
 
+// Editing an existing rectangular shell keeps its original pitched roof.
+function customExterior(d:StudioDesign,walkable:boolean){
+  const shell=polygonExterior(d,walkable);
+  if(d.roof!=='flat')shell.add(new Exterior(d).build(true));
+  return shell;
+}
 export function buildExterior(d: StudioDesign): T.Group {
-  return new Exterior(d).build();
+  return d.outline ? customExterior(d,false) : new Exterior(d).build();
 }
 
 /** Keep workshop thumbnails batched. Only placed dwellings need moving doors. */
 export function buildWalkableExterior(d: StudioDesign): T.Group {
   if (d.kind === 'fence' || d.kind === 'gallery') return buildExterior(d);
+  if(d.outline)return customExterior(d,true);
   const group = new Exterior(d, true).build();
   for (const side of sides) group.add(doorLeaf(d, side));
   return group;

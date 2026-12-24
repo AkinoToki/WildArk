@@ -59,6 +59,7 @@ import { FerryBridge } from './sandbox/FerryBridge';
 import { SandboxArena } from './sandbox/SandboxArena';
 import { PrtsHud } from './ui/PrtsHud';
 import { phaseCandidate } from './ui/PhaseGesture';
+import { newClimate,phaseIndex,phases,selectPhase } from './recovery/sim/climate';
 import { AtmosphereController, type TimeOfDayMode } from './visuals/AtmosphereController';
 import { FoliageField } from './visuals/FoliageField';
 import { InteractiveWater } from './visuals/InteractiveWater';
@@ -149,7 +150,7 @@ async function bootstrap(): Promise<void> {
     foliage.focusView(view.position);
     plants.focusView(view.position);
     east?.streetWater.update(dt,player.group.visible ? player.group.position : null,!hud.isTitleVisible());
-    rainField.update(dt,view,weather.state,highEffects);
+    rainField.update(dt,view,weather.state,highEffects,camps?.cutawayFloor);
     falls.update(dt,view,weather.state);
     const covered = recovery?.bridge.getCaveObjects() && aperture.enclosed(view);
     if (covered) aperture.hide(view.position.x>70 && view.position.y< -3);
@@ -184,7 +185,7 @@ async function bootstrap(): Promise<void> {
   const records = new FieldRecords();
   const hud = new PrtsHud(app,records,energy);
   const weather = new WeatherCycle();
-  const weatherPanel = new WeatherPanel(app,weather,() => sound.playUiSwitch());
+
   const weatherBursts = new WeatherBursts(scene);
   let highEffects = settings.high;
   const input = new InputManager(renderer.domElement, settings);
@@ -339,6 +340,18 @@ async function bootstrap(): Promise<void> {
     },
     onOpenBench: (tab, focus) => recoveryHud.openBench(tab, focus),
   });
+  const climate=()=>recovery!.state.climate??=newClimate();
+  const saveSky=()=>{
+    recovery!.state.header.revision++;
+    recovery!.saveNow();
+  };
+  const saveWeather=()=>{
+    climate().front=weather.snapshot();
+    saveSky();
+    sound.playUiSwitch();
+  };
+  const weatherPanel=new WeatherPanel(app,weather,saveWeather,climate,saveSky);
+  let lastFront: ReturnType<WeatherCycle['snapshot']> | undefined;
   recoveryHud = new RecoveryHud(app, recovery);
   const minePanel=new MinePanel(app,recovery);
   const editorCamera = new THREE.PerspectiveCamera(31, camera.aspect, .1, 320);
@@ -398,6 +411,12 @@ async function bootstrap(): Promise<void> {
   const player = new PlayerController(scene, camera, physics, energy, sound);
   camps = new FieldCamps(app,recovery,player,msg=>hud.pushLog(msg),root=>foliage.shadeStructures(root));
   const fieldCamps = camps;
+  fieldCamps.onMorning=()=>{
+    selectPhase(climate(),'day',false);
+    saveSky();
+    atmosphere.setMode('day');
+    hud.setTimeModeVisual('day');
+  };
   const fieldDesk = camps.desk;
   const skyTarget = arena.landmarks.find(mark=>mark.id==='sky')!.position;
   function routeState() {
@@ -621,6 +640,8 @@ async function bootstrap(): Promise<void> {
   };
 
   hud.onTimeModeChange = (mode) => {
+    selectPhase(climate(),mode);
+    saveSky();
     atmosphere.setMode(mode);
     sound.playUiSwitch();
     hud.pushLog(`时段 · ${TIME_LABELS[mode]}`);
@@ -636,6 +657,7 @@ async function bootstrap(): Promise<void> {
   const showLockHint = (opening = false) => hud.setRelockPrompt(!opening && settings.pointer !== 'free' &&
     !input.isPointerLocked() && !codex.open && !graphics.open && !recoveryHud.open && !fieldDesk.active);
   fieldDesk.onToggle = open => {
+    if (open) fieldCamps.leaveFurniture();
     input.clearHeldInputs();
     if (open) {
       stopViewing();
@@ -672,9 +694,20 @@ async function bootstrap(): Promise<void> {
     showLockHint(open);
   };
   let beforeTrial = codex.tracking;
+  let yardReturn:{pos:THREE.Vector3; yaw:number; pitch:number}|undefined;
   recoveryHud.onTrialChange = active => {
     if (active) beforeTrial = codex.tracking;
-    codex.tracking = active ? recovery!.inLineTrial ? 'free' : 'garden' : beforeTrial;
+    codex.tracking = active ? recovery!.inLineTrial||recovery!.inHomeTrial ? 'free' : 'garden' : beforeTrial;
+    if(active&&recovery!.inHomeTrial){
+      yardReturn={pos:player.position.clone(),yaw:player.yaw,pitch:player.pitch};
+      player.position.set(48.85,.2,4);
+      player.velocity.set(0,0,0);player.yaw=Math.PI/2;player.pitch=.12;
+      input.clearHeldInputs();input.exitLock();restoreLook=false;
+    }else if(!active&&yardReturn){
+      player.position.copy(yardReturn.pos);player.yaw=yardReturn.yaw;player.pitch=yardReturn.pitch;
+      player.velocity.set(0,0,0);input.clearHeldInputs();yardReturn=undefined;
+      hud.pushLog('已返回检修院 · 原进度已恢复');
+    }
   };
   recoveryHud.onNetwork = port => {
     const relock = restoreLook;
@@ -799,13 +832,15 @@ async function bootstrap(): Promise<void> {
     // Allow Time-of-Day & Mute hotkeys even during title showcase
     if (snap.cycleTimePressed) {
       const next = atmosphere.cycleMode();
+      selectPhase(climate(),next);
+      saveSky();
       hud.setTimeModeVisual(next);
       sound.playUiSwitch();
       hud.pushLog(`时段 · ${TIME_LABELS[next]}`);
     }
     if (snap.cycleWeatherPressed) {
       weather.cycle();
-      sound.playUiSwitch();
+      saveWeather();
       if (!hud.isTitleVisible()) hud.pushLog('天气 · '+weatherNames[weather.mode]);
     }
     if (snap.toggleMutePressed) {
@@ -824,9 +859,19 @@ async function bootstrap(): Promise<void> {
     }
     updateSurfaces(rawDt);
     updateVfxMasks(rawDt);
-    weather.update(elapsed);
+    const cycle = climate();
+    if (lastFront !== cycle.front) {
+      weather.restore(cycle.front);
+      lastFront = cycle.front;
+    }
+    const period=phases[phaseIndex(cycle)];
+    if (atmosphere.currentMode!==period) {
+      atmosphere.setMode(period);
+      hud.setTimeModeVisual(period);
+    }
     recovery!.raining = weather.state.rain > .45;
-    weatherPanel.update();
+    recovery!.sheltered = physics.climate.shelter.protectedAt(player.position);
+    weatherPanel.update(recovery!.sheltered);
     const fighting = astra.unit && astra.engaged && player.hp > 0 && astra.inRange(player.position);
     const skyWeight = !fighting ? 0 : astra.phase === 1 ? .38 : astra.phase === 2 ? .85 : 1;
     atmosphere.update(elapsed, weather.state, skyWeight);
@@ -983,6 +1028,7 @@ async function bootstrap(): Promise<void> {
     player.trailBoots = !astra.engaged && hasGear(recovery!.state.homestead,'boots');
     player.fieldRation = !astra.engaged && (recovery!.state.ecology?.buffTicks ?? 0) > 0;
     player.update(rawDt, fieldCamps.guideWalk(snap,rawDt,!!fighting || wheelOpen || !!astra.pending), wheelOpen, poseDt);
+    fieldCamps.poseAtHome();
     if (reviewing) frameSurvey?.();
     astral?.prepare(scaledDt,snap);
     operators.update(poseDt, feedback.operatorLight(atmosphere.liveSunColor, player.position), rig);
@@ -1076,7 +1122,7 @@ async function bootstrap(): Promise<void> {
     foliage.syncReactions();
     grassFire.update(scaledDt, foliage.windTime);
     water.syncContacts(physics.bodies);
-    contact.update(player.position);
+    contact.update(player.seated ? undefined : player.position);
     effects?.arts.update(scaledDt, player);
     effects?.marks.update(scaledDt);
     weatherBursts.update(scaledDt,weather.state,highEffects);
@@ -1157,7 +1203,7 @@ async function bootstrap(): Promise<void> {
     const atLane = canGuide && inBowlingLane(player.position) &&
       (pin==='slope' || pin==='auto' || pin==='free' || arena.bowling.canReset(player));
     bowlingHud.update(arena.bowling,player,atLane);
-    const homeView = fieldCamps.homeView(rawDt);
+    const homeView = fieldCamps.homeView(rawDt,{dir:atmosphere.liveSunDir,day:daylight,rain:weather.state.rain});
     const outdoor = fieldCamps.update(recEligible && !recCandidate,canGuide && !atLane,interact,hudState.yawDeg);
     const routeMarker = highlandHud.update(route,player,codex.tracking,canGuide && !atLane && !outdoor);
     const tracking = outdoor ?? routeMarker;

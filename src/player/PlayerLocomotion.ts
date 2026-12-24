@@ -228,7 +228,11 @@ export class PlayerLocomotion {
     const sprintSpeed = grounded && !onIce && !player.lockedTarget
       ? 12.2 * (player.fieldRation ? 1.15 : player.trailBoots ? 1.10 : 1) : 12.2;
     const maxSpeed = grounded && input.walkSpeed ? input.walkSpeed : this.hovering ? 6.4 : (crouching ? 3.1 : input.sprint ? sprintSpeed : 8.2) + 4*tailwind;
-    const accel = this.hovering ? 9 : onIce ? 2.8 : grounded ? 18.0 : 7.5;
+    // Keep the same top speed and capsule sweep. Water affects steering and
+    // braking only. Crouching and trail boots each improve footing.
+    const slip = grounded && !onIce ? (input.floorSlip ?? 0) *
+      (crouching ? .2 : 1) * (player.trailBoots ? .55 : 1) : 0;
+    const accel = this.hovering ? 9 : onIce ? 2.8 : grounded ? 18 - 12 * slip : 7.5;
     const targetVx = moveDir.x * (onIce ? maxSpeed * 1.45 : maxSpeed);
     const targetVz = moveDir.z * (onIce ? maxSpeed * 1.45 : maxSpeed);
 
@@ -236,7 +240,7 @@ export class PlayerLocomotion {
       player.velocity.x = THREE.MathUtils.lerp(player.velocity.x, targetVx, Math.min(1, accel * dt));
       player.velocity.z = THREE.MathUtils.lerp(player.velocity.z, targetVz, Math.min(1, accel * dt));
     } else if (!onIce) {
-      const damp = this.hovering ? 11 : grounded ? 14.0 : 1.5;
+      const damp = this.hovering ? 11 : grounded ? 14 - 10 * slip : 1.5;
       player.velocity.x = THREE.MathUtils.lerp(player.velocity.x, 0, Math.min(1, damp * dt));
       player.velocity.z = THREE.MathUtils.lerp(player.velocity.z, 0, Math.min(1, damp * dt));
     } else {

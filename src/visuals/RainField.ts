@@ -1,9 +1,11 @@
+import { EaveRain } from './EaveRain';
+import type { RainShelter } from '../physics/RainShelter';
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import type { WeatherState } from '../core/Weather';
 import type { PhysicsWorld, SandboxBody } from '../physics/PhysicsWorld';
 import { meadowHeight } from '../physics/MeadowReactions';
-import { rainRoof, rainTiles, rainCoords, rainWidth as WIDTH } from './WeatherGround';
+import { rainRoof, rainTiles, cutawayRain, rainWidth as WIDTH } from './WeatherGround';
 
 const GRID = 256, DX = WIDTH/GRID;
 const MAX_DROPS = 5100;
@@ -14,6 +16,7 @@ class RainCover {
   private readonly heights = new Float32Array(GRID*GRID*rainTiles);
   readonly texture = new THREE.DataTexture(this.heights, GRID, GRID*rainTiles, THREE.RedFormat, THREE.FloatType);
   private world?: RAPIER.World;
+  private shelter?: RainShelter;
   private marked = new WeakSet<SandboxBody>();
 
   private terrain(physics?: PhysicsWorld) {
@@ -57,11 +60,24 @@ class RainCover {
   }
 
   sync(physics?: PhysicsWorld) {
-    let dirty = this.world !== physics?.world || !this.texture.version;
+    const shelter=physics?.climate.shelter;
+    let dirty = this.world !== physics?.world || !this.texture.version || this.shelter!==shelter;
+    this.shelter=shelter;
     if (dirty) {
       this.world = physics?.world;
       this.marked = new WeakSet();
       this.terrain(physics);
+      // Rebuild the removable layer on edits, including concave and upper-level roofs.
+      for(const patch of shelter?.roofs??[]){
+        const cell=(v:number)=>Math.floor((v+WIDTH/2)/DX);
+        for(let j=Math.max(0,cell(patch.minZ));j<=Math.min(GRID-1,cell(patch.maxZ));j++){
+          for(let i=Math.max(0,cell(patch.minX));i<=Math.min(GRID*rainTiles-1,cell(patch.maxX));i++){
+            const k=i%GRID+j*GRID+Math.floor(i/GRID)*GRID*GRID;
+            const y=patch.at((i+.5)*DX-WIDTH/2,(j+.5)*DX-WIDTH/2);
+            if(y>this.heights[k])this.heights[k]=y;
+          }
+        }
+      }
     }
     // The ferry adds a new fixed deck after the last relay. Only stamp its
     // footprint, preserving the rest of the static map across showers.
@@ -79,18 +95,13 @@ class RainCover {
 // Maintain world-space trajectories as the camera crosses the valley. The
 // same quad draws a short fan of spray at the end of the falling streak.
 const vertex = `
-  uniform sampler2D uRoof;
   uniform vec3 uEye;
   uniform float uTime, uTravel, uWind, uRain;
   attribute vec4 aSeed;
   varying vec3 vMark;
   varying float vAlpha;
 
-  ${rainCoords}
-  float top(vec2 p) {
-    return texture2D(uRoof,clamp(roofUV(p),0.,1.)).r;
-  }
-
+  ${cutawayRain}
   void main() {
     float size = aSeed.w;
     float speed = mix(8.7,14.3,size);
@@ -107,7 +118,7 @@ const vertex = `
     float margin = min(p.y-origin.y,origin.y+period.y-p.y);
     vAlpha = thickness * smoothstep(0.,1.3,margin) * (.45+.55*uRain);
     float depth = top(p.xz)-p.y;
-    if (vAlpha < .002 || depth > speed*.17) {
+    if (vAlpha < .002 || depth > speed*.17 || overRoom(p)) {
       gl_Position = vec4(2.,2.,2.,1.);
       return;
     }
@@ -167,11 +178,13 @@ const fragment = `
 
 export class RainField {
   private readonly cover = new RainCover();
+  private readonly drips: EaveRain;
   private readonly batch: THREE.Mesh<THREE.InstancedBufferGeometry,THREE.ShaderMaterial>;
   private readonly tint = new THREE.Color();
   private readonly eye = new THREE.Vector3();
 
   constructor(private readonly scene: THREE.Scene, private readonly physics?: PhysicsWorld) {
+    this.drips = new EaveRain(scene);
     const geometry = new THREE.InstancedBufferGeometry();
     geometry.setAttribute('position',new THREE.Float32BufferAttribute([-1,0,0,1,0,0,-1,1,0,1,1,0],3));
     geometry.setIndex([0,1,2,2,1,3]);
@@ -182,7 +195,7 @@ export class RainField {
     const material = new THREE.ShaderMaterial({
       vertexShader: vertex, fragmentShader: fragment,
       uniforms: {
-        uTime:{value:0}, uTravel:{value:0}, uWind:{value:0}, uRain:{value:0},
+        uFloor:{value:-999}, uTime:{value:0}, uTravel:{value:0}, uWind:{value:0}, uRain:{value:0},
         uRoof:{value:this.cover.texture}, uTint:{value:this.tint}, uEye:{value:this.eye},
       },
       transparent:true, depthWrite:false, side:THREE.DoubleSide,
@@ -196,15 +209,18 @@ export class RainField {
     scene.add(this.batch);
   }
 
-  update(dt: number, camera: THREE.Camera, weather: WeatherState, high: boolean) {
+  update(dt: number, camera: THREE.Camera, weather: WeatherState, high: boolean, floor?:number) {
+    this.drips.update(dt,weather.rain,this.physics?.climate.shelter,this.cover.texture,floor);
     const count = Math.round(weather.rain*(high ? MAX_DROPS : 2350));
     this.batch.geometry.instanceCount = count;
     this.batch.visible = count>0;
-    if (!count) return;
+    if (!count && !weather.wet) return;
     this.cover.sync(this.physics);
+    if (!count) return;
     rainRoof.value = this.cover.texture;
     camera.getWorldPosition(this.eye);
     const u = this.batch.material.uniforms;
+    u.uFloor.value=floor??-999;
     const time = u.uTime.value += Math.min(.08,dt);
     const wind = (.21+weather.wind*.34)*(1.+.12*Math.sin(time*1.64)+.065*Math.sin(time*.93));
     u.uWind.value = wind;

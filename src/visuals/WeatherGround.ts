@@ -13,6 +13,20 @@ export const rainCoords = `
     return vec2(q.x-tile,(clamp(q.y,.002,.998)+tile)/${rainTiles}.);
   }
 `;
+// A cutaway removes the roof from the depth buffer. Reproject particle centres
+// onto floor and shoulder planes to keep foreground streaks off the exposed view.
+export const cutawayRain = `
+  uniform sampler2D uRoof;
+  uniform float uFloor;
+  ${rainCoords}
+  float top(vec2 p) { return texture2D(uRoof,clamp(roofUV(p),0.,1.)).r; }
+  bool overRoom(vec3 p) {
+    if(uFloor<-100. || cameraPosition.y<=p.y+.01 || p.y<=uFloor) return false;
+    vec2 ray=(p.xz-cameraPosition.xz)/(cameraPosition.y-p.y);
+    vec2 atFloor=cameraPosition.xz+ray*(cameraPosition.y-uFloor);
+    return top(atFloor)>uFloor+1.9 || (p.y>uFloor+1.6 && top(atFloor-ray*1.6)>uFloor+1.9);
+  }
+`;
 export const rainRoof = { value: null as DataTexture | null };
 export const rainAccess = `
   ${rainCoords}

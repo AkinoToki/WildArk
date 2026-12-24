@@ -64,6 +64,7 @@ export interface FactoryDiagnosis {
 }
 
 export interface FactoryState {
+  intertie?: import('./intertieLedger').Industry;
   unlocked: boolean;
   sourceW: number;
   requestedW: number;

@@ -1,0 +1,8 @@
+{
+  "porridge": { "name": "山谷热粥", "grain": 2, "honey": 0, "sapMl": 0, "hp": 2, "sp": 0 },
+  "tea": { "name": "枫露暖饮", "grain": 0, "honey": 0, "sapMl": 200, "hp": 0, "sp": 35 },
+  "cake": { "name": "蜂蜜烤饼", "grain": 1, "honey": 1, "sapMl": 100, "hp": 1, "sp": 25 },
+  "rice": { "name": "枫糖米糕", "grain": 1, "honey": 0, "sapMl": 100, "hp": 2, "sp": 12, "after": "porridge" },
+  "nectar": { "name": "蜜香枫茶", "grain": 0, "honey": 1, "sapMl": 150, "hp": 1, "sp": 45, "after": "tea" },
+  "pudding": { "name": "炉烤甜羹", "grain": 1, "honey": 0, "sapMl": 200, "hp": 2, "sp": 20, "after": "cake" }
+}

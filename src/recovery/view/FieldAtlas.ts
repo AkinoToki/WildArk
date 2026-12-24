@@ -1,3 +1,4 @@
+import { entrances } from '../sim/floorPlan';
 import { enclosed, studioDoor, templates } from '../sim/studio';
 import { campPorts, builtTiles } from '../sim/architecture';
 import { nearestSuccession, successionSites } from '../sim/succession';
@@ -17,11 +18,12 @@ export function destinations(h: HomesteadState): Destination[] {
     }
   for (const home of h.studios ?? []) {
     if (enclosed(home.design)) {
-      result.push({
-        ...studioDoor(home),
-        name: templates[home.design.kind] + ' ' + home.id,
-        key: 'studio:' + home.id,
-      });
+      for (const [i, design] of entrances(home.design).entries())
+        result.push({
+          ...studioDoor({ design, at: home.at }),
+          name: templates[home.design.kind] + ' ' + home.id + (i ? ' · 副门 ' + i : ''),
+          key: 'studio:' + home.id + (i ? ':' + i : ''),
+        });
     }
   }
   return result;

@@ -8,19 +8,21 @@ import { PlayerController } from '../src/player/PlayerController';
 import { kitRooms, furnishKitRoom } from '../src/recovery/sim/kitRoom';
 import { newHomestead } from '../src/recovery/sim/homestead';
 import { arrange, preset, studioDoor, type StudioHouse } from '../src/recovery/sim/studio';
-import { DoorWalk, inHome, localFeet, nearEntrance, coversVisitor } from '../src/recovery/world/HomePassage';
+import { DoorWalk, doorSetting, inHome, localFeet, nearEntrance, coversVisitor } from '../src/recovery/world/HomePassage';
 import { HomesteadScene } from '../src/recovery/world/HomesteadScene';
 
 const idle = { moveX: 0, moveZ: 0, mouseDX: 0, mouseDY: 0, selectSlot: null } as InputSnapshot;
 const vec = (x: number, y: number, z: number) => new Vector3(x, y, z);
-async function sample(turn: number) {
+import {apertures,controls,stream} from '../src/recovery/sim/homeWater';
+import {tickHomestead} from '../src/recovery/sim/homestead';
+async function sample(turn: number, raining=false) {
   const p = new PhysicsWorld(new Scene(), {
     onFloatingNumber: vi.fn(),
     onReactionLog: vi.fn(),
     onSound: vi.fn(),
     onImpact: vi.fn(),
     onSpRefill: vi.fn(),
-  });
+  }, raining ? {rain:1,wind:.48,mist:.35,wet:1} : undefined);
   await p.init();
   p.addStaticBox(vec(14, -0.5, 28), vec(20, 0.5, 20), null, '地面');
   const scene = new HomesteadScene(p),
@@ -171,4 +173,81 @@ describe('地面层真实通行', () => {
       p.world.free();
     }
   });
+});
+
+it('checks the shelter query, streaks and puddles across a real window and a slot reload', async () => {
+  const {hero,house,h,p,scene,frame}=await sample(1,true);
+  try {
+    const a=apertures(house.design)[1],end=stream(house,a,.48)!.end;
+    hero.position.copy(vec(end.x,.16,end.z).applyAxisAngle(vec(0,1,0),Math.PI/2).add(house.at));
+    const point=hero.position.clone();
+    expect(p.climate.rainAt(point)).toBe(0);
+    controls(house).modes.w0='open';
+    tickHomestead(h,true,true);
+    frame(idle,.05);
+    expect(p.climate.rainAt(point)).toBe(1);
+    expect(p.scene.getObjectByName('斜雨')!.visible).toBe(true);
+    expect(p.scene.getObjectByName('室内积水 · w0')!.visible).toBe(true);
+    controls(house).modes.w0='closed';
+    frame(idle,.05);
+    expect(p.climate.rainAt(point)).toBe(0);
+    expect(p.scene.getObjectByName('斜雨')!.visible).toBe(false);
+    expect(p.scene.getObjectByName('室内积水 · w0')!.visible).toBe(true);
+    const copy=structuredClone(h);
+    controls(copy.studios![0]).modes.w0='open';
+    scene.sync(copy);
+    expect(p.climate.rainAt(point)).toBe(1);
+  } finally {p.world.free();}
+});
+it('keeps a door shut on proximity, lets F through, then closes safely behind the capsule',async()=>{
+  const {hero,house,p,frame}=await sample(0,true);
+  try {
+    const r=controls(house);
+    r.modes.d0='closed';
+    expect(doorSetting(house,hero.position)).toBe('closed');
+    const foot=stream(house,apertures(house.design)[0],.48)!.end;
+    const point=vec(foot.x,.2,foot.z).add(house.at);
+    for(let i=0;i<8;i++)frame(idle,.05);
+    expect(p.climate.rainAt(point)).toBe(0);
+    for(const leaving of [false,true]){
+      const walk=new DoorWalk(house,leaving);
+      let rain=false;
+      for(let i=0;i<44;i++){
+        const guided=walk.steer(hero,idle,.05);
+        frame(guided??idle,.05,!!guided);
+        rain ||= p.climate.rainAt(point)>0;
+      }
+      expect(rain).toBe(true);
+      expect(inHome(house,hero.position)).toBe(!leaving);
+      expect(p.climate.rainAt(point)).toBe(0);
+    }
+  }finally{p.world.free();}
+});
+
+import { wetFooting } from '../src/recovery/world/HomePassage';
+it('uses real capsule braking on wet floors, keeps boots useful and still hits the furniture',async()=>{
+ const {hero,p,h,house,scene,frame}=await sample(0);
+ try{
+  house.items=[{kind:'cabinet',level:0,x:1.5,z:0,turn:0}];
+  scene.sync(h);
+  const r=controls(house);
+  r.film={'0:0:0':60,'0:1:0':60,'0:2:0':60};
+  function stop(wet:boolean,boots=false){
+   hero.trailBoots=boots;
+   hero.position.copy(vec(14,.12,28));
+   hero.velocity.set(0,0,0);
+   for(let i=0;i<6;i++)frame(idle,1/60);
+   hero.velocity.set(3.25,0,0);
+   for(let i=0;i<30;i++)frame({...idle,floorSlip:wet?wetFooting(house,hero.position):0},1/60);
+   expect(hero.locomotion).toBe('grounded');
+   return hero.position.x-14;
+  }
+  const dry=stop(false),wet=stop(true),boots=stop(true,true);
+  console.log('capsule stop (m)',{dry,wet,boots});
+  expect(wet).toBeGreaterThan(dry+.16);
+  expect(boots).toBeGreaterThan(dry);
+  expect(boots).toBeLessThan(wet);
+  expect(wet).toBeLessThan(.55);
+  expect(wetFooting(house,vec(14,1.8,28))).toBe(0);
+ }finally{p.world.free();}
 });

@@ -239,6 +239,14 @@ export class SoundSynth {
     this.layer(ctx, 'sine', 2430, 2350, .24, .08, .092);
   }
 
+  /** An indoor record uses the shared master volume, mute and voice budget. */
+  public playRecordNote(hz: number): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    this.layer(ctx, 'sine', hz * 1.003, hz, .38, .16, 0, .016);
+    this.layer(ctx, 'triangle', hz * 2, hz * 2, .15, .022);
+  }
+
   public playBounce(): void {
     const ctx = this.ensureContext();
     if (ctx) this.layer(ctx, 'sine', 210, 640, .16, .32);

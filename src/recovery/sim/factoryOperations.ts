@@ -176,7 +176,7 @@ export function refreshPower(f: FactoryState) {
 }
 
 /** One 100 ms step. A batch delivered this tick cannot start another until the next tick. */
-export function stepFactory(f: FactoryState): void {
+export function stepFactory(f: FactoryState, supportW = 0): void {
   if (!f.unlocked || !f.machines.length) {
     f.allocatedW = f.requestedW = 0;
     if (f.unlocked) f.diagnosis = { code: 'IDLE', message: '地块空闲 · 逐格建造或借用洗矿线' };
@@ -192,7 +192,7 @@ export function stepFactory(f: FactoryState): void {
 
   // Protect pumps and furnaces, but rotate the first claimant among peers.
   // Recheck shared ports and the last seam unit after each funded operation.
-  let budgetW = f.sourceW;
+  let budgetW = Math.min(config.debugSourceW, f.sourceW + supportW);
   for (const queue of queues) {
     if (!queue) continue;
     for (let offset = 0; offset < queue.length; offset++) {

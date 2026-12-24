@@ -1,7 +1,9 @@
+import { entrances, entryFrame } from '../sim/floorPlan';
 import { courtyardModel } from './Courtyard';
 import type { Courtyard } from '../sim/courtyard';
-import { kitRooms } from '../sim/kitRoom';
-import { HomePassage, inHome } from './HomePassage';
+import { liveKitRooms } from '../sim/kitRoom';
+import { exposed } from '../sim/homeWater';
+import { HomePassage, homeLevel, inHome, localFeet } from './HomePassage';
 import type { PlayerController } from '../../player/PlayerController';
 import {
   builtTiles,
@@ -26,7 +28,7 @@ import {
   approachEnd,
 } from '../sim/stairLayout';
 import { buildKitPart, kitSolids } from './KitArchitecture';
-import { enclosed, studioDoor, studioSiteError, studioSize, type StudioDesign, type StudioHouse } from '../sim/studio';
+import { enclosed, studioDoor, studioSiteError, studioSize, projections, type StudioDesign, type StudioHouse } from '../sim/studio';
 import { buildExterior, buildWalkableExterior, walkableSolids } from './StudioExterior';
 import { disposeYardParts } from './YardFinish';
 import * as T from 'three';
@@ -67,7 +69,9 @@ const STUDIO_BASE = 200;
 export const snap = (n: number) => Math.round(n * 4) / 4;
 
 /** Match the hero camera and physics, including the moving authority boundary on reset. */
+import { houseRain } from './HouseRain';
 export class HomesteadScene {
+  private rainKey?: string;
   private mounted = new Map<number, Mount>();
   private frames = new Map<string, T.Group>();
   private world?: RAPIER.World;
@@ -264,9 +268,17 @@ export class HomesteadScene {
             toneMapped: false,
           }),
         );
-        marker.rotation.x = Math.PI / 2;
-        marker.position.set(0, 0.14, yard ? yard.depth / 2 - 0.62 : d.depth / 2 + 0.32);
+        const gate=entryFrame(d);
+        const point=yard?{x:0,z:yard.depth/2-.62}:gate.point(0,.32);
+        marker.rotation.set(Math.PI/2,yard?0:gate.yaw,0,'YXZ');
+        marker.position.set(point.x,.14,point.z);
         ghost.add(marker);
+        if(!yard) for(const site of entrances(d).slice(1)){
+          const other=marker.clone(), frame=entryFrame(site), p=frame.point(0,.32);
+          other.position.set(p.x,.14,p.z);
+          other.rotation.set(Math.PI/2,frame.yaw,0,'YXZ');
+          ghost.add(other);
+        }
       }
     }
     this.base.material = invalid ? this.blocked : this.green;
@@ -345,6 +357,36 @@ export class HomesteadScene {
     return overlap ? '有物体挡住施工空间' : '';
   }
 
+  // An occupied foundation cannot be probed as vacant construction. Retest the
+  // reservations without this house, then sample just the changed approach.
+  renovationError(h:HomesteadState, home:StudioHouse, d:StudioDesign, feet:Vec3Like) {
+    if(home.design.kitPlan)return '';
+    const before=entrances(home.design).map(entryFrame), after=entrances(d).map(entryFrame);
+    const changed=[...before,...after].filter(frame=>{
+      const others=before.includes(frame)?after:before;
+      return !others.some(o=>o.x===frame.x && o.z===frame.z && o.yaw===frame.yaw);
+    });
+    if(!changed.length)return '';
+    const visitor=localFeet(home,feet);
+    if(visitor.y<2.55 && visitor.y>-.4 && changed.some(frame=>{
+      const p=frame.local(visitor);
+      return Math.abs(p.x)<1.2 && Math.abs(p.z)<.68;
+    }))return '角色正站在门槛上，请先离开新旧门洞';
+    const problem=studioSiteError({...h,studios:h.studios?.filter(s=>s.id!==home.id)},d,home.at);
+    return problem||this.entryApproach(d,home.at);
+  }
+  private entryApproach(d:StudioDesign,at:Location) {
+    // The F guide arrives 1.46 m outside a dwelling. A clear map pin alone
+    // doesn't rule out a step, a gap or a crate just beyond it.
+    for(const design of entrances(d)) for(const distance of [.85,1.46]){
+      const p=studioDoor({design,at},distance);
+      const y=this.ground(p.x,p.z,p.y);
+      if(y===null || Math.abs(y-p.y)>.16 || !this.canArrive({...p,turn:at.turn}))
+        return '门前无法落脚，请调整门位或清理障碍';
+    }
+    return '';
+  }
+
   probeStudio(h: HomesteadState, feet: Vec3Like, d: StudioDesign, x: number, z: number, turn: number) {
     x = snap(x);
     z = snap(z);
@@ -357,6 +399,8 @@ export class HomesteadScene {
     const height = enclosed(d) ? d.floors * 3 + 2.3 : d.kind === 'gallery' ? 3.8 : 1.55;
     const blocked = this.blockedVolume(at, size, height, 0.16);
     if (blocked) return { at, reason: blocked };
+    if (projections(d,at).some(balcony=>this.blockedVolume(balcony.at, balcony.size, 1.6, 2.55)))
+      return { at, reason: '阳台伸出范围内有障碍物' };
     const supported = (px: number, pz: number) => {
       const y = this.ground(px, pz, at.y);
       return y !== null && Math.abs(y - at.y) <= 0.16;
@@ -370,6 +414,7 @@ export class HomesteadScene {
           return { at, reason: '地基不平或下方悬空' };
     if (enclosed(d)) {
       const p = studioDoor({ design: d, at });
+      if ((d.entryWall || d.exits?.length) && this.entryApproach(d,at))return {at,reason:'门前无法落脚，请调整门位'};
       if (!supported(p.x, p.z) || !this.canArrive({ ...p, turn }))
         return { at, reason: '门前无法落脚，请旋转建筑或更换位置' };
     }
@@ -563,33 +608,38 @@ export class HomesteadScene {
 
   private kitSignature = '';
   private furnishingSignature = '';
-  private elbows: StudioHouse[] = [];
-  get liveElbows(): readonly StudioHouse[] {
-    return this.elbows;
+  private kitHomes: StudioHouse[] = [];
+  get liveKitHomes(): readonly StudioHouse[] {
+    return this.kitHomes;
   }
 
-  // Unlike R9 rectangles, L plans retain exact 3.5 m bays, so their interior
-  // transforms can reuse the real kit walls and collision without resizing.
-  private syncElbows(h: HomesteadState) {
-    const signature = this.kitMap.size >= 3 ? JSON.stringify(h.tiles) : '';
+  // Keep the original public L-room query for callers interested only in those rooms.
+  get liveElbows(): readonly StudioHouse[] {
+    return this.kitHomes.filter((r) => r.design.kitPlan?.cut);
+  }
+
+  // All live plans are expressed in actual 3.5 m bays, even if the furnishing
+  // snapshot was authored in a clamped R9 rectangular room.
+  private syncKitHomes(h: HomesteadState) {
+    const signature = this.kitMap.size > 0 ? JSON.stringify(h.tiles) : '';
     const layout = signature ? JSON.stringify(h.kitLayouts ?? []) : '';
     if (signature === this.kitSignature) {
       if (layout === this.furnishingSignature) return false;
       // Keep the active camera and doorway stable when only a chair has moved.
       this.furnishingSignature = layout;
-      const updated = kitRooms(h);
-      for (const room of this.elbows) {
+      const updated = liveKitRooms(h);
+      for (const room of this.kitHomes) {
         room.items = updated.find((r) => r.id === room.id)!.items;
         this.homes.get(room.id)!.sync(room.items);
       }
       return true;
     }
-    this.releaseElbows();
+    this.releaseKitHomes();
     this.kitSignature = signature;
     this.furnishingSignature = layout;
     if (!signature) return true;
-    this.elbows = kitRooms(h).filter((r) => r.design.kitPlan);
-    for (const room of this.elbows) {
+    this.kitHomes = liveKitRooms(h);
+    for (const room of this.kitHomes) {
       const tiles: T.Group[] = [];
       const above = room.id>=1100;
       for (const [id, entry] of this.kitMap) {
@@ -610,12 +660,12 @@ export class HomesteadScene {
     }
     return true;
   }
-  private releaseElbows() {
-    for (const room of this.elbows) {
+  private releaseKitHomes() {
+    for (const room of this.kitHomes) {
       this.homes.get(room.id)?.dispose(this.world === this.physics.world);
       this.homes.delete(room.id);
     }
-    this.elbows = [];
+    this.kitHomes = [];
     this.kitSignature = '';
   }
 
@@ -623,11 +673,17 @@ export class HomesteadScene {
     player: Pick<PlayerController, 'position' | 'camera' | 'yaw' | 'pitch'>,
     dt: number,
     walking?: number,
+    sky?: import('./WindowLight').SkySample,
+    shadowOrigin = player.position,
   ) {
     let camera: T.PerspectiveCamera | undefined;
     for (const [id, home] of this.homes) {
       home.update(player.position, dt, walking === id);
-      camera = home.frame(player) ?? camera;
+      if (sky) home.illuminate(sky, shadowOrigin, dt);
+      // While crossing a shared door both rooms fade. Keep the resident view
+      // ahead of a neighbour fading out, independent of the construction order.
+      const view = home.frame(player);
+      if (view && (!camera || inHome(home.home, player.position))) camera = view;
     }
     return camera;
   }
@@ -637,7 +693,8 @@ export class HomesteadScene {
     const key = STUDIO_BASE + id;
     // Furniture and interior changes must not invalidate exterior collision handles.
     const label = JSON.stringify([at, design]);
-    if (this.mounted.get(key)?.label === label) return this.homes.get(id)?.sync(house.items) ?? false;
+    if (this.mounted.get(key)?.label === label && (!enclosed(design) || this.homes.get(id)?.home === house))
+      return this.homes.get(id)?.sync(house.items) ?? false;
     this.detach(key);
     const root = enclosed(design) ? buildWalkableExterior(design) : buildExterior(design);
     root.name = '营造工坊 ' + id;
@@ -646,7 +703,7 @@ export class HomesteadScene {
     this.shade?.(root);
     this.physics.scene.add(root);
     root.updateMatrixWorld(true);
-    const bodies = walkableSolids(design).map(({ x, y, z, w, h, d, yaw = 0, roll = 0 }) => {
+    const bodies = walkableSolids(design).map(({ x, y, z, w, h, d, yaw = 0, roll = 0, convex }) => {
       const center = new T.Vector3(x, y, z).applyQuaternion(root.quaternion).add(root.position);
       const local = new T.Quaternion().setFromEuler(new T.Euler(0, yaw, roll, 'YXZ'));
       return this.physics.addStaticBox(
@@ -656,10 +713,11 @@ export class HomesteadScene {
         '营建 · ' + root.name,
         enclosed(design) && h > 2 ? ['ClimbableWall'] : [],
         root.quaternion.clone().multiply(local),
+        convex,
       );
     });
     if (enclosed(design)) {
-      bodies.push(
+      if(!design.outline) bodies.push(
         this.physics.addStaticBox(
           root.position.clone().add(new T.Vector3(0, 0.035, 0)),
           new T.Vector3(design.width / 2 - 0.08, 0.075, design.depth / 2 - 0.08),
@@ -691,17 +749,21 @@ export class HomesteadScene {
   sync(h: HomesteadState) {
     let changed = false;
     if (this.world !== this.physics.world) {
-      this.releaseElbows();
+      this.rainKey = undefined;
+      this.releaseKitHomes();
       for (const id of this.mounted.keys()) this.detach(id);
       this.world = this.physics.world;
     }
+    // Large kit yards have hundreds of tiles. Index once instead of one scan per body.
+    const tiles=builtTiles(h);
+    const tileIds=tiles.length?new Set(tiles.map(t=>t.id)):undefined;
     for (const id of this.mounted.keys()) {
       if (id <= 0) continue;
       const present =
         id > STUDIO_BASE
           ? h.studios?.some((s) => s.id === id - STUDIO_BASE)
           : id > 100
-            ? builtTiles(h).some((t) => t.id === id - 100)
+            ? tileIds?.has(id - 100)
             : h.pieces[id - 1]?.at;
       if (!present) {
         this.detach(id);
@@ -738,9 +800,26 @@ export class HomesteadScene {
       );
       changed = true;
     }
-    for (const t of builtTiles(h)) if (this.mountTile(t)) changed = true;
-    if (this.syncElbows(h)) changed = true;
+    for (const t of tiles) if (this.mountTile(t)) changed = true;
+    if (this.syncKitHomes(h)) changed = true;
     for (const studio of h.studios ?? []) if (this.mountStudio(studio)) changed = true;
+    if (changed || this.rainKey === undefined) {
+      const key = JSON.stringify([h.studios?.map(s=>[s.at,s.design]), h.tiles,
+        h.pieces.filter(p=>p.kind==='shelter').map(p=>p.at)]);
+      if (this.rainKey !== key) {
+        const climate = this.physics.climate;
+        climate.shelter = houseRain(h);
+        climate.shelter.drivenRain = p => {
+          if (climate.state.rain <= .01) return false;
+          for (const { home } of this.homes.values()) {
+            if (!home.design.kitPlan && inHome(home,p) &&
+                exposed(home,localFeet(home,p),homeLevel(home,p),climate.state)) return true;
+          }
+          return false;
+        };
+        this.rainKey = key;
+      }
+    }
     if (changed) this.physics.world.updateSceneQueries();
   }
 }

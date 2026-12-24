@@ -16,29 +16,87 @@ export function makeDraft(design: StudioDesign): Draft {
   return { design, items: Array.from({ length: design.floors }, (_, i) => arrange(design, i)).flat() };
 }
 export function parseDraft(raw: string): Draft | undefined {
-  if (raw.length > 16000) return;
+  if (raw.length > 65536) return;
   try {
     const v = JSON.parse(raw);
     if (
       v?.format !== 'wildark.home.1' ||
       !validDesign(v.design) ||
-      (!validLayout(v.design, v.items) && !validLayout(v.design, v.items, true))
+      (!validLayout(v.design, v.items) &&
+        (v.design.outline ||
+          v.design.dividers ||
+          v.design.stairMirror ||
+          v.design.stairInset ||
+          v.design.stairForward ||
+          !validLayout(v.design, v.items, true)))
     )
       return;
     // Retain only public parameters. Never accept a location, price or research flag.
     const d: StudioDesign = { ...preset() };
     for (const key of Object.keys(d) as (keyof StudioDesign)[]) Object.assign(d, { [key]: v.design[key] });
+    for (const key of [
+      'lighting',
+      'stairInset',
+      'stairForward',
+      'stairMirror',
+      'wallStyle',
+      'floorStyle',
+    ] as const) {
+      if (v.design[key] !== undefined) Object.assign(d, { [key]: v.design[key] });
+    }
+    const point = ({ x, z }: { x: number; z: number }) => ({ x, z });
+    const source: StudioDesign = v.design;
+    if (source.roomStyles)
+      d.roomStyles = source.roomStyles.map(({ level, room, wallStyle, floorStyle, purpose }) => ({
+        level,
+        room,
+        ...(purpose ? { purpose } : {}),
+        ...(floorStyle === undefined ? {} : { floorStyle }),
+        ...(wallStyle === undefined ? {} : { wallStyle }),
+      }));
+    if (source.hangings) d.hangings = structuredClone(source.hangings);
+    if (source.decor) d.decor = structuredClone(source.decor);
+    if (source.upperOutline) d.upperOutline = source.upperOutline.map(point);
+    if (source.exits) d.exits = source.exits.map(({ edge, at }) => ({ edge, at }));
+    if (source.entryWall) d.entryWall = { edge: source.entryWall.edge, at: source.entryWall.at };
+    if (source.entryX !== undefined) d.entryX = source.entryX;
+    if (source.windowPlan)
+      d.windowPlan = source.windowPlan.map(({ level, edge, at, width }) => ({ level, edge, at, width }));
+    if (source.balcony) d.balcony = source.balcony;
+    if (source.sideDecks)
+      d.sideDecks = source.sideDecks.map(({ side, depth, offset }) => ({ side, depth, offset }));
+    if (source.extraVoids) d.extraVoids = source.extraVoids.map(({ x, z, w, d }) => ({ x, z, w, d }));
+    if (source.atrium) {
+      const { x, z, w, d: depth } = source.atrium;
+      d.atrium = { x, z, w, d: depth };
+    }
+    if (source.outline) d.outline = source.outline.map(point);
+    if (source.dividers)
+      d.dividers = source.dividers.map(({ a, b, door, level, offset }) => ({
+        ...(offset === undefined ? {} : { offset }),
+        a: point(a),
+        b: point(b),
+        door,
+        level,
+      }));
     if (v.design.path) d.path = v.design.path;
     if (v.design.smooth !== undefined) d.smooth = v.design.smooth;
     return {
       design: d,
-      items: fitLegacyStairs(d, v.items).map(({ kind, x, z, turn, level }: Furnishing) => ({
-        kind,
-        x,
-        z,
-        turn,
-        level,
-      })),
+      items: fitLegacyStairs(d, v.items).map(
+        ({ kind, x, z, turn, angle, level, on, bundle, surface, beam }: Furnishing) => ({
+          ...(surface ? { surface: structuredClone(surface) } : {}),
+          ...(beam ? { beam: structuredClone(beam) } : {}),
+          ...(bundle === undefined ? {} : { bundle }),
+          ...(angle === undefined ? {} : { angle }),
+          ...(on === undefined ? {} : { on }),
+          kind,
+          x,
+          z,
+          turn,
+          level,
+        }),
+      ),
     };
   } catch {
     return;
@@ -56,6 +114,7 @@ export function alternatives(h: HomesteadState, d: StudioDesign) {
       next.windows = 1 + (seed % 3);
       next.roof = (['gable', 'flat', 'shed'] as const)[i % 3];
       if (needPlan(h, next) === 'shed') next.roof = 'gable';
+      if (next.outline) next.roof = 'flat';
     } else {
       next.path = Array.from({ length: 5 }, (_, j) => Math.round(Math.sin(j * 1.5 + i) * 6) / 4);
       next.smooth = i % 2 === 0;

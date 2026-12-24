@@ -134,6 +134,7 @@ export interface BatteryState {
   maxW: number;
   crankW: number;
   switchOn: boolean;
+  indoorJ?: number;
   totalCrankedJ: number;
   totalSpentJ: number;
   lastDrawW: number;
@@ -220,6 +221,7 @@ export interface RecoverySnapshot {
   diagnostics: DiagnosticEntry[];
   layoutFallbackUsed: boolean;
   factory?: FactoryState;
+  climate?: import('./climate').Climate;
   ecology?: EcologyState;
   homestead?: HomesteadState;
 }
@@ -241,6 +243,7 @@ export interface StepOptions {
   blocked?: boolean;
   powered?: boolean;
   raining?: boolean;
+  sheltered?: boolean;
 }
 
 export interface StepResult {

@@ -147,7 +147,7 @@ export class RabbitRig {
       wing.scale.x = Math.max(.001,m.glide*(1+.085*flare));
       wing.rotation.z = bank+s*(-.11+.05*sin(3.8*this.time)-.72*(1-m.glide)+.24*flare);
     }
-    p.staffGroup.visible = !down && m.curl < .94;
+    p.staffGroup.visible = !p.householdPose && !down && m.curl < .94;
     if (!down && !m.seated) this.grip.update(dt,turn,this.time);
     this.arc.update(m,p.staffGroup,p.castSocket,p.activePhase);
     this.wake.update(dt,p,this.sails,p.locomotion === 'riding' ? m.ride : m.glide);

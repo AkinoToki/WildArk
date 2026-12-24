@@ -188,7 +188,7 @@ export class AstraOperator {
       sail.scale.x = Math.max(.001,m.glide);
       sail.rotation.z = bank+s*(-.12+.05*sin(3.8*this.time)-.69*(1-m.glide));
     }
-    p.staffGroup.visible = !(down || rolling);
+    p.staffGroup.visible = !p.householdPose && !(down || rolling);
     if (p.staffGroup.visible && !m.seated) this.grip.update(dt,turn,this.time);
     this.arc.update(m,p.staffGroup,p.castSocket,p.activePhase);
     this.wake.update(dt,p,this.sails,ride ? m.ride : m.glide);

@@ -1,0 +1,204 @@
+.wa-studio {
+  position: relative;
+}
+.st-plan {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: grid;
+  min-height: 0;
+  grid-template-columns: inherit;
+  grid-template-rows: inherit;
+  color: white;
+  background: #16282b;
+}
+.st-plan button {
+  cursor: pointer;
+}
+.st-plan button:disabled {
+  cursor: default;
+  opacity: 0.42;
+}
+.fp-board {
+  background: radial-gradient(ellipse at center, #faf8eb, #dce6df);
+  color: #19393d;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  padding: clamp(9px, 2vw, 30px);
+  gap: 6px;
+}
+.fp-title,
+.fp-key {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.fp-title > div:first-child {
+  flex: 1;
+}
+.fp-title b {
+  font-size: clamp(16px, 2.1vw, 29px);
+  font-weight: 900;
+  display: block;
+}
+.fp-title small,
+.fp-key {
+  font: 600 12px var(--font-mono);
+  color: #456264;
+}
+.st-plan .fp-title button {
+  background: #234245;
+  color: #f9fff6;
+}
+.st-stair-preview {
+  display: block;
+  width: 100%;
+  height: 86px;
+  background: #122327;
+  margin-block: 8px;
+}
+.fp-key span:nth-child(2) {
+  color: #08786d;
+}
+.fp-key span:nth-child(3) {
+  color: #9b6215;
+}
+.fp-key output {
+  margin-left: auto;
+}
+.fp-board svg {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+  fill: #21464b;
+}
+.fp-board svg text {
+  font-size: 0.21px;
+  text-anchor: middle;
+  font-weight: 700;
+}
+.fp-prop {
+  stroke-width: 0.028;
+  stroke: #72898a;
+  fill: #78959250;
+}
+.fp-prop.mat {
+  stroke-dasharray: 0.09 0.05;
+  fill: #a7baba28;
+}
+.st-plan .st-section h3 {
+  flex: 1;
+}
+.st-plan .st-bottom .fp-invalid {
+  color: #ffad89;
+}
+.st-plan .st-section small {
+  line-height: 1.45;
+}
+.st-section .st-row.st-finish button {
+  font-size: 11px;
+  flex-direction: column;
+  gap: 3px;
+  padding: 5px;
+}
+.st-finish i {
+  width: 100%;
+  height: 10px;
+  border-radius: 1px;
+  box-shadow: 0 1px 1px #1113;
+}
+.st-finish b {
+  font-size: 12px;
+}
+.st-section .st-row button[data-st='plan'] {
+  color: #9ef3db;
+  background: #28504c;
+  border-color: #73c6a287;
+}
+@media (max-width: 810px) {
+  .fp-key,
+  .fp-title small {
+    font-size: 10px;
+  }
+  .fp-title button,
+  .st-plan .st-section .st-row button {
+    font-size: 11px;
+    padding: 5px;
+  }
+  .fp-key {
+    gap: 6px;
+  }
+}
+@media (max-width: 680px) {
+  .fp-board {
+    padding: 6px;
+    gap: 1px;
+  }
+  .fp-title small {
+    display: none;
+  }
+  .fp-key output {
+    display: none;
+  }
+  .fp-title button {
+    min-height: 26px;
+  }
+}
+.st-zones {
+  display: grid;
+  grid-template-columns: 38% 1fr;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 0;
+  background: #102226;
+  padding: 6px;
+}
+.st-zones svg {
+  width: 100%;
+  height: 80px;
+}
+.st-zones g {
+  cursor: pointer;
+}
+.st-zones g:hover {
+  fill: #ffeb39;
+}
+.st-zones text {
+  font: bold 0.68px sans-serif;
+  fill: #132c31;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+.st-zone-keys,
+.st-switches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 5px 0;
+}
+.wa-studio .st-zone-keys button,
+.wa-studio .st-switches button {
+  font-size: 12px;
+  min-width: 28px;
+  padding: 6px;
+}
+.wa-studio .st-zone-keys [aria-pressed='true'] {
+  background: #a2e7d1;
+  color: #162a2d;
+}
+.wa-studio .st-switches button {
+  color: #ffdda2;
+  flex: auto;
+}
+.st-scenes b {
+  font-size: 12px;
+}
+.wa-studio .st-plan .st-scroll .st-row button {
+  padding-inline: 5px;
+}

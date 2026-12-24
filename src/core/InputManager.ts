@@ -6,6 +6,8 @@ const AIM_RELEASE_GRACE_MS = 90;
 export interface InputSnapshot {
   /** Optional ground pace for assisted traversal. */
   walkSpeed?: number;
+  /** Local standing water, sampled before manual movement only. */
+  floorSlip?: number;
   moveX: number;
   moveZ: number;
   sprint: boolean;
@@ -27,6 +29,10 @@ export interface InputSnapshot {
   descendHeld: boolean;
   letGoPressed: boolean;
   interactPressed: boolean;
+  /** Capture modifiers at keydown, including a complete tap between two frames. */
+  withdrawPressed?: boolean;
+  inspectPressed?: boolean;
+  lockerStep?: number;
   buildPressed?: boolean;
   atlasPressed?: boolean;
   mineMapPressed?: boolean;
@@ -149,7 +155,7 @@ export class InputManager {
   private bindEvents(): void {
     window.addEventListener('keydown', (e) => {
       if (['ArrowLeft','ArrowRight'].includes(e.code) && (e.ctrlKey || e.altKey || e.metaKey)) return;
-      if (['Digit5','Numpad5','KeyL','KeyK','KeyI','KeyO','KeyU','KeyN','KeyB','KeyX','KeyZ','KeyP'].includes(e.code) && (e.repeat || e.ctrlKey || e.altKey || e.metaKey)) return;
+      if (['Slash','Digit5','Numpad5','KeyL','KeyK','KeyI','KeyO','KeyU','KeyN','KeyB','KeyX','KeyZ','KeyP'].includes(e.code) && (e.repeat || e.ctrlKey || e.altKey || e.metaKey)) return;
       // Handle the dialog in the keyboard gesture so the browser can restore pointer lock.
       if (e.code === 'KeyJ' && !e.ctrlKey && !e.altKey && !e.metaKey) {
         if (!e.repeat) this.onCodexPressed?.();
@@ -165,6 +171,7 @@ export class InputManager {
         if (this.pointerLocked || this.settings.pointer === 'free') this.tabMotion = { x: 0, y: 0 };
       }
       if (!this.keysDown.has(e.code)) {
+        if (e.code === 'KeyF' && e.shiftKey) this.keysPressed.add('Withdraw');
         this.keysPressed.add(e.code === 'KeyL' && e.shiftKey ? 'NetworkDesk' : e.code);
       }
       this.keysDown.add(e.code);
@@ -294,6 +301,9 @@ export class InputManager {
       descendHeld: this.keysDown.has('KeyC'),
       letGoPressed: this.keysPressed.has('KeyC'),
       interactPressed: this.keysPressed.has('KeyF'),
+      withdrawPressed: this.keysPressed.has('Withdraw'),
+      inspectPressed: this.keysPressed.has('Slash'),
+      lockerStep: Number(this.keysPressed.has('ArrowUp'))-Number(this.keysPressed.has('ArrowDown')),
       buildPressed: this.keysPressed.has('KeyI'),
       freightPressed: this.keysPressed.has('KeyL'),
       networkPressed: this.keysPressed.has('NetworkDesk'),

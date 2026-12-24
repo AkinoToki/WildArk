@@ -88,6 +88,10 @@ export class EnergyCircuit {
     this.sp[phase] = Math.min(this.maxSp, this.sp[phase] + Math.max(0, amount));
   }
 
+  public needsRefill() {
+    return PHASE_ORDER.some(id => this.sp[id] < this.maxSp);
+  }
+
   public refillAll(amount: number): void {
     for (const p of PHASE_ORDER) {
       this.refill(p, amount);

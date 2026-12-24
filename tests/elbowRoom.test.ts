@@ -145,7 +145,7 @@ describe('L-shaped interior mesh', () => {
         expect(hits(x, z)).toBe(roomContains(d, x, z));
       }
     }
-    const cut = d.kitPlan!.cut;
+    const cut = d.kitPlan!.cut!;
     expect(walls.some((w) => w.position.x === 0 && w.position.z === cut.z)).toBe(true);
     expect(walls.some((w) => w.position.z === 0 && w.position.x === cut.x)).toBe(true);
     expect(hits(cut.x, cut.z)).toBe(false);

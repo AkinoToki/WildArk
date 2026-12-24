@@ -1,3 +1,4 @@
+import {validIndustry} from './intertieLedger';
 import config from '../../../data/recovery/factory.json';
 import type { FactoryState, MachineKind, PlacedMachine } from './factory';
 import { isCellInBounds } from './factoryNetwork';
@@ -15,7 +16,7 @@ export function verifyFactoryConservation(factory: FactoryState): { ok: boolean;
     }
     const usedMl = (factory.stats.washedTailings + totals.chambers) * config.machines.wash.waterNeedMl;
     if (totals.waterBufferMl !== factory.waterBufferMl ||
-        totals.waterBufferMl + usedMl !== factory.storage.pumpedMl) errors.push('Water conservation mismatch');
+        totals.waterBufferMl + usedMl !== factory.storage.pumpedMl + (factory.intertie?.inMl ?? 0)) errors.push('Water conservation mismatch');
   }
   if (factory.stats.washedTailings * 2 !== factory.stats.washedConc) {
     errors.push('Wash co-product mismatch');
@@ -131,7 +132,7 @@ export function isValidFactory(value: unknown, unlocked: boolean): value is Fact
   if (!record(value)) return false;
   const f = value as FactoryState;
   const maxCells = config.gridWidth * config.gridHeight;
-  if (f.unlocked !== unlocked || !Array.isArray(f.machines) || f.machines.length > maxCells ||
+  if (!validIndustry(f) || f.unlocked !== unlocked || !Array.isArray(f.machines) || f.machines.length > maxCells ||
       !record(f.buffers) || !record(f.stats) || !record(f.diagnosis) ||
       typeof f.diagnosis.message !== 'string' || !diagnoses.includes(f.diagnosis.code) ||
       (f.diagnosis.targetMachineId !== undefined && typeof f.diagnosis.targetMachineId !== 'string') ||
