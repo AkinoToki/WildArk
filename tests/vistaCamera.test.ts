@@ -83,3 +83,14 @@ describe('highland compositions', () => {
     }
   });
 });
+
+it('keeps the north relay out of the lake preview sightline',async()=>{
+  const {relayBox}=await import('../src/recovery/sim/expedition');
+  for(const t of [0,21.5,64.5]){
+    const eye=new PerspectiveCamera(60,16/9,.1,320), actor=new Group();
+    frameVista(eye,actor,titleShots.lake,t);
+    eye.updateMatrixWorld();
+    const contact=actor.position.clone().set(relayBox.x,relayBox.y+1,relayBox.z).project(eye);
+    expect(Math.abs(contact.x-actor.position.clone().project(eye).x)).toBeGreaterThan(.22);
+  }
+});

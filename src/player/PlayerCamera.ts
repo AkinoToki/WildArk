@@ -6,7 +6,7 @@ import type { PlayerController } from './PlayerController';
 import type { Traversal } from './Traversal';
 
 type CameraSubject = Pick<PlayerController,
-  'yaw' | 'pitch' | 'position' | 'locomotion' | 'hp' | 'lockedTarget' | 'physics' | 'camera' | 'steadyCam'>;
+  'yaw' | 'pitch' | 'position' | 'locomotion' | 'hp' | 'lockedTarget' | 'physics' | 'camera' | 'steadyCam'> & { pixelOrbit?: boolean };
 
 /** Read mouse motion before movement, then resolve the follow camera after casting. */
 export class PlayerCamera {
@@ -79,10 +79,13 @@ export class PlayerCamera {
     const shoulderRight = aiming ? 1.15 : .35 - 1.45*frame;
     const heightOffset = (aiming ? 2.15 : 2.55 - .45 * this.room) - this.cameraDrop;
 
+    const tilt = !aiming && player.pixelOrbit && !player.lockedTarget
+      ? .54*(1-this.room)*(1-underground) : 0;
+    const orbit = Math.min(1.12, player.pitch+tilt);
     const camOffset = this.goal.set(
-      Math.sin(player.yaw) * Math.cos(player.pitch) * dist + Math.cos(player.yaw) * shoulderRight,
-      Math.sin(player.pitch) * dist + heightOffset,
-      Math.cos(player.yaw) * Math.cos(player.pitch) * dist - Math.sin(player.yaw) * shoulderRight
+      Math.sin(player.yaw) * Math.cos(orbit) * dist + Math.cos(player.yaw) * shoulderRight,
+      Math.sin(orbit) * dist + heightOffset,
+      Math.cos(player.yaw) * Math.cos(orbit) * dist - Math.sin(player.yaw) * shoulderRight
     );
 
     const anchor = this.follow(aiming, dt);

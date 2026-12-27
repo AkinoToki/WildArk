@@ -51,6 +51,7 @@ export class PlayerController {
   public yaw = 0; // radians (0 faces -Z North)
   public pitch = 0.08;
   public steadyCam = false;
+  public pixelOrbit = false;
   public activePhase: PhaseId = 'thermal';
   public locomotion: LocomotionState = 'grounded';
   public rollProgress = 0;

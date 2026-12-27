@@ -71,3 +71,11 @@
   .wa-glass { scroll-padding-top:80px; }
   .wa-glass header { position:sticky; top:-17px; padding-top:15px; margin-top:-15px; background:inherit; z-index:1; }
 }
+
+#wa-pixels {display:flex;align-items:center;justify-content:center;gap:5px}
+#wa-pixels[aria-pressed=true] {background:var(--yellow);color:var(--ink)}
+.wa-title.hidden ~ .wa-hud #wa-pixels span {display:none}
+@media(max-width:900px){#wa-pixels span{display:none}}
+@media(max-width:680px){.wa-title.hidden ~ .wa-hud #wa-pixels {display:none}}
+
+#wa-title:not(.hidden) ~ .wa-hud #wa-pixels.active { background:#ffec00; color:#191c1e; }

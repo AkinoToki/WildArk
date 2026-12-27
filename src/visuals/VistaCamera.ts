@@ -21,7 +21,7 @@ export const titleFrame: Frame = {
 export const titleShots = {
   field: titleFrame,
   east: {position:[69,5.25,42],target:[71,9.2,9],fov:55,traveller:[72,23,-.23]},
-  lake: {position:[-36.41,1.16,-12.3],target:[-44.09,4.56,-30.76],fov:56,traveller:[-37.5,-18.5,.64]},
+  lake: {position:[-39.06,1.16,-12.3],target:[-46.74,4.56,-30.76],fov:56,traveller:[-40.15,-18.5,.64]},
   astra: {position:[-28.7,1.12,30],target:[-8.71,4.84,30.54],fov:54,traveller:[-23.03,31.65,-1.07]},
 } as const satisfies Record<string,Frame>;
 

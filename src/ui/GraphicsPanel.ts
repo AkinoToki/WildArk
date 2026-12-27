@@ -5,6 +5,7 @@ const quality = '<option value="1">精细</option><option value="0">轻量</opti
 
 export function graphicsHint(key: keyof GraphicsSettings, s: GraphicsSettings) {
   switch (key) {
+    case 'pixels': return '角色与近景道具分层绘制。俯瞰档抬高户外视角，瞄准时回到肩后。像素画风保留 GI+ 倒影，以描边代替柔光。';
     case 'resolution': return s.resolution === 'auto'
       ? `自动调整渲染精度，目标为 ${s.fps === 30 ? 30 : 60} FPS。`
       : s.resolution === 'native' ? '原生分辨率跟随屏幕像素密度。' : '固定渲染高度，宽度随窗口比例变化。';
@@ -25,6 +26,7 @@ export class GraphicsPanel {
   private readonly panel = document.createElement('dialog');
   private readonly meter = document.createElement('output');
   private readonly trigger: HTMLButtonElement;
+  private readonly pixels: HTMLButtonElement;
   private readonly gi: HTMLButtonElement;
   private readonly selects: HTMLSelectElement[];
   private fullscreenButtons: HTMLButtonElement[];
@@ -35,6 +37,7 @@ export class GraphicsPanel {
               private readonly isTitle: () => boolean, apply: () => void, supportsGi: boolean) {
     const { panel, meter } = this;
     this.trigger = root.querySelector('#wa-fx')!;
+    this.pixels = root.querySelector('#wa-pixels')!;
     this.gi = root.querySelector('#wa-gi-btn')!;
     panel.id = 'wa-fx-panel';
     panel.className = 'wa-glass';
@@ -42,7 +45,11 @@ export class GraphicsPanel {
     panel.innerHTML = `
       <header><div><small>PRTS / GRAPHICS</small><h2 id="wa-graphics-label">画质设置</h2></div>
         <button type="button" data-close aria-label="关闭画质设置" autofocus>×</button></header>
-      <section><h3><small>01 / DISPLAY</small>显示</h3>
+      <section class="wa-camera"><h3><small>01 / DISPLAY</small>显示</h3>
+        <label>画面风格<select data-key="pixels" id="wa-pixel-mode">
+          <option value="off">原画</option><option value="fine">堆叠 · 精细</option>
+          <option value="bold">堆叠 · 粗粒</option><option value="table">堆叠 · 俯瞰</option>
+        </select></label>
         <label>渲染分辨率<select data-key="resolution" id="wa-resolution">
           <option value="auto">自动 · 目标 60 FPS</option><option value="720">720p</option>
           <option value="1080">1080p</option><option value="native">原生分辨率</option>
@@ -93,6 +100,12 @@ export class GraphicsPanel {
       saveGraphics(settings);
       this.sync();
     };
+    let last: Exclude<GraphicsSettings['pixels'],'off'> = settings.pixels==='off'?'table':settings.pixels;
+    this.pixels.onclick = () => {
+      if(settings.pixels==='off') settings.pixels=last;
+      else {last=settings.pixels;settings.pixels='off';}
+      commit();
+    };
     this.gi.onclick = () => { settings.gi = !settings.gi; commit(); };
     reset.onclick = () => { Object.assign(settings, defaults); commit(); describe('resolution'); };
     for (const select of this.selects) {
@@ -131,6 +144,9 @@ export class GraphicsPanel {
 
   private sync() {
     const { settings, gi } = this;
+    this.pixels.classList.toggle('active',settings.pixels!=='off');
+    this.pixels.setAttribute('aria-pressed',String(settings.pixels!=='off'));
+    this.pixels.title=settings.pixels==='off'?'切换堆叠像素 · G 调整风格':'切回原画 · G 调整风格';
     gi.classList.toggle('active', settings.gi);
     gi.setAttribute('aria-pressed', String(settings.gi));
     for (const select of this.selects) {

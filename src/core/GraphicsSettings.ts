@@ -1,4 +1,5 @@
 export type GraphicsSettings = {
+  pixels: 'off' | 'fine' | 'bold' | 'table';
   resolution: 'auto' | '720' | '1080' | 'native';
   fps: 0 | 30 | 60 | 90 | 120;
   gi: boolean;
@@ -14,7 +15,7 @@ const storageKey = 'wildark.graphics.v1';
 
 export function defaultGraphics(lowPower: boolean, reducedMotion: boolean): GraphicsSettings {
   return {
-    resolution: 'auto', fps: 0, gi: false, high: !lowPower, clouds: true,
+    pixels: 'off', resolution: 'auto', fps: 0, gi: false, high: !lowPower, clouds: true,
     motion: reducedMotion ? 0 : 1, fov: 60, steady: false, pointer: 'context',
   };
 }
@@ -27,6 +28,7 @@ export function loadGraphics(defaults: GraphicsSettings): GraphicsSettings {
     const read = <K extends keyof GraphicsSettings>(key: K, choices: GraphicsSettings[K][]) => {
       if (choices.includes(data[key])) settings[key] = data[key];
     };
+    read('pixels', ['off', 'fine', 'bold', 'table']);
     read('resolution', ['auto', '720', '1080', 'native']);
     read('fps', [0, 30, 60, 90, 120]);
     read('motion', [0, .5, 1]);

@@ -41,3 +41,14 @@ it('validates the public entry, manifest and lazy bytes under the repository pat
   stale = true;
   await expect(verify(dir,'https://pages.invalid/WildArk/')).rejects.toThrow(/vfx.js/);
 });
+
+it('keeps the public title and diagnostic revision aligned with the release manifest', async () => {
+  await sample();
+  const {version} = JSON.parse(await readFile(join(dir,'release-manifest.json'),'utf8'));
+  const html = await readFile(new URL('../index.html',import.meta.url),'utf8');
+  const desk = await readFile(new URL('../src/ui/TitleDesk.ts',import.meta.url),'utf8');
+  expect(html).toContain('<title>WildArk '+version+' ');
+  expect(html).toContain("'WildArk "+version+" / '");
+  expect(desk).toContain('class="wa-version">'+version+'</b>');
+  expect(desk).toContain(version+' · 存档与恢复');
+});

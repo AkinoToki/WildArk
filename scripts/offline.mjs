@@ -85,4 +85,8 @@ for (const [pattern, tag] of [
 if (/<(?:link rel="(?:stylesheet|modulepreload)"|script[^>]+src=)/.test(html)) {
   throw new Error('Offline build requires a single JS and CSS entry.');
 }
+if (process.argv.includes('--stack')) {
+  html = html.replace('<html lang="zh-CN">', '<html lang="zh-CN" data-stack>')
+    .replace('<title>WildArk ', '<title>WildArk · 堆叠像素 / ');
+}
 await writeFile(new URL('WildArk.html', dir), html);

@@ -8,7 +8,7 @@ describe('graphics preferences', () => {
 
   it('keeps GI opt-in, independently choosing light FX and reduced motion defaults', () => {
     expect(defaultGraphics(false, false)).toEqual({
-      resolution: 'auto', fps: 0, gi: false, high: true, clouds: true,
+      pixels: 'off', resolution: 'auto', fps: 0, gi: false, high: true, clouds: true,
       motion: 1, fov: 60, steady: false, pointer: 'context',
     });
     expect(defaultGraphics(true, true)).toMatchObject({ high: false, clouds: true, motion: 0 });
@@ -20,7 +20,7 @@ describe('graphics preferences', () => {
     vi.stubGlobal('localStorage', { getItem: store.get.bind(store), setItem: store.set.bind(store) });
     const defaults = defaultGraphics(false, false);
     const changed: GraphicsSettings = {
-      resolution: '1080', fps: 90, gi: true, high: false, clouds: false, motion: .5, fov: 72, steady: true, pointer: 'free',
+      pixels: 'off', resolution: '1080', fps: 90, gi: true, high: false, clouds: false, motion: .5, fov: 72, steady: true, pointer: 'free',
     };
     saveGraphics(changed);
     expect(loadGraphics(defaults)).toEqual(changed);

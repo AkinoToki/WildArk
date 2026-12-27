@@ -41,6 +41,7 @@ import { ValleyPlants } from './visuals/ValleyPlants';
 import { FloorCover } from './visuals/FloorCover';
 import { GrassFire } from './visuals/GrassFire';
 import * as THREE from 'three';
+import { StackPass } from './visuals/StackPass';
 import { ContactShade } from './visuals/ContactShade';
 import { MineAperture } from './visuals/MineAperture';
 import { createRuinBelt } from './visuals/RuinBelt';
@@ -109,7 +110,9 @@ async function bootstrap(): Promise<void> {
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   startup.bind(renderer);
   const defaults = defaultGraphics(navigator.hardwareConcurrency <= 4, matchMedia('(prefers-reduced-motion: reduce)').matches);
+  if (document.documentElement.hasAttribute('data-stack')) defaults.pixels='table';
   const settings = loadGraphics(defaults);
+  if (location.hash === '#stack') settings.pixels='table';
   const supportsGi = renderer.extensions.has('EXT_color_buffer_float');
   if (!supportsGi) settings.gi = false;
   const scale = new RenderScale();
@@ -128,6 +131,7 @@ async function bootstrap(): Promise<void> {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 320);
 
+  let stack: StackPass | undefined;
   let bloom: HighlightBloom | undefined;
   let fringe: SpeedFringe | undefined;
   let painted = false;
@@ -165,7 +169,10 @@ async function bootstrap(): Promise<void> {
     const covered = recovery?.bridge.getCaveObjects() && aperture.enclosed(view);
     if (covered) aperture.hide(view.position.x>70 && view.position.y< -3);
     try {
-      if (bloom) {
+      if(settings.pixels!=='off'){
+        if (bloom) water.reflection.capture(renderer,scene,view);
+        (stack??=new StackPass(supportsGi)).render(renderer,scene,view,player.group,settings.pixels==='bold');
+      } else if (bloom) {
         water.reflection.capture(renderer, scene, view);
         bloom.render(renderer, scene, view, atmosphere.sunLight, speed);
       } else {
@@ -535,6 +542,8 @@ async function bootstrap(): Promise<void> {
     effects?.setQuality(highEffects);
     feedback.motion = settings.motion;
     player.steadyCam = settings.steady;
+    player.pixelOrbit = settings.pixels==='table';
+    if(settings.pixels==='off' && stack){stack.dispose();stack=undefined;}
     physics.particleLimit = highEffects ? 640 : 192;
     foliage.wind.setQuality(highEffects);
     atmosphere.setCloudDetail(settings.clouds);

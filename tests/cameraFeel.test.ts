@@ -171,3 +171,22 @@ it('copies only fast direct frames and releases a resized framebuffer', () => {
   fringe.dispose();
   expect(freed).toBe(2);
 });
+
+describe('stacked diorama orbit',()=>{
+  it('raises the free camera without changing pitch, aimed framing or the mine boom',()=>{
+    function pose(pixelOrbit:boolean,aim:boolean,height=0){
+      const {player,camera}=fixture();
+      player.pixelOrbit=pixelOrbit;
+      player.position.y=height;
+      const sweep=vi.fn();
+      const follow=new PlayerCamera(player,{constrainCamera:sweep});
+      follow.update(aim,1);
+      expect(sweep).toHaveBeenCalledOnce();
+      expect(player.pitch).toBe(0);
+      return camera.position;
+    }
+    expect(pose(true,false).y).toBeGreaterThan(pose(false,false).y+3);
+    expect(pose(true,true)).toEqual(pose(false,true));
+    expect(pose(true,false,-10)).toEqual(pose(false,false,-10));
+  });
+});

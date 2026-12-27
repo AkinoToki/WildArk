@@ -98,6 +98,18 @@ def play(browser, route,visit=None):
         if visit:
             visit(page,route,start,tap,wait,click,move,pos,save,shot)
         elif not route:
+            loc('#wa-deploy-btn:enabled').wait_for()
+            # Exercise the public controls in the built file, before writing a world.
+            style=loc('#wa-pixel-mode')
+            toggle=loc('#wa-pixels')
+            initial=style.input_value()
+            toggle.evaluate('el=>el.click()')
+            wait(3)
+            assert toggle.get_attribute('aria-pressed')==str(initial=='off').lower()
+            toggle.evaluate('el=>el.click()')
+            wait(3)
+            assert style.input_value()==initial
+            print('Pixel display round-trip',initial)
             start('deploy')
             assert 'WASD 移动' in loc('body').inner_text()
             move([['W',20]])
