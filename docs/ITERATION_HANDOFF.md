@@ -1,3 +1,24 @@
+# WildArk 主线围读 V2 · 阿米娅篇
+
+2026-12-28。按项目设定，PRISM 的人物身份为罗德岛的阿米娅。围读本及剧情署名统一用阿米娅。分支 design/amiya-last-run 继承前一版剧情稿，主干基线 65c1635。改动仅限 docs 内部编剧材料、围读工具与测试，不更改线上游戏、按键、资源或存档。
+
+- [创作与实装说明](narrative/Direction.md) 含剧透。本版重写三张签名、撤退点名与第五格。术师阿米娅的身份和性格取材于公开档案，旧城经历为原创同人设定。R41–R44 未实装。
+- 从仓库根目录用 `python -B docs/narrative/build.py output` 生成 WildArk-Amiya-V2.html 和 WildArk-Amiya-V2-Script.md。用 `python -B docs/narrative/smoke.py output/WildArk-Amiya-V2.html /path/to/chromium` 在安装 Python Playwright 的环境复测。
+- 剧情图校验、三条完整断网围读路线、16 篇短章、回退与三档宽度通过。主干原有 333 个文件 1746 项测试、网页和离线构建通过。沿用原大分包警告。
+
+---
+
+# WildArk 迭代交接 · 《末班车还没到》围读 V1
+
+2026-12-28。以 origin/main 的 65c1635 为基线，在 design/r41-r44-story 独立整理。仅为编剧与任务提案，不改动 R40.1 的运行代码、文案、存档或发布。未合入主干。
+
+- [编剧与任务设计稿](narrative/Direction.md) 含剧透。R41 至 R44 依次为首趟、交接、补给与排班。正式接入需等推车、部署与独立队友等功能有可验证状态。当天先勘测桥洞死角、车道和窗边视线。
+- 在仓库根目录运行 `python -B docs/narrative/build.py /tmp/last-run`，生成可断网阅读的独立 HTML 与全分支 Markdown。脚本仅使用 Python 标准库。运行 `python -B docs/narrative/check.py` 验证剧情图。另有可选浏览器回归 `python -B docs/narrative/smoke.py /tmp/last-run/WildArk-LastRun.html /path/to/chromium`，依赖 Python Playwright。
+- LastRun.wa 为主线，Byways.wa 为短章。UTF-8 文本，空行分隔场景。标题依次以竖线分隔编号、章节（短章省略）、地点和标题。正文行前的 ?条件 或 ?!条件 过滤上下文，全角竖线分隔说话人，感叹号标记围读注解，> 选项以半角竖线分隔文案、下一场与记忆。仅用试读预设，不能替代物理或存档判定。
+- 通过 30 个主线场景、16 篇沿途短章的结构检查。离线浏览器跑通三条路径和回退、全短章翻阅，验证 375、768、1280 宽度。原项目 333 文件 / 1746 项回归通过，Web 和单文件离线构建通过，沿用大分包警告。正式版任务、实景站位和连携效果未测试。
+
+---
+
 # WildArk 迭代交接 · R40.1 完整性核对
 
 2026-12-28。从 `origin/main` 的 `83226cb` 建立补发分支。R40 备份 1006 个跟踪文件与该主干一致。像素实验的四次提交来自同一基线，恢复后 1011 个文件与 `47a0460` 的源码快照一致。合入范围包括像素切片、渲染合成、俯瞰跟随、设置、寒湖预览、离线预设与测试。备份的原实验记录保留在下方。

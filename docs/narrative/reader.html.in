@@ -1,0 +1,102 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>末班车还没到 · WildArk 阿米娅篇</title>
+<style>
+*{box-sizing:border-box}body{--ink:#152f32;--muted:#496467;--gold:#ffd263;--paper:#f6f4ea;--serif:"Noto Serif CJK SC","Songti SC",SimSun,serif;font:15px/1.65 system-ui,"Microsoft YaHei",sans-serif;background:#dfe5dd;color:var(--ink);margin:0}summary{cursor:pointer;font-weight:600}button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;padding:0;text-align:left}button:focus-visible,input:focus-visible{outline:3px solid #c57030;outline-offset:3px}button:disabled{opacity:.38;cursor:auto}button:not(:disabled):hover{color:#bb5422}main,header>div{max-width:1170px;margin:auto}header{background:#112b2e;color:#f5f3e7;border-top:4px solid var(--gold)}header>div,nav,.row{display:flex;align-items:center;justify-content:space-between;gap:14px}header>div{height:58px;padding:0 28px}nav{gap:25px}nav button{font-weight:650;padding:16px 0;border-bottom:3px solid transparent;color:#c2d2ca}nav button[aria-current=true],nav button:not(:disabled):hover{color:var(--gold);border-color:var(--gold)}small,.mono{font:650 12px/1.65 Consolas,monospace;letter-spacing:.1em}.logo{font:bold italic 21px system-ui;letter-spacing:-1px}.logo i{color:var(--gold);margin-right:9px}.logo span{font:12px system-ui;opacity:.68;letter-spacing:.08em;margin-left:14px}main{margin:24px auto 0;width:94%}.sky{height:188px;isolation:isolate;position:relative;background:#163438;color:#faf7e9;overflow:hidden}.sky svg{position:absolute;width:100%;height:100%;inset:0;z-index:-1}.sky .caption{padding:28px 4%}.sky small{color:#ffd36c}h1,h2,h3,p{margin:0}h1{font:750 clamp(31px,4vw,47px)/1.4 var(--serif);letter-spacing:.07em;margin:8px 0}h2:focus{outline:none}h2{font:720 30px/1.5 var(--serif);margin:10px 0 21px;letter-spacing:.06em}h3{font-size:17px}.caption p{font-size:14px;color:#dce8d9}.grid{display:grid;grid-template-columns:minmax(0,1fr) 306px;align-items:start;gap:20px;padding:20px 0}article{background:var(--paper);padding:32px clamp(24px,4vw,55px) 42px;box-shadow:0 4px 22px #233b3310}.meta{font-size:13px;font-weight:600;color:#486762;display:flex;gap:14px;align-items:center}.meta b{background:#1b4140;color:#fff;font:650 13px/1.5 monospace;padding:4px 10px}#body{font:17px/1.98 var(--serif);letter-spacing:.025em}#body p{margin:15px 0}#body .talk{display:grid;grid-template-columns:5.9em 1fr;align-items:baseline;margin:11px 0}#body .talk b{font:650 15px system-ui;color:#16635b;letter-spacing:.06em}#body .talk[data-speaker=禾穗] b{color:#a35322}#body .talk[data-speaker=铆钉] b{color:#415e7b}#body .talk[data-speaker=管理员] b{color:#705385}#body .talk[data-speaker=阿米娅] b{color:#155681}#body .note,.note{font:14px/1.7 system-ui;color:var(--muted);border-left:3px solid #d8ae51;padding:8px 12px;margin:18px 0;background:#ecece2}.option{display:flex;align-items:center;gap:16px;width:100%;padding:12px 16px;background:#e2ebe2;font-weight:600;margin:8px 0;border-left:3px solid #2b695f}.option:hover,.primary{background:var(--gold);color:#173638!important;border-color:#93692c}.option kbd{font:13px monospace;padding:1px 5px;border:1px solid #66807b}.option:after{content:'→';margin-left:auto}.smallbtn{padding:5px 0;color:#44625d;font-weight:600;font-size:14px}.footer{margin-top:25px;padding-top:15px;border-top:1px solid #c6cfc2}aside{display:grid;gap:16px}.paper{padding:21px 22px;background:#f7f4e9}.ticket{border-top:6px solid #ffcb58;position:relative}.stub{padding-bottom:13px;margin-bottom:12px;border-bottom:2px dotted #a7b8aa}.ticket h3{font-size:20px;margin:2px 0}.ticket small{color:#46716d}.ticket p,aside p{color:var(--muted);font-size:14px;margin:8px 0}.list button{display:block;width:100%;border-bottom:1px solid #d1d9ce;padding:9px 0;color:#43655e;font-size:14px}.list b{color:#233f3c}.list button[aria-current=true]{font-weight:bold;color:#a45124}.list{margin-top:8px;max-height:330px;overflow:auto}.dark{background:#254748;color:#f5f4e6}.dark p{color:#d3e3d9}.dark button{color:#ffd466}.marks{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0}.marks span{font-size:12px;background:#e0e6da;padding:2px 7px}.marks span.on{background:#21534e;color:white}footer{font-size:12px;color:#52706a;padding-bottom:28px}dialog{padding:26px;border:0;background:#f7f5ea;color:#1b3535;width:min(480px,95%)}dialog::backdrop{background:#101f22a6}.checks{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:22px 0}label{cursor:pointer}input{accent-color:#115e53;margin-right:6px}.hide{display:none!important}.plain{background:#264d48;color:white;padding:8px 14px}.plain:hover{color:#ffe282!important}dialog p{font-size:14px;margin:9px 0}#body.big{font-size:20px}#jump{display:none}
+@media(max-width:890px){.grid{grid-template-columns:minmax(0,1fr) 240px;gap:12px}.paper{padding:16px}.logo span{display:none}.sky .caption{background:linear-gradient(90deg,#163539dd,transparent)}}
+@media(max-width:720px){header>div{padding:0 13px;height:50px}nav{gap:14px}nav button{font-size:14px;padding:12px 0}.logo{font-size:17px}.logo i{margin-right:4px}main{margin-top:10px;width:96%}.sky{height:144px}.sky .caption{padding:18px 17px}.sky .caption p{font-size:12px}.grid{display:block;padding:10px 0}aside{margin-top:14px;gap:10px}article{padding:20px 17px}.meta{font-size:12px;gap:9px}#body{font-size:16px}#body .talk{grid-template-columns:5.3em 1fr}.row{gap:10px}.option{font-size:14px;gap:10px;padding:10px}.checks{gap:9px;font-size:14px}h2{font-size:25px;margin-bottom:15px}#jump{display:block}.sky svg{width:142%;left:-42%}.sky .caption{background:linear-gradient(90deg,#143338ef,transparent 94%)}}
+</style>
+<header><div><div class="logo"><i>◢</i>WILDARK<span>FIELD ARCHIVE　／　阿米娅篇 02</span></div><nav><button id="story">主线</button><button id="extra">沿途短章</button><button id="setup">同行设定</button></nav></div></header>
+<main><div class="sky">
+<svg viewBox="0 0 1170 188" aria-hidden="true" preserveAspectRatio="xMidYMid slice">
+<defs><linearGradient id="haze" x2="0" y2="1"><stop stop-color="#497175"/><stop offset=".76" stop-color="#f4c180"/><stop offset="1" stop-color="#ffdc9a"/></linearGradient>
+<linearGradient id="fade"><stop stop-color="#163438"/><stop offset=".28" stop-color="#163438"/><stop offset=".72" stop-color="#163438" stop-opacity="0"/></linearGradient>
+<pattern width="26" height="22" id="win" patternUnits="userSpaceOnUse"><rect x="3" y="3" width="17" height="13" fill="#142f33"/><path d="M5 14v-6h6v6" fill="#67807a"/></pattern>
+<pattern id="rail" patternUnits="userSpaceOnUse" width="19" height="19"><path d="M1 0v19" stroke="#263f41" stroke-width="2"/></pattern>
+<radialGradient id="glow"><stop stop-color="#ffd16b" stop-opacity=".8"/><stop offset="1" stop-color="#ffad35" stop-opacity="0"/></radialGradient></defs>
+<path fill="url(#haze)" d="M0 0H1170V188H0Z"/><circle cx="808" cy="87" r="38" fill="#ffe3a0"/>
+<path fill="#cfd6b4" opacity=".4" d="M611 46l150-5 33 5H611m87 24 178-2 45 2zm79 12 211 6H714Z"/>
+<path fill="#69817a" d="M280 160V49h231v15h40v-20h30V30h15v42h35v-7h24v19h29v12h38v32h38v-18h8V94h15v21h48v12h28V72h22V22h36v45h27V43h61v117Z"/>
+<path fill="#405f5c" d="M354 185V12h210v74h27v19h23V64h18v27h28v25h56v-10h6v12h29v26h87v-13h38V91h22v-6h23V58h54v130Z"/>
+<path d="M0 100H632l24 7 28-1 14 12-34-2-19 8H0M690 110l13 3m-38 8 20-3" fill="#243f40" stroke="#243f40"/>
+<path fill="#213e3f" d="M479 103h152v26h-11l-20 18v41h-24v-47l-30-18h-67ZM981 8h106V0h99v188H952V57h29Z"/>
+<path fill="url(#win)" d="M1001 0h183v132h-183Z"/><path fill="#fab95c" d="M1096 51h14v8h-14Zm26 0h14v8h-14ZM1016 71h13v8h-13Zm80-64h14v8h-14Z"/>
+<path d="M490 85h181v15H490Z" fill="url(#rail)"/><path d="M486 89H670m-2 9 21 5M1045-9Q911 122 722 18M670-7Q862 118 1132 0M841 0V83" fill="none" stroke="#263e40" stroke-width="1.3"/>
+<path d="M774 50q8-1 9 4 4-6 12-4M744 31q7-2 11 4 5-7 11-7" fill="none" stroke="#263e40" stroke-width="1.7"/>
+<path fill="#193737" d="M0 166l538-44 52 43 67-14 34 8 21-3 20 13 56-5 27 3 155-28 206-7v56H0Z"/>
+<g fill="#203e3b"><circle cx="928" cy="81" r="20"/><circle cx="955" cy="75" r="25"/><circle cx="976" cy="39" r="12"/><circle cx="969" cy="87" r="19"/><circle cx="908" cy="95" r="12"/><circle cx="621" cy="88" r="16"/><circle cx="641" cy="85" r="8"/><circle cx="594" cy="84" r="19"/></g>
+<path fill="#173234" d="M897 94h183v66H897ZM887 92h193v9H885Z"/><path fill="#efaa52" d="M910 112h68v35h-68Zm82 0h22v46h-22Z"/><path d="M933 112v36m22-36v36m-45-25h68m25-11v46" stroke="#36463d" stroke-width="3"/>
+<path fill="#ffc95b" d="M905 101h114l12 12H895Z"/><circle fill="url(#glow)" cx="947" cy="136" r="59"/>
+<path d="M835 171v-69h15v5m-4 0h12m-24 20h-14v8h14m-66 21h50v8h-50zm2 13a5 5 0 1 0 10 0 5 5 0 1 0-10 0m32 0a5 5 0 1 0 10 0 5 5 0 1 0-10 0M715 178l159-6" fill="#1b3331" stroke="#1b3331" stroke-width="3"/>
+<path d="M766 154h49l11-8M769 156v-9m21 10v-10m19 9v-9" stroke="#233934" stroke-width="2" fill="none"/>
+<g fill="#ffe89a"><circle cx="850" cy="110" r="4"/><circle cx="769" cy="146" r="3"/><circle cx="790" cy="146" r="3"/><circle cx="809" cy="146" r="3"/></g><circle fill="url(#glow)" cx="850" cy="111" r="25"/><path d="M0 0h1170v188H0Z" fill="url(#fade)"/>
+</svg>
+<div class="caption"><small>01　/　旧城夜班　　R41 — R44</small><h1>末班车还没到</h1><p>阿米娅　／　罗德岛　·　非官方同人围读本</p></div></div>
+<div class="grid"><article id="page"><div class="row"><div class="meta"><b id="chapter"></b><span id="place"></span></div><button class="smallbtn" id="font" title="切换字号">Aa</button></div><h2 id="title" tabindex="-1"></h2><div id="body"></div><div id="options"></div><div class="footer row"><button id="back" class="smallbtn">← 回到上一步</button><button id="jump" class="smallbtn">目录 ↓</button><button id="restart" class="smallbtn">重新围读</button></div></article>
+<aside><div class="paper ticket"><div class="stub"><small>OLD TOWN　／　往返票</small><h3 id="journey"></h3><div class="marks" id="marks"></div></div><small id="idx"></small><div class="list" id="path"></div></div>
+<div class="paper dark"><h3 id="crew">阿米娅的旅途</h3><p id="who"></p><button id="pref">调整经历 ↗</button></div><div class="paper"><small>围读说明</small><p>你将为阿米娅作出选择。独立剧本，不访问游戏存档。选项用于预演不同玩法的剧情结果。返回已读页可以改选。</p><p>按数字键选项，← 回退。仅在当前页面保留进度。</p></div></aside></div>
+<footer>WildArk　／　MAIN STORY V2　 ·　独立文本原型　 ·　新剧情尚未发布至游戏</footer></main>
+<dialog id="prefs"><form method="dialog"><div class="row"><h3>带着哪些经历出发？</h3><button value="cancel" aria-label="关闭">✕</button></div><p>预设一条可能的路线。点击“首次外勤”会清空勾选，阿米娅始终在场，其余角色依经历出现。</p><div class="checks" id="checks"></div><p>应用会从序幕重新开始，不会改动游戏。</p><div class="row"><button type="button" id="none">首次外勤</button><button type="button" id="all">全部经历</button><button class="plain" value="ok">应用并开始</button></div></form></dialog>
+<script>
+const {main,side,prefs}=__WILDARK_STORY__
+const $=id=>document.getElementById(id)
+let setup=new Set(['guide','east','home']),trail=[['pro','']],extra=false,card=0
+const keys=Object.keys(side)
+const add=(node,tag,content,cls='')=>{const a=document.createElement(tag);a.className=cls;a.textContent=content;node.append(a);return a}
+function read(scroll=true){
+ const flags=new Set([...setup,...trail.map(x=>x[1])])
+ const id=trail.at(-1)[0],data=extra?side[keys[card]]:main[id]
+ const head=data.head
+ $('chapter').textContent=extra?'短章 '+String(card+1).padStart(2,'0'):head[0]
+ $('place').textContent=head.at(-2);$('title').textContent=head.at(-1)
+ for(const el of ['body','path','marks','options'])$(el).replaceChildren()
+ $('story').setAttribute('aria-current',String(!extra));$('extra').setAttribute('aria-current',String(extra))
+ let n=0
+ for(const [cond,role,txt,to,flag] of data.lines){
+  if(cond&&flags.has(cond.replace('!',''))===cond.startsWith('!'))continue
+  if(role==='>'){
+   const b=add($('options'),'button','','option')
+   add(b,'kbd',++n);add(b,'span',txt)
+   b.onclick=()=>{trail.push([to,flag]);read()}
+  }else if(role==='!'){
+   const note=add($('body'),'details','','note');add(note,'summary',extra?'实装条件':'围读提示');add(note,'div',txt)
+  }else if(role){
+   const p=add($('body'),'p','','talk');p.dataset.speaker=role;add(p,'b',role);add(p,'span',txt)
+  }else add($('body'),'p',txt)
+ }
+ $('journey').textContent=extra?'沿途短章':id==='end'?'明天见':'树庭东街　⇄　旧站台'
+ if(extra||id==='end'){
+   const more=extra&&card<keys.length-1
+   const next=add($('options'),'button',more?'下一篇 · '+side[keys[card+1]].head[1]:extra?'回到主线':'翻开沿途短章','option primary')
+   next.onclick=()=>{if(more)card++;else{extra=!extra;card=0}read()}
+ }
+ if(!extra)for(const x of ['R41','R42','R43','R44'])add($('marks'),'span',x,trail.some(([k])=>main[k].head[0].startsWith(x))?'on':'')
+ else add($('marks'),'span','含创作批注')
+ $('idx').textContent=extra?'全 16 篇 · 可自由翻阅':'已读 '+trail.length+' 段 · 点选回退'
+ ;(extra?keys:trail.map(x=>x[0])).forEach((k,i)=>{
+  const b=add($('path'),'button',String(i+1).padStart(2,'0')+'　'+(extra?side:main)[k].head.at(-1))
+  b.setAttribute('aria-current',String(i===(extra?card:trail.length-1)))
+  b.onclick=()=>{if(extra)card=i;else trail.length=i+1;read()}
+ })
+ const list=$('path');if(!extra)list.scrollTop=list.scrollHeight
+ $('back').disabled=!extra&&trail.length<2
+ $('back').textContent=extra?(card?'← 上一篇':'← 回主线'):'← 回到上一步'
+ $('who').textContent=[...setup].map(k=>prefs[k]).join('　·　')||'阿米娅单独出发'
+ if(scroll){$('title').focus({preventScroll:true});window.scrollTo(0,Math.max(0,$('page').getBoundingClientRect().top+window.scrollY-12))}
+}
+for(const [k,v] of Object.entries(prefs)){const label=add($('checks'),'label','');const cb=add(label,'input',''); cb.type='checkbox';cb.value=k;label.append(v)}
+const checkboxes=Array.from($('checks').querySelectorAll('input'))
+$('setup').onclick=$('pref').onclick=()=>{checkboxes.forEach(c=>c.checked=setup.has(c.value));$('prefs').returnValue='';$('prefs').showModal()}
+$('all').onclick=()=>checkboxes.forEach(c=>c.checked=true)
+$('none').onclick=()=>checkboxes.forEach(c=>c.checked=false)
+$('prefs').onclose=()=>{if($('prefs').returnValue==='ok'){setup=new Set(checkboxes.filter(c=>c.checked).map(c=>c.value));reset()}}
+function reset(){trail=[['pro','']];extra=false;card=0;read(false);scrollTo(0,0)}
+$('restart').onclick=()=>{if(trail.length===1||confirm('从序幕重读？当前路线将清空。'))reset()}
+$('back').onclick=()=>{if(extra){if(card)card--;else extra=false}else if(trail.length>1)trail.pop();read()}
+$('story').onclick=()=>{extra=false;read()};$('extra').onclick=()=>{extra=true;read()}
+$('jump').onclick=()=>$('journey').scrollIntoView()
+$('font').onclick=()=>$('body').classList.toggle('big')
+document.addEventListener('keydown',e=>{if($('prefs').open||e.altKey||e.ctrlKey||e.metaKey||e.repeat)return
+ if(e.key==='ArrowLeft')$('back').click()
+ if(/^[1-9]$/.test(e.key))$('options').children[Number(e.key)-1]?.click()})
+read(false)
+</script></html>
