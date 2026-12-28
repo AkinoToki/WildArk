@@ -110,14 +110,15 @@ const TIME_LABELS: Record<TimeOfDayMode, string> = {
 async function bootstrap(): Promise<void> {
   const app = document.getElementById('app')!;
 
-  // Start with direct rendering. No offscreen targets or PMREM before GI+.
+  // Pixel targets are allocated on first draw. GI+ remains opt-in.
   startup.stage('graphics');
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   startup.bind(renderer);
   const defaults = defaultGraphics(navigator.hardwareConcurrency <= 4, matchMedia('(prefers-reduced-motion: reduce)').matches);
-  if (document.documentElement.hasAttribute('data-stack')) defaults.pixels='table';
   const settings = loadGraphics(defaults);
+  const preferredPixels = settings.pixels;
   if (location.hash === '#stack') settings.pixels='table';
+  if (location.hash === '#original') settings.pixels='off';
   const supportsGi = renderer.extensions.has('EXT_color_buffer_float');
   if (!supportsGi) settings.gi = false;
   const scale = new RenderScale();
@@ -574,7 +575,7 @@ async function bootstrap(): Promise<void> {
   const graphics = new GraphicsPanel(app, settings, defaults, () => hud.isTitleVisible(), () => {
     applyGraphics();
     sound.playUiSwitch();
-  }, supportsGi);
+  }, supportsGi, preferredPixels);
   applyGraphics();
 
   // Wire UI interactions

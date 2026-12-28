@@ -100,13 +100,28 @@ export function sliceSurface(source: T.BufferGeometry, resolution: number) {
  * original meshes are never permanently changed. Repeated props share a bake. */
 export class PixelLayers {
   private readonly cache=new Map<T.BufferGeometry,T.BufferGeometry|null>();
-  private swaps:[T.Mesh,T.BufferGeometry][]=[];
+  private readonly meshes:T.Mesh[]=[];
+  private readonly sources:T.BufferGeometry[]=[];
+  private readonly center=new T.Vector3();
+  private readonly frustum=new T.Frustum();
+  private readonly projectionView=new T.Matrix4();
+  // Prop meshes come and go during construction. Release their baked copies
+  // and return the vertex budget without waiting for a display mode switch.
+  private readonly release=({target}: {target:T.BufferGeometry})=>{
+    target.removeEventListener('dispose',this.release);
+    const baked=this.cache.get(target);
+    this.cache.delete(target);
+    if(baked){
+      if(!baked.attributes.skinIndex)this.vertices-=baked.attributes.position.count;
+      baked.dispose();
+    }
+  };
   private vertices=0;
   draw(scene:T.Scene,player:T.Group,view:T.Camera,render:()=>void){
     let budget=2;
-    const center=new T.Vector3();
+    const {center,frustum,projectionView}=this;
     view.updateMatrixWorld();
-    const frustum=new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(view.projectionMatrix,view.matrixWorldInverse));
+    frustum.setFromProjectionMatrix(projectionView.multiplyMatrices(view.projectionMatrix,view.matrixWorldInverse));
     const swap=(obj:T.Object3D)=>{
       if(!(obj instanceof T.Mesh)||obj instanceof T.InstancedMesh||obj.morphTargetInfluences?.length)return;
       const g:T.BufferGeometry=obj.geometry;
@@ -127,9 +142,10 @@ export class PixelLayers {
         baked=sliceSurface(g,skin?54:26)??null;
         if(baked&&!skin)this.vertices+=baked.attributes.position.count;
         this.cache.set(g,baked);
+        g.addEventListener('dispose',this.release);
       }
       if(!baked)return;
-      this.swaps.push([obj,g]);
+      this.meshes.push(obj);this.sources.push(g);
       obj.geometry=baked;
     };
     try{
@@ -137,12 +153,12 @@ export class PixelLayers {
       scene.traverseVisible(o=>{if(!(o instanceof T.SkinnedMesh))swap(o);});
       render();
     }finally{
-      for(const [obj,g] of this.swaps)obj.geometry=g;
-      this.swaps.length=0;
+      for(let i=0;i<this.meshes.length;i++)this.meshes[i].geometry=this.sources[i];
+      this.meshes.length=this.sources.length=0;
     }
   }
   dispose(){
-    for(const g of this.cache.values())g?.dispose();
-    this.cache.clear();this.vertices=0;
+    for(const target of this.cache.keys())this.release({target});
+    this.vertices=0;
   }
 }

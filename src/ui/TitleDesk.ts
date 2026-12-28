@@ -78,7 +78,7 @@ export class TitleDesk {
           <path fill="currentColor" d="M0 30 14 4l4 7L8 30zm11 0L26 2l12 28h-8l-5-13-7 13z"/>
           <path fill="#ffdf00" d="M21 30l4-7 3 7z"/>
         </svg>
-        <span>PRTS <i></i> FIELD LAB</span><b class="wa-version">R45</b>
+        <span>PRTS <i></i> FIELD LAB</span><b class="wa-version">R45.1</b>
       </div>
       <section class="wa-title-panel" aria-label="选择模式">
         <h1 class="wa-logo" aria-label="WildArk">${wordmark}</h1>
@@ -179,7 +179,7 @@ export class TitleDesk {
     const modal = document.createElement('dialog');
     modal.className='wa-glass wa-save-info';
     modal.setAttribute('aria-labelledby','wa-save-heading');
-    modal.innerHTML=`<header><h2 id="wa-save-heading">R45 · 存档与恢复</h2><button autofocus aria-label="关闭">×</button></header>
+    modal.innerHTML=`<header><h2 id="wa-save-heading">R45.1 · 存档与恢复</h2><button autofocus aria-label="关闭">×</button></header>
       <p></p>
       <dl><dt>本局野外</dt><dd>Backspace 或刷新会重置散件、战斗和角色位置。倒地按 N 可保留本局进度复归。</dd>
       <dt>长期纪录</dt><dd>实验发现、点亮过的信标、手记和挑战纪录保存在本机。</dd>

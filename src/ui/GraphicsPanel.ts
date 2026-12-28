@@ -34,7 +34,7 @@ export class GraphicsPanel {
   get open() { return this.panel.open; }
 
   constructor(root: HTMLElement, private readonly settings: GraphicsSettings, defaults: GraphicsSettings,
-              private readonly isTitle: () => boolean, apply: () => void, supportsGi: boolean) {
+              private readonly isTitle: () => boolean, apply: () => void, supportsGi: boolean, preferredPixels = settings.pixels) {
     const { panel, meter } = this;
     this.trigger = root.querySelector('#wa-fx')!;
     this.pixels = root.querySelector('#wa-pixels')!;
@@ -48,7 +48,7 @@ export class GraphicsPanel {
       <section class="wa-camera"><h3><small>01 / DISPLAY</small>显示</h3>
         <label>画面风格<select data-key="pixels" id="wa-pixel-mode">
           <option value="off">原画</option><option value="fine">堆叠 · 精细</option>
-          <option value="bold">堆叠 · 粗粒</option><option value="table">堆叠 · 俯瞰</option>
+          <option value="bold">堆叠 · 粗粒</option><option value="table">堆叠 · 俯瞰（默认）</option>
         </select></label>
         <label>渲染分辨率<select data-key="resolution" id="wa-resolution">
           <option value="auto">自动 · 目标 60 FPS</option><option value="720">720p</option>
@@ -95,19 +95,24 @@ export class GraphicsPanel {
     };
     describe('resolution');
     panel.onclose = () => describe('resolution');
-    const commit = () => {
+    const commit = (styleChanged=false) => {
+      // A manual style choice supersedes the preview link on subsequent reloads.
+      if (styleChanged && (location.hash==='#stack' || location.hash==='#original')) {
+        try { history.replaceState(history.state, '', location.href.split('#')[0]); } catch { /* file:// */ }
+      }
       apply();
-      saveGraphics(settings);
+      if (styleChanged) preferredPixels=settings.pixels;
+      saveGraphics({ ...settings, pixels:preferredPixels });
       this.sync();
     };
     let last: Exclude<GraphicsSettings['pixels'],'off'> = settings.pixels==='off'?'table':settings.pixels;
     this.pixels.onclick = () => {
       if(settings.pixels==='off') settings.pixels=last;
       else {last=settings.pixels;settings.pixels='off';}
-      commit();
+      commit(true);
     };
     this.gi.onclick = () => { settings.gi = !settings.gi; commit(); };
-    reset.onclick = () => { Object.assign(settings, defaults); commit(); describe('resolution'); };
+    reset.onclick = () => { Object.assign(settings, defaults); last='table'; commit(true); describe('resolution'); };
     for (const select of this.selects) {
       const key = select.dataset.key as keyof GraphicsSettings;
       select.onfocus = select.onpointerenter = () => describe(key);
@@ -115,7 +120,8 @@ export class GraphicsPanel {
         const current = settings[key];
         Object.assign(settings, { [key]: typeof current === 'boolean' ? select.value === '1'
           : typeof current === 'number' ? Number(select.value) : select.value });
-        commit();
+        if (key==='pixels' && settings.pixels!=='off') last=settings.pixels;
+        commit(key==='pixels');
         describe(key);
       };
     }
@@ -146,7 +152,8 @@ export class GraphicsPanel {
     const { settings, gi } = this;
     this.pixels.classList.toggle('active',settings.pixels!=='off');
     this.pixels.setAttribute('aria-pressed',String(settings.pixels!=='off'));
-    this.pixels.title=settings.pixels==='off'?'切换堆叠像素 · G 调整风格':'切回原画 · G 调整风格';
+    const style={off:'原画',table:'堆叠 · 俯瞰',fine:'堆叠 · 精细',bold:'堆叠 · 粗粒'}[settings.pixels];
+    this.pixels.title=style+' · '+(settings.pixels==='off'?'切换堆叠像素':'切回原画')+' · G 调整风格';
     gi.classList.toggle('active', settings.gi);
     gi.setAttribute('aria-pressed', String(settings.gi));
     for (const select of this.selects) {

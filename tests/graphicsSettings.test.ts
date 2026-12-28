@@ -8,10 +8,10 @@ describe('graphics preferences', () => {
 
   it('keeps GI opt-in, independently choosing light FX and reduced motion defaults', () => {
     expect(defaultGraphics(false, false)).toEqual({
-      pixels: 'off', resolution: 'auto', fps: 0, gi: false, high: true, clouds: true,
+      pixels: 'table', resolution: 'auto', fps: 0, gi: false, high: true, clouds: true,
       motion: 1, fov: 60, steady: false, pointer: 'context',
     });
-    expect(defaultGraphics(true, true)).toMatchObject({ high: false, clouds: true, motion: 0 });
+    expect(defaultGraphics(true, true)).toMatchObject({ pixels: 'table', high: false, clouds: true, motion: 0 });
     expect(defaultGraphics(false, true)).toMatchObject({ high: true, motion: 0 });
   });
 
@@ -26,7 +26,7 @@ describe('graphics preferences', () => {
     expect(loadGraphics(defaults)).toEqual(changed);
     const [key] = store.keys();
     store.set(key, JSON.stringify({ ...changed, resolution: 720, fps: '30', gi: 1, pointer: 'unknown', fov: 100, extra: 'unrelated' }));
-    expect(loadGraphics(defaults)).toEqual({ ...defaults, high: false, clouds: false, motion: .5, steady: true });
+    expect(loadGraphics(defaults)).toEqual({ ...defaults, pixels: 'off', high: false, clouds: false, motion: .5, steady: true });
     expect(defaults).toEqual(defaultGraphics(false, false));
     for (const raw of ['{', 'null', '[]', '"auto"']) {
       store.set(key, raw);

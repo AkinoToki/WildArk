@@ -6,6 +6,12 @@
 
 ---
 
+## R45.1 · 堆叠像素俯瞰
+
+[普通入口](https://akinotoki.github.io/WildArk/)首次进入默认「堆叠 · 俯瞰」，已保存的画风继续生效。标题右上「像素」可以切回原画。按 G，在「显示 → 画面风格」选择原画、精细、粗粒或俯瞰。进入户外后镜头抬高，按住右键瞄准时回到肩后。
+
+可用[俯瞰预览](https://akinotoki.github.io/WildArk/#stack)和[原画预览](https://akinotoki.github.io/WildArk/#original)对比。单独打开预览不会改写已有偏好。
+
 ## R45 · 暖窗开市
 
 新玩家选择「开始旅程」，按 Enter 从统一终端进入主线。老玩家可继续原有世界。点亮暖窗后，依次体验首趟护车、次班接应、居民轮班和收工站。完成三项旧城工程后即可经营早餐摊。
@@ -27,10 +33,6 @@
 ## R41 · 末班车还没到
 
 新档可从高原去寒湖，也可随时按 Enter 进入统一终端，收听阿米娅与禾穗的通讯。点亮旧城暖窗后，在西侧候车牌按 F 发车。详见[试玩指南](docs/PLAY_R41.md)、[本地记录与盲测](docs/STUDY_R41.md)和[迭代交接](docs/ITERATION_HANDOFF.md)。
-
-## R40.1 · 堆叠像素
-
-[普通入口](https://akinotoki.github.io/WildArk/)默认沿用原画，新玩家也可从[堆叠俯瞰入口](https://akinotoki.github.io/WildArk/#stack)开始。标题右上「像素」切换画风，进入游戏按 G 可选精细、粗粒或俯瞰。瞄准时恢复肩后视角。详见[迭代交接](docs/ITERATION_HANDOFF.md)。
 
 ## R37–R40 · 冰岸回电、南风塔与住宅图纸
 

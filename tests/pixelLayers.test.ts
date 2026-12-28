@@ -39,3 +39,24 @@ it('reuses a shared paint stack, restores both meshes after throws, and frees GP
   expect(a.geometry).toBe(g);expect(b.geometry).toBe(g);
   layers.dispose();expect(freed).toBe(true);
 });
+
+it('evicts a removed prop once and bakes a fresh stack if the geometry returns',()=>{
+  const scene=new T.Scene(),layers=new PixelLayers(),source=new T.BoxGeometry();
+  const n=source.attributes.position.count;
+  source.setAttribute('paintFinish',new T.Float32BufferAttribute(new Float32Array(n),1));
+  source.setAttribute('color',new T.Float32BufferAttribute(new Float32Array(3*n),3));
+  const mesh=new T.Mesh(source),seen=new Set<T.BufferGeometry>();
+  scene.add(mesh);
+  let releases=0;
+  function draw(){
+    layers.draw(scene,new T.Group(),new T.PerspectiveCamera(),()=>{
+      if(!seen.has(mesh.geometry))mesh.geometry.addEventListener('dispose',()=>releases++);
+      seen.add(mesh.geometry);
+    });
+    expect(mesh.geometry).toBe(source);
+  }
+  draw();draw();expect(seen.size).toBe(1);
+  source.dispose();expect(releases).toBe(1);
+  draw();expect(seen.size).toBe(2);
+  layers.dispose();source.dispose();expect(releases).toBe(2);
+});

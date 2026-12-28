@@ -103,6 +103,7 @@ def play(browser, route,visit=None):
             style=loc('#wa-pixel-mode')
             toggle=loc('#wa-pixels')
             initial=style.input_value()
+            assert initial=='table' and toggle.get_attribute('aria-pressed')=='true'
             toggle.evaluate('el=>el.click()')
             wait(3)
             assert toggle.get_attribute('aria-pressed')==str(initial=='off').lower()

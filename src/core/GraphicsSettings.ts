@@ -15,7 +15,7 @@ const storageKey = 'wildark.graphics.v1';
 
 export function defaultGraphics(lowPower: boolean, reducedMotion: boolean): GraphicsSettings {
   return {
-    pixels: 'off', resolution: 'auto', fps: 0, gi: false, high: !lowPower, clouds: true,
+    pixels: 'table', resolution: 'auto', fps: 0, gi: false, high: !lowPower, clouds: true,
     motion: reducedMotion ? 0 : 1, fov: 60, steady: false, pointer: 'context',
   };
 }
