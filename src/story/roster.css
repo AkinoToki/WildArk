@@ -1,0 +1,24 @@
+#wa-reading:has(.wa-roster){width:min(640px,95vw);padding:18px 22px}
+#wa-reading:has(.wa-roster) h2{font-size:21px;margin:0 0 12px}
+.wa-roster{font-size:14px}
+.wa-roster div{display:grid;grid-template-columns:1fr repeat(3,1.28fr);align-items:center;gap:5px;margin-bottom:6px}
+#wa-reading .wa-roster b{padding:0;font-size:13px}
+#wa-reading .wa-roster button{font-size:13px;padding:7px 3px;min-height:37px}
+#wa-reading .wa-roster button[aria-pressed=true]{background:#194d49;color:#bcfff1;border-color:#6ed6c3}
+#wa-reading .wa-roster button:disabled{opacity:.44}
+#wa-reading .wa-roster p{margin:7px 0;color:#c6d9e1}
+.wa-roster div.wa-roster-stock{display:flex;gap:20px;color:#a6e9df;padding:9px;background:#081a20;border-left:3px solid #ffda65}
+@media(max-width:490px),(max-height:510px){
+ #wa-reading:has(.wa-roster){padding:10px}
+ #wa-reading .wa-roster,#wa-reading .wa-roster b,#wa-reading .wa-roster button{font-size:12px}
+ .wa-roster div{grid-template-columns:54px repeat(3,1fr);gap:3px}
+ #wa-reading:has(.wa-roster) footer button{font-size:13px;padding:7px}
+}
+.wa-civic ol{display:flex;gap:4px;padding:0;list-style:none}
+.wa-civic li{flex:1;text-align:center;background:#0e202b;padding:9px 2px;color:#a3b9c7;border-top:2px solid #536874}
+.wa-civic .done{background:#193e40;color:#a6e9df;border-color:#7fe9d1}
+.wa-civic .now{background:#403928;color:#ffdf88;border-color:#ffda65}
+#wa-reading .wa-civic>button{margin:3px;padding-inline:10px;color:#a6e9df}
+#wa-reading .wa-market>button{background:#163938;border-color:#4b827f}
+#wa-reading .wa-market>button:hover{background:#235551}
+#wa-reading .wa-market li:nth-child(2){color:#ffdf88;border-color:#ffd562;background:#453b27}

@@ -3,6 +3,7 @@ import { pollPlates,vent } from '../sim/ember';
 import { MineNavigator } from './MineRoute';
 import { mineCount,minePowered,resetMinePower } from '../sim/mineCircuit';
 import { mineStop,nextMineGoal,excerpts,ending,bridgeStatus } from './MineGuide';
+import { readyIn, freightLeft } from '../sim/roster';
 import { bottleCapacity } from '../sim/homestead';
 import { ShoreChannel } from './ShoreChannel';
 import chemistry from '../../../data/chemistry_rules.json';
@@ -227,6 +228,8 @@ export class RecoveryController {
         this.accumulatorMs -= TICK_MS;
         // Sample before the tick so the last frame of a harvest or buff is persisted.
         if (this.state.ecology && isEcologyActive(this.state.ecology)) this.dirty = true;
+        const rota=this.state.roster;
+        if(rota&&(readyIn(rota,this.state.header.tick)||freightLeft(rota,this.state.header.tick)))this.dirty=true;
         const home = this.state.homestead;
         if (
           home &&

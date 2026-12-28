@@ -1,3 +1,4 @@
+import {passing} from './StreetWalk';
 import { nearbyResident, shift, StreetNeighbors } from './Neighbors';
 import { requests, remaining } from '../sim/neighborhood';
 import { breakfast, sleepThrough } from '../sim/neighborhood';
@@ -124,6 +125,7 @@ export class FieldCamps {
   private readonly status = document.createElement('div');
   private readonly pin = document.createElement('div');
   private tick = -1;
+  escortingRivet=false;
   private readonly neighbors:StreetNeighbors;
   private readonly traffic: NetworkTraffic;
   private readonly watch = new FlightWatch();
@@ -184,7 +186,7 @@ export class FieldCamps {
   }
   sync(force = false, dt = 0) {
     const h = this.desk.h;
-    this.neighbors?.update(this.controller.state,this.player.position,this.controller.inTrial);
+    this.neighbors?.update(this.controller.state,this.player.position,this.controller.inTrial,this.escortingRivet);
     this.traffic.update(this.controller.state, dt, this.player.position, this.desk.followed);
     this.drones.update(h, dt, this.player.position);
     this.ecosystem.update(h, dt, this.player.position);
@@ -700,10 +702,16 @@ export class FieldCamps {
           }
         } else if(!this.controller.inTrial) {
           const k=nearbyResident(this.controller.state,feet);
-          if(k){
+          if(k&&!(k==='repair'&&this.escortingRivet)){
             const a=shift(this.controller.state,k);
             this.prompt('F　交谈 · '+requests[k].person+'　/　'+a.activity,a.line);
             if(pressed)this.desk.openNeighborhood(k);
+          }else{
+            const other=passing(this.controller.state,feet);
+            if(other){
+              this.prompt('F　交谈 · '+other.name+'　/　'+other.activity,other.line);
+              if(pressed)this.log(other.name+' · '+other.line);
+            }
           }
         }
       }

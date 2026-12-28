@@ -5,8 +5,11 @@ import { TitleDesk } from '../src/ui/TitleDesk';
 function setup(withMine = false) {
   const doc = Object.assign(new EventTarget(), {
     body: {}, activeElement: {} as object,
-    getElementById: () => ({querySelector: () => ({}), remove() {}}),
-    createElement: () => ({querySelector: () => ({querySelector: () => ({})}), setAttribute() {}}),
+    getElementById: () => ({querySelector: () => ({}), remove() {}, append() {}, dataset:{previous:'0'}}),
+    createElement: () => ({
+      querySelector: () => ({querySelector: () => ({})}), setAttribute() {}, classList:{toggle() {}},
+      disabled:true, onclick() {}, click() { if (!this.disabled) this.onclick(); },
+    }),
   });
   doc.activeElement = doc.body;
   vi.stubGlobal('document',doc);
@@ -22,7 +25,7 @@ function setup(withMine = false) {
   const classes = new Set<string>();
   const title = {
     classList:{contains:(id:string) => classes.has(id)}, insertAdjacentHTML() {}, querySelectorAll: () => rows,
-    querySelector: () => ({querySelectorAll: () => buttons}),
+    querySelector: () => ({querySelectorAll: () => buttons, before() {}, append() {}}),
   };
   const root = {
     append() {}, modal:false,
@@ -120,5 +123,27 @@ describe('live destination previews', () => {
     expect(start).toHaveBeenCalledExactlyOnceWith('lake');
     classes.add('hidden');
     expect(press('ArrowDown')).toBe(false);
+  });
+});
+
+
+describe('journey, resume and free play',() => {
+  it.each([false,true])('keeps the default launch separate from sandbox and all six original shortcuts, hasSave=%s', hasProgress => {
+    const {desk,buttons,press,start,doc}=setup(true);
+    desk.bindProgress({state:{rewards:{}},store:{hasProgress}} as Parameters<TitleDesk['bindProgress']>[0]);
+    press('Enter');
+    expect(start).not.toHaveBeenCalled();
+    desk.complete();
+    press('Enter');
+    expect(start).toHaveBeenCalledExactlyOnceWith(hasProgress ? 'recovery' : 'field');
+    expect(desk.launchMode).toBe(hasProgress ? 'continue' : 'journey');
+    press('ArrowDown');
+    expect(doc.activeElement).toBe(buttons[0]);
+    buttons[0].click();
+    expect(start).toHaveBeenLastCalledWith('field');
+    expect(desk.launchMode).toBe('sandbox');
+    buttons[2].click();
+    expect(start).toHaveBeenLastCalledWith('east');
+    expect(desk.launchMode).toBe('chapter');
   });
 });

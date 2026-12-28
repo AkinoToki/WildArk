@@ -23,9 +23,13 @@ export class EnergyCircuit {
     this.resonanceCoreUnlocked = this.amplified = false;
   }
 
-  public collectCore(allBeacons: boolean): void {
+  public restoreCore(amplified: boolean): void {
     this.resonanceCoreUnlocked = true;
-    this.amplified ||= allBeacons;
+    this.amplified = amplified;
+  }
+
+  public collectCore(allBeacons: boolean): void {
+    this.restoreCore(this.amplified || allBeacons);
     this.resetAll();
   }
   private timeSinceSpend: Record<PhaseId, number>;

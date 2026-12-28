@@ -443,6 +443,12 @@ export class SandboxArena {
     this.industry.animate(dt, titleVisible);
   }
 
+  public hideCollectedCore() {
+    if (this.resonanceCoreMesh) this.resonanceCoreMesh.visible = false;
+    const marker = this.landmarks.find(mark => mark.id === 'sky');
+    if (marker) marker.refreshed = false;
+  }
+
   public updateBeacons(rift: boolean, lake: boolean, tower: boolean): void {
     for (const mark of this.landmarks) {
       if (mark.id === 'golf') mark.complete = rift;
@@ -474,9 +480,7 @@ export class SandboxArena {
       this.resonanceCoreMesh.rotation.y += 1.4 * dt;
       this.resonanceCoreMesh.rotation.x += 0.8 * dt;
       if (this.resonanceCorePos.distanceTo(playerPos) < 2.6) {
-        this.resonanceCoreMesh.visible = false;
-        const marker = this.landmarks.find(mark => mark.id === 'sky');
-        if (marker) marker.refreshed = false;
+        this.hideCollectedCore();
         onCollectResonanceCore();
       }
     }

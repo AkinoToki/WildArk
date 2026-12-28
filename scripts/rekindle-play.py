@@ -110,7 +110,7 @@ def play(browser, route,visit=None):
             wait(3)
             assert style.input_value()==initial
             print('Pixel display round-trip',initial)
-            start('deploy')
+            start('journey')
             assert 'WASD 移动' in loc('body').inner_text()
             move([['W',20]])
             tap('2')
@@ -222,10 +222,161 @@ def play(browser, route,visit=None):
         print(loc('body').inner_text()[-650:])
         raise
     finally:context.close()
+def check_ticket(page,route,start,tap,wait,click,move,pos,save,shot):
+    """Import a legacy world through the normal desk rather than seeding browser storage."""
+    loc=page.locator
+    start('recovery')
+    tap('f')
+    click('[data-action=tab_save]')
+    loc('[data-ref=io-box]').fill(Path('.review/FirstTrip-v1.json').read_text())
+    click('[data-action=import_json]')
+    print('preview',loc('[data-ref=summary]').inner_text())
+    click('[data-action=apply_json]')
+    data=save()
+    assert data['lastRun']['stage']=='arrived' and 'secondRun' not in data
+    def reopen():
+        page.reload(wait_until='domcontentloaded')
+        start('east')
+        tap('Enter')
+        click('[data-terminal=story]')
+    def option(text):
+        click('#wa-reading button:has-text("'+text+'")')
+    reopen()
+    option('下一趟')
+    option('追踪次班候车牌')
+    assert '候车牌' in loc('#wa-night-shift').inner_text()
+    assert save()['lastRun']==data['lastRun'] and save()['secondRun']=={'stage':'ready','partner':'solo'}
+    reopen()
+    assert '从队尾看' in loc('#wa-reading h2').inner_text()
+    option('追踪次班候车牌')
+    tap('Enter')
+    click('[data-terminal=study]')
+    assert '默认关闭' in loc('#wa-reading').inner_text()
+    print('offline R41 import, second shift, reload and privacy passed')
+
+def check_roster(page,route,start,tap,wait,click,move,pos,save,shot):
+    loc=page.locator
+    start('recovery')
+    tap('f')
+    click('[data-action=tab_save]')
+    market='--market' in sys.argv
+    after='--district' in sys.argv or market
+    last='--clockout' in sys.argv or after
+    sample='Market' if market else 'District' if after else 'Clockout' if last else 'Workshop'
+    loc('[data-ref=io-box]').fill(Path('.review/'+sample+'-v1.json').read_text())
+    click('[data-action=import_json]')
+    print('preview',loc('[data-ref=summary]').inner_text())
+    click('[data-action=apply_json]')
+    old=save()
+    assert old['secondRun']['stage']=='closed' and ('roster' in old)==last
+    def option(text):click('#wa-reading button:has-text("'+text+'")')
+    def story():
+        tap('Enter')
+        click('[data-terminal=story]')
+    def east():
+        page.reload(wait_until='domcontentloaded')
+        start('east')
+    east()
+    if market:
+        assert old['district']['built']==3 and 'market' not in old['homestead']['neighbors']
+        story()
+        option('早餐摊')
+        option('订三锅')
+        option('再发 · 07')
+        data=save()
+        assert data['homestead']['neighbors']['market']['queued']==3
+        assert len(data['homestead']['distribution']['routes'])==3
+        east()
+        story()
+        option('早餐摊')
+        option('撤销待开')
+        data=save()
+        assert data['homestead']['neighbors']['market']['queued']==0
+        assert data['clockout']==old['clockout'] and not data['district']['enabled']
+        print('R45 market, existing line, reload and cancellation passed')
+        return
+    if after:
+        assert old['clockout']['tomorrow']=='seat' and 'district' not in old
+        story()
+        option('旧城复苏')
+        option('开启自主排班')
+        option('同意领用')
+        option('调拨 · 07 检修院')
+        net=save()['homestead']['distribution']
+        assert net['routes'][0]['to']=='post:street' and net['routes'][0]['item']=='wood'
+        option('暂停排班')
+        east()
+        story()
+        option('旧城复苏')
+        d=save()['district']
+        assert d['approved'] and not d['enabled'] and d['work']==0
+        assert save()['clockout']==old['clockout']
+        print('R44 offline district, first dispatch, pause and reload passed')
+        return
+    if last:
+        assert 'clockout' not in old
+        story()
+        option('收工站')
+        option('提前取餐')
+        option('安排最后一班')
+        option('确认排班')
+        data=save()
+        assert data['clockout']['supper']=='bread' and data['roster']['stage']=='booked'
+        east()
+        story()
+        option('撤班改排')
+        current=save()
+        assert current['clockout']==data['clockout'] and current['roster']['stage']=='draft'
+        assert current['lastRun']==old['lastRun'] and current['homestead']['neighbors']['shifts']==1
+        assert current['homestead']['distribution']['stores']==old['homestead']['distribution']['stores']
+        print('R43 offline import, bread, reload and cancellation passed')
+        return
+    tap('Enter')
+    click('[data-terminal=home]')
+    click('[data-book=redeem]')
+    assert save()['homestead']['neighbors']['redeemed']==1
+    tap('Escape')
+    story()
+    option('旧城排班')
+    option('打开排班表')
+    click('[aria-label="领料方式 东巷挡板"]')
+    option('发货 ·')
+    option('确认出库')
+    data=save()
+    def spent(s):
+        transfers=s['homestead']['ledger']['transfers']
+        return [transfers[k]-old['homestead']['ledger']['transfers'][k] for k in ['fe','roadBrick']]
+    assert spent(data)==[1,1] and data['roster']['kits']==1
+    assert '在途' in loc('#wa-reading').inner_text()
+    print('crate dispatched',data['roster'])
+    stamp=data['roster']['shipped']
+    east()
+    story()
+    assert '在途' in loc('#wa-reading').inner_text()
+    assert save()['roster']['shipped']==stamp and spent(save())==[1,1]
+    print('reload in transit, ticket unchanged')
+    option('返回世界等货')
+    page.wait_for_function("""start=>{const k='wildark.recovery.v1.';
+        const slot=JSON.parse(localStorage[k+'meta']).activeSlot;
+        return JSON.parse(localStorage[k+'slot'+slot]).snapshot.header.tick>=start+120;}""",arg=stamp)
+    story()
+    assert '挡板已签收' in loc('#wa-reading').inner_text()
+    option('确认排班')
+    booked=save()
+    assert booked['roster']['meal'] and booked['roster']['stage']=='booked'
+    assert booked['secondRun']==old['secondRun'] and spent(booked)==[1,1]
+    east()
+    story()
+    option('撤班改排')
+    assert spent(save())==[1,1] and save()['roster']['shipped']==stamp
+    print('R42 offline import, residential credit, in-flight reload, receipt, hot meal and cancellation passed')
+
 with sync_playwright() as pw:
     browser=pw.chromium.launch(executable_path=os.getenv('CHROMIUM') or None,
         args=['--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-dev-shm-usage'])
-    if '--neighbors' in sys.argv:
+    if any(k in sys.argv for k in ('--roster','--clockout','--district','--market')):play(browser,None,check_roster)
+    elif '--tickets' in sys.argv:play(browser,None,check_ticket)
+    elif '--neighbors' in sys.argv:
         from house_visit import visit
         for area in ('home','street','build','after'):
             if '--area' not in sys.argv or area==sys.argv[sys.argv.index('--area')+1]:

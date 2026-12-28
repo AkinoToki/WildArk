@@ -124,6 +124,13 @@ export class EastLine {
   step(trail:WhaleTrail,dt:number,player:PlayerController) {
     return trail.step(dt,player,this.machines.burner.state,this.machines.cooler.state);
   }
+  restoreGarden() {
+    const soil = this.soil.state;
+    soil.isScorched = false;
+    soil.traits.delete('Scorched');
+    soil.traits.add('Flammable');
+    soil.traits.add('Regrowable');
+  }
   observe(book:Letters) {return book.observe(this.soil);}
   update(book:Letters,trail:WhaleTrail,time:number,dt:number,daylight:number,rain:number,
     view:T.PerspectiveCamera,tracking:Tracking|null) {

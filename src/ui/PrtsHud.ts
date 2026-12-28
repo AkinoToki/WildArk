@@ -15,7 +15,7 @@ const movement = {grounded:'地面', crouching:'蹲行', rolling:'翻滚', airbo
   gliding:'滑翔', climbing:'攀爬', riding:'御杖', dodging:'闪避'};
 
 export function actionHint(state: Pick<PlayerHudState,'hp'|'locomotion'|'pendingTetherLabel'|'lockedTargetLabel'>, inDuel=false) {
-  if (state.hp === 0) return inDuel ? '' : 'N　保留进度复归　·　Backspace 会重置全图';
+  if (state.hp === 0) return inDuel ? '' : 'N　保留进度复归　·　Backspace 会重置野外';
   if (state.locomotion === 'defeated') return '';
   if (state.locomotion === 'climbing') return 'W S 上下　A D 横移　Space 蹬跳　C 松手';
   if (state.pendingTetherLabel) return `已锚定 ${state.pendingTetherLabel}　对第二个物体蓄力施术`;
@@ -161,7 +161,7 @@ export class PrtsHud {
           <div class="wa-hint-row"><span>建造 / 地图 / 背包</span><span class="wa-kbd">I / O / K</span></div>
           <div class="wa-hint-row"><span>货运委托 / 物流规划</span><span class="wa-kbd">L / Shift+L</span></div>
           <div class="wa-hint-row"><span>切换干员 · 击败 Astra 解锁</span><span class="wa-kbd">B</span></div>
-          <div class="wa-hint-row"><span>复归或再战 / 重置全图</span><span class="wa-kbd">N / Backspace</span></div>
+          <div class="wa-hint-row"><span>复归或再战 / 重置野外</span><span class="wa-kbd">N / Backspace</span></div>
           <div class="wa-field-tip">F 与管理员交谈　·　入队后 U 交接 / 切回</div>
           <div class="wa-field-tip" id="wa-astral-help" hidden>
             跳起后按住 Shift 悬浮，落地恢复。<br>
@@ -241,6 +241,7 @@ export class PrtsHud {
   }
 
   public hideTitle(): void {
+    if(document.activeElement instanceof HTMLElement && this.titleEl.contains(document.activeElement)) document.activeElement.blur();
     this.titleEl.classList.add('hidden');
   }
 

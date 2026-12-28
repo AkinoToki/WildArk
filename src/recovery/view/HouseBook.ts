@@ -53,6 +53,7 @@ export function houseBook(s:RecoverySnapshot,feet:Vec3Like,kit:readonly StudioHo
     ${receipt?`<div class="wa-receipt"><b>${requests[receipt.kind].title}</b>
       ${wait?'配送还需 '+Math.ceil(wait/10)+' 秒 · 退出菜单继续计时':'回执已送到 · 邻里券 +'+requests[receipt.kind].points}
       ${key(wait?'resume':'collect',wait?'返回世界':'签收回执',false,true)}</div>`:''}
+    ${s.secondRun?.stage==='closed'?`<div class="wa-receipt">旧城轮班 · 已送达 ${n.shifts??0} 趟　每趟 +1 券 · 暖食期间签班可带 2 格协同　Enter › 主线排班</div>`:''}
     <div class="wa-book-grid">
     <article class="wa-base"><small>01　/　住处</small>
       <h3>${home?templates[home.design.kind]+'　'+(level+1)+'F':'我的住宅 · '+all.length+' 栋'}</h3>

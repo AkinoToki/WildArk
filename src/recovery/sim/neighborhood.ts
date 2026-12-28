@@ -1,3 +1,4 @@
+import {neighborsFed,type Market} from './market';
 import type { Cargo, HomesteadState } from './homestead';
 import { splitSupply, spendStored } from './lockerSupply';
 
@@ -7,6 +8,8 @@ export const requests={
 } as const;
 export type Request=keyof typeof requests;
 export interface Neighborhood {
+  shifts?:number;
+  market?:Market;
   breakfasts:number;
   sleeps:number;
   supper:number;
@@ -19,7 +22,7 @@ export interface Neighborhood {
 export function household():Neighborhood {
   return {breakfasts:0,sleeps:0,supper:0,repair:0,redeemed:0,rested:0,fed:0};
 }
-export const credit=(r:Neighborhood)=>r.supper*requests.supper.points+r.repair*requests.repair.points-r.redeemed*2;
+export const credit=(r:Neighborhood)=>Math.floor(neighborsFed(r.market)/3)+(r.shifts??0)+r.supper*requests.supper.points+r.repair*requests.repair.points-r.redeemed*2;
 export const remaining=(r:Neighborhood,tick:number)=>r.ticket?Math.max(0,r.ticket.start+requests[r.ticket.kind].ticks-tick):0;
 export function tickNeighborhood(n?:Neighborhood){
   if(!n)return;
@@ -59,10 +62,10 @@ export function auditNeighborhood(h:HomesteadState, cargo:Cargo, tick:number){
   if(n===undefined)return true;
   const valid=(v:number,max=1e9)=>Number.isSafeInteger(v)&&v>=0&&v<=max;
   if(!n||typeof n!=='object'||Array.isArray(n)||
-    Object.keys(n).some(k=>k!=='ticket'&&!Object.hasOwn(household(),k))||
-    ![n.supper,n.repair,n.sleeps,n.breakfasts,n.redeemed].every(v=>valid(v))||
+    Object.keys(n).some(k=>k!=='market'&&k!=='ticket'&&k!=='shifts'&&!Object.hasOwn(household(),k))||
+    (n.shifts!==undefined&&!valid(n.shifts))||![n.supper,n.repair,n.sleeps,n.breakfasts,n.redeemed].every(v=>valid(v))||
     !valid(n.rested,1200)||!valid(n.fed,600)||credit(n)<0||
-    (n.rested&&!n.sleeps)||(n.fed&&!n.breakfasts&&!n.redeemed))return false;
+    (n.rested&&!n.sleeps)||(n.fed&&!n.breakfasts&&!n.redeemed&&!n.market?.eaten))return false;
   const t=n.ticket;
   if(t!==undefined&&(!t||typeof t.kind!=='string'||!Object.hasOwn(requests,t.kind)||
       !valid(t.start,tick)||Object.keys(t).length!==2))return false;

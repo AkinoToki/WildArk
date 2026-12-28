@@ -1,3 +1,5 @@
+import {newDistrict} from '../src/recovery/sim/district';
+import {newRoster} from '../src/recovery/sim/roster';
 import {expect,it} from 'vitest';
 import {Scene} from 'three';
 import {createRecoveryWorld} from '../src/recovery/sim/engine';
@@ -64,4 +66,47 @@ it('shows next steps, real quantities, missing equipment and a cancelable order,
   expect(houseBook(s,feet,[])).toContain('配送还需');
   s.header.tick+=150;
   expect(houseBook(s,feet,[])).toContain('签收回执');
+});
+
+it('updates street duties, rest and a separate physical deck on a slot change',()=>{
+  const scene=new Scene(),view=new StreetNeighbors(scene);
+  const s=createRecoveryWorld(),h=s.homestead=newHomestead();
+  h.stops[1].restored=true;
+  const r=s.roster=newRoster();r.repaired=true;r.stage='booked';r.crew.kitchen='helper';
+  const p=shift(s,'supper');
+  expect(p.activity).toContain('轮休');
+  expect(shift(s,'repair').activity).toContain('巡检');
+  view.update(s,p,false);
+  expect(scene.getObjectByName('站台 · 新踏板')?.visible).toBe(true);
+  view.update(s,p,true);
+  expect(scene.getObjectByName('站台 · 新踏板')?.visible).toBe(false);
+  delete s.roster;
+  view.update(s,p,false);
+  expect(scene.getObjectByName('站台 · 新踏板')?.visible).toBe(false);
+});
+
+it('rebuilds the district per save and moves the residents between their post and break',()=>{
+  const scene=new Scene(),view=new StreetNeighbors(scene);
+  const s=createRecoveryWorld(),h=newHomestead();s.homestead=h;
+  h.stops[1].restored=true;
+  const old=structuredClone(s);
+  const p={x:110,y:0,z:22};
+  s.roster={...newRoster(),stage:'closed',trips:2};
+  const d=s.district={...newDistrict(0),enabled:true,built:1};
+  view.update(s,p,false);
+  expect(shift(s,'supper').activity).toContain('长椅');
+  expect(scene.getObjectByName('候车长椅')?.visible).toBe(true);
+  expect(scene.getObjectByName('东巷灯列')?.visible).toBe(false);
+  d.elapsed=345;d.built=3;
+  view.update(s,p,false);
+  expect(shift(s,'supper').x).toBeCloseTo(112.83);
+  expect(shift(s,'supper').working).toBe(true);
+  expect(scene.getObjectByName('共用早餐摊')?.visible).toBe(true);
+  const count=scene.children.length;
+  view.update(old,p,false);
+  expect(scene.children.filter(m=>m.visible)).toHaveLength(2);
+  view.update(s,p,true);
+  expect(scene.children.filter(m=>m.visible)).toHaveLength(0);
+  view.update(s,p,false);expect(scene.children).toHaveLength(count);
+  expect(scene.getObjectByName('东巷灯列')?.visible).toBe(true);
 });

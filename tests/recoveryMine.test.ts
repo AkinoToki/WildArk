@@ -142,6 +142,24 @@ describe('R02 / A03: underground canal tunnel, giant crystal grotto, multi-route
     }
   });
 
+  it('rebuilds cave latches on a trial return without advancing the formal epoch', async () => {
+    const {physics, bridge, state} = await createCaveHarness();
+    try {
+      const original = bridge.getCaveObjects();
+      const before = structuredClone(state);
+      physics.clearDynamicWorld();
+      bridge.mount(state, false);
+      expect(bridge.getCaveObjects()).not.toBe(original);
+      expect(state).toEqual(before);
+      expect(bridge.getOreBody(state.veins[0].veinId)!.collider.isEnabled()).toBe(true);
+      const count = physics.world.colliders.len();
+      bridge.mount(state, false);
+      expect(physics.world.colliders.len()).toBe(count);
+    } finally {
+      physics.world.free();
+    }
+  });
+
   it('replaces live veins and drops without duplicating the cave or replaying stale fractures on import', async () => {
     const { physics, bridge, state } = await createCaveHarness();
     try {

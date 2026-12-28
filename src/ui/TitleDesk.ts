@@ -4,6 +4,7 @@ import { experimentCount, formatBest, type FieldRecords } from '../core/FieldRec
 import { DeploymentProgress } from '../core/DeploymentProgress';
 import './title.css';
 
+export type LaunchMode = 'journey' | 'continue' | 'sandbox' | 'chapter';
 export type Destination = 'field' | 'lake' | 'astra' | 'east' | 'recovery' | 'mine';
 
 const entries = [
@@ -52,9 +53,16 @@ export class TitleDesk {
   private selected = 0;
   private lit = false;
   private ready = false;
-  private continueButton?: HTMLButtonElement;
+  launchMode:LaunchMode = 'journey';
+  private primary?: HTMLButtonElement;
+  private recommended = true;
   private hint?: HTMLElement;
 
+  private get hintText() {
+    if (this.recommended && this.primary) return this.primary.id === 'wa-continue-btn'
+      ? '续接正式档 · 从 07 检修院出发' : '初次推荐 · 从高原接听第一段通讯';
+    return this.selected === 0 ? '自由探索 · 与旅程共用正式存档' : launchHint(entries[this.selected][0],this.lit);
+  }
   get quarryPreview() { return entries[this.selected][0]==='mine'; }
   get preview() {
     const selected = entries[this.selected][0];
@@ -70,16 +78,24 @@ export class TitleDesk {
           <path fill="currentColor" d="M0 30 14 4l4 7L8 30zm11 0L26 2l12 28h-8l-5-13-7 13z"/>
           <path fill="#ffdf00" d="M21 30l4-7 3 7z"/>
         </svg>
-        <span>PRTS <i></i> FIELD LAB</span><b class="wa-version">R40.1</b>
+        <span>PRTS <i></i> FIELD LAB</span><b class="wa-version">R45</b>
       </div>
       <section class="wa-title-panel" aria-label="选择模式">
         <h1 class="wa-logo" aria-label="WildArk">${wordmark}</h1>
         <div class="wa-kicker">泰拉高原 <i>/</i> 旧城遗址</div>
         <div class="wa-destinations">
-          <div class="wa-site-hint" aria-live="polite"></div>${entries.map(([,id,label,code,path])=>
-          `<button class="wa-deploy-btn" id="wa-${id}-btn" disabled>
-            ${icon(path)}${label}<span>${code}</span>${icon('M2 12h19m-7-7 7 7-7 7')}
-          </button>`).join('')}</div>
+          <div class="wa-site-hint" aria-live="polite"></div>
+          <div class="wa-main-launch"></div>
+          <button class="wa-deploy-btn" id="wa-deploy-btn" disabled>
+            ${icon(entries[0][4])}自由沙盒<span>SANDBOX</span>${icon('M2 12h19m-7-7 7 7-7 7')}
+          </button>
+          <section class="wa-missions" aria-label="章节与演练">
+            <header>章节与演练 <span>FIELD OPERATIONS</span></header>
+            <div>${entries.slice(1).map(([,id,label,,path],i) =>
+              `<button class="wa-deploy-btn" id="wa-${id}-btn" aria-label="${label}" title="${label}" disabled>
+              ${icon(path)}${['寒湖','旧城','首领','07 院','04 井'][i]}</button>`).join('')}</div>
+          </section>
+        </div>
       </section>
       <aside class="wa-records" aria-label="PRTS 战地纪录">
         <header>长期纪录 <span>FIELD LOG</span></header>
@@ -98,6 +114,7 @@ export class TitleDesk {
       </aside>
       <footer class="wa-desk">
         <span>明日方舟非官方同人作品　·　免费非营利</span>
+        <button id="wa-study-open" aria-haspopup="dialog">试玩记录</button>
         <button id="wa-save-info" aria-haspopup="dialog">存档说明</button>
         <button id="wa-credits" aria-haspopup="dialog">开源致谢与许可</button>
         <button id="wa-vista" aria-keyshortcuts="P">${icon('M2 8V3h6m8 0h6v5M2 16v5h6m8 0h6v-5M5 16l5-7 4 5 2-2 3 4')}观景 <kbd>P</kbd></button>
@@ -106,29 +123,48 @@ export class TitleDesk {
     this.hint = title.querySelector<HTMLElement>('.wa-site-hint')!;
     this.panel = title.querySelector('.wa-title-panel')!;
     this.buttons = Array.from(this.panel.querySelectorAll('button'));
-    this.bindDestinations(root,title,start);
+    this.recommend = this.bindDestinations(root,title,start);
     this.mountCredits(root);
-    this.createContinue = () => {
-      const recordsPanel = title.querySelector<HTMLElement>('.wa-records')!;
+    this.createContinue = hasSave => {
       const panel = document.createElement('section');
       panel.className = 'wa-continue';
-      panel.innerHTML = `<button id="wa-continue-btn" disabled>继续游戏 <span>07 检修院　→</span></button>
-        <small></small><strong></strong>`;
-      recordsPanel.before(panel);
-      this.continueButton = panel.querySelector('button')!;
-      this.continueButton.onclick = () => start('recovery');
+      panel.innerHTML = '<small></small><strong></strong>';
+      title.querySelector('.wa-records')!.before(panel);
+      const main = document.createElement('button');
+      main.className = 'wa-deploy-btn';
+      main.id = hasSave ? 'wa-continue-btn' : 'wa-journey-btn';
+      main.disabled = !this.ready;
+      main.innerHTML = icon(hasSave ? 'M4 4h11l5 5v11H4ZM8 4v6h8V6M8 20v-6h8v6' : 'M3 21 12 2l9 19-9-5zM12 16V9') +
+        (hasSave ? '继续游戏<span>RESUME</span>' : '开始旅程<span>PROLOGUE</span>') + icon('M2 12h19m-7-7 7 7-7 7');
+      this.primary = main;
+      title.querySelector('.wa-main-launch')!.append(main);
+      main.onfocus = () => this.recommend();
+      main.onpointerenter = e => {
+        if (e.pointerType !== 'mouse' || main.disabled) return;
+        if (this.buttons.includes(document.activeElement as HTMLButtonElement)) main.focus();
+        else this.recommend();
+      };
+      main.onclick = () => {
+        this.launchMode = hasSave ? 'continue' : 'journey';
+        start(hasSave ? 'recovery' : 'field');
+      };
+      this.recommend();
       return panel;
     };
   }
 
-  private readonly createContinue: () => HTMLElement;
+  private readonly createContinue: (hasSave:boolean) => HTMLElement;
+  private readonly recommend: () => void;
 
   bindProgress(controller: Pick<RecoveryController,'state'|'store'|'loadWarning'>) {
     const {state,store,loadWarning} = controller;
     this.lit = !!state.homestead?.stops[1]?.restored;
-    this.hint!.textContent = launchHint(entries[this.selected][0],this.lit);
-    const summary = this.createContinue();
-    const next = this.lit ? '旧城已点灯' : '旧城暖窗待点亮';
+    const summary = this.createContinue(store.hasProgress);
+    const next = state.clockout?.tomorrow?'五格票根 · 旧城复苏 '+(state.district?.built??0)+'/3':
+      state.clockout?'收工站 · '+(state.clockout.door?'回答禾穗':'最后一班'):state.roster?'旧城轮班 · '+state.roster.trips+' 趟到站':
+      state.secondRun?.stage==='closed'?'次班已归 · 后厨回信':
+      state.secondRun?.stage==='kitchen'?'次班到站 · 隔夜饭':state.secondRun?'次班待发车':state.lastRun?.stage==='arrived' ? '首趟到站 · '+state.lastRun.lamps+' 灯'
+      : state.lastRun?.detail ? '候车牌待发车' : this.lit ? '旧城已点灯' : '旧城暖窗待点亮';
     const stage = state.rewards.firstIrrigation ? '首泵已通水' : '首泵待修复';
     const homes = state.homestead?.studios?.length ?? 0;
     const e=state.expedition;
@@ -136,20 +172,18 @@ export class TitleDesk {
     if(counter)counter.innerHTML=String(Number(counter.dataset.previous)+Number(!!e?.beacon))+'<small> / 4</small>';
     const resume=e?.track==='relay'?'追踪冰岸回电':e?.track==='ember'?'追踪南风塔':e?.beacon?'南风塔已亮':stage;
     const progress = [resume, next, '住宅 '+homes+' 栋'].join(' · ');
-    this.continueButton!.hidden = !store.hasProgress;
-    this.continueButton!.disabled = !this.ready || !store.hasProgress;
-    summary.querySelector('small')!.textContent = store.hasProgress ? store.saveLabel : '本局野外机关重开后重置';
-    summary.querySelector('strong')!.textContent = loadWarning || (store.hasProgress ? progress : '正式档自动保留建造与复苏进度');
+    summary.querySelector('small')!.textContent = store.hasProgress ? store.saveLabel : '初次外勤 · 正式存档';
+    summary.querySelector('strong')!.textContent = loadWarning || (store.hasProgress ? progress : '探索、建造与复苏进度自动保存在本机');
     summary.classList.toggle('wa-save-warning',!!loadWarning);
 
     const modal = document.createElement('dialog');
     modal.className='wa-glass wa-save-info';
     modal.setAttribute('aria-labelledby','wa-save-heading');
-    modal.innerHTML=`<header><h2 id="wa-save-heading">R40.1 · 存档与恢复</h2><button autofocus aria-label="关闭">×</button></header>
+    modal.innerHTML=`<header><h2 id="wa-save-heading">R45 · 存档与恢复</h2><button autofocus aria-label="关闭">×</button></header>
       <p></p>
-      <dl><dt>本局野外</dt><dd>场景机关、战斗、角色位置随重置或刷新重开。倒地按 N 可保留本局进度复归。</dd>
+      <dl><dt>本局野外</dt><dd>Backspace 或刷新会重置散件、战斗和角色位置。倒地按 N 可保留本局进度复归。</dd>
       <dt>长期纪录</dt><dd>实验发现、点亮过的信标、手记和挑战纪录保存在本机。</dd>
-      <dt>复苏存档</dt><dd>建筑、库存、产线、冰岸回电和熔燃信标自动保存。继续游戏从 07 检修院安全出发。可在检修台导出 JSON 备份。</dd>
+      <dt>正式存档</dt><dd>寒湖机关、栈桥、高原信标、谐振核心、东线探索与建筑、库存、产线及复苏进度自动保存。继续游戏从 07 检修院安全出发。护车中途离开会保留整备选择，下次到候车牌重新发车。可在检修台导出 JSON 备份。</dd>
       <dt>临时委托</dt><dd>试玩与正式档分开。雨夜按 Home 手动暂存，下次到检修台续接。其他样板不保存。刷新会丢失未暂存的改动。</dd></dl>`;
     modal.querySelector('p')!.textContent = [store.saveLabel,store.hasProgress ? progress : '',loadWarning].filter(Boolean).join('　');
     document.getElementById('app')!.append(modal);
@@ -161,12 +195,14 @@ export class TitleDesk {
   private bindDestinations(root: HTMLElement, title: HTMLElement, start: (id:Destination) => void) {
     const rows = title.querySelectorAll<HTMLElement>('[data-mode]');
     let pending = 0;
-    const select = (index: number) => {
+    const select = (index: number, recommended = false) => {
       clearTimeout(pending);
       this.selected = index;
-      this.hint!.textContent = launchHint(entries[index][0],this.lit);
+      this.recommended = recommended;
+      this.hint!.textContent = this.hintText;
+      this.primary?.setAttribute('aria-current',String(recommended));
       this.buttons.forEach((b,i) => {
-        b.setAttribute('aria-current',String(index===i));
+        b.setAttribute('aria-current',String(!recommended && index===i));
         rows[i].classList.toggle('current',index===i);
       });
     };
@@ -177,7 +213,7 @@ export class TitleDesk {
           clearTimeout(pending);
           pending = window.setTimeout(() => {
             // Enter must always activate the highlighted mode after switching input devices.
-            if (document.activeElement !== button && this.buttons.includes(document.activeElement as HTMLButtonElement))
+            if (document.activeElement !== button && (document.activeElement === this.primary || this.buttons.includes(document.activeElement as HTMLButtonElement)))
               button.focus({preventScroll:true});
             else select(index);
           },125);
@@ -186,7 +222,11 @@ export class TitleDesk {
       button.onpointerleave = () => clearTimeout(pending);
       button.onfocus = () => select(index);
       // A click or a tap deploys the requested mode even during hover delay.
-      button.onclick = () => { clearTimeout(pending); start(entries[index][0]); };
+      button.onclick = () => {
+        clearTimeout(pending);
+        this.launchMode = index === 0 ? 'sandbox' : 'chapter';
+        start(entries[index][0]);
+      };
     });
     document.addEventListener('keydown', e => {
       if (title.classList.contains('hidden')) return;
@@ -195,20 +235,23 @@ export class TitleDesk {
       if (title.classList.contains('viewing') || e.isComposing || e.altKey || e.ctrlKey || e.metaKey ||
           e.defaultPrevented || root.querySelector('dialog[open], #wa-weather[aria-expanded=true]')) return;
       const button = document.activeElement;
-      const index = this.buttons.indexOf(button as HTMLButtonElement);
+      const choices = this.primary ? [this.primary,...this.buttons] : this.buttons;
+      const index = choices.indexOf(button as HTMLButtonElement);
+      const active = this.recommended && this.primary ? 0 : this.selected + Number(!!this.primary);
       if (index < 0 && button !== document.body) return;
       if (index < 0 && e.code === 'Enter' && !e.repeat) {
         e.preventDefault();
         e.stopPropagation();
-        this.buttons[this.selected].click();
+        choices[active].click();
         return;
       }
       const dir = e.code === 'ArrowDown' ? 1 : e.code === 'ArrowUp' ? -1 : 0;
       if (!dir) return;
       e.preventDefault();
       e.stopPropagation();
-      this.buttons[(this.selected + dir + this.buttons.length) % this.buttons.length].focus();
+      choices[(active + dir + choices.length) % choices.length].focus();
     });
+    return () => select(0,true);
   }
 
   private mountCredits(root: HTMLElement) {
@@ -260,7 +303,7 @@ export class TitleDesk {
     this.ready = true;
     this.load.remove();
     this.buttons.forEach(b => b.disabled = false);
-    if(this.continueButton && !this.continueButton.hidden) this.continueButton.disabled = false;
+    if (this.primary) this.primary.disabled = false;
   }
 
   private render() {

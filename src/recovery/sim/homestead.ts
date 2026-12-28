@@ -1,3 +1,6 @@
+import {auditMarket} from './market';
+import { auditDistrict } from './district';
+import { auditRoster } from './roster';
 import { auditNeighborhood, tickNeighborhood, type Neighborhood } from './neighborhood';
 import {auditRoof,type RoofUnit} from './roofPlan';
 import { auditCrafts, type Project } from './crafts';
@@ -467,7 +470,7 @@ export function validateHomestead(state: RecoverySnapshot): boolean {
     fe: ledger?.fe ?? 0,
     roadBrick: ledger?.roadBrick ?? 0,
   };
-  if (h === undefined) return !state.ecology?.ledger.lockerGrain && !sent && Object.values(inputs).every((n) => n === 0);
+  if (h === undefined) return state.district===undefined && state.roster===undefined && !state.ecology?.ledger.lockerGrain && !sent && Object.values(inputs).every((n) => n === 0);
   if (
     !record(h) ||
     h.version !== 1 ||
@@ -539,6 +542,7 @@ export function validateHomestead(state: RecoverySnapshot): boolean {
   }
   if (
     (h.neighbors !== undefined && (!state.header || !auditNeighborhood(h, cargo, state.header.tick))) ||
+    !auditRoster(state,cargo) || !auditDistrict(state,cargo) || !auditMarket(state,cargo) ||
     !validateStudioData(h, cargo) ||
     !validateGear(h, cargo) ||
     (h.tiles !== undefined && (!Array.isArray(h.tiles) || h.tiles.length > tileLimit))

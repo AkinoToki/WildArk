@@ -41,6 +41,7 @@ export class FractureBridge {
   private readonly pendingReceipts: FractureReceipt[] = [];
   deep?:ReturnType<typeof buildDeepMine>;
   private cave?: CaveBuildResult;
+  private mountedWorld?: PhysicsWorld['world'];
   private receiptSeq = 1;
 
   constructor(private readonly physics: PhysicsWorld, private readonly channel?: ShoreChannel) {
@@ -94,7 +95,11 @@ export class FractureBridge {
     // Keep the bridge, rock and explosive in place, but rebuild every vein
     // and pile because two snapshots can reuse IDs at different positions.
     this.clearLedgerObjects();
-    if (isReset) {
+    // Returning from a trial or importing a save can rebuild the physics
+    // world without advancing the formal mine epoch. The old colliders
+    // then belong to a freed Rapier world, even though this isn't a reset.
+    if (isReset || this.mountedWorld !== this.physics.world) {
+      this.mountedWorld = this.physics.world;
       this.cave?.dispose();
       this.cave = undefined;
       this.deep?.dispose();

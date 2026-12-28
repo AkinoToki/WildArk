@@ -1,5 +1,6 @@
 import {balanced,exchange} from './intertie';
 import { sampleProduction } from './networkMetrics';
+import { stepDistrict } from './district';
 import { tickDistribution } from './distribution';
 import {
   addItemPartial,
@@ -879,7 +880,8 @@ export function stepRecovery(
     state.climate ? { ...state.climate.front.state, phase: phaseIndex(state.climate) } : undefined, bus);
   energySpentJ += energyPerTick(remainingWatts - bus.remaining);
   battery.lastDrawW = state.battery.maxW - bus.remaining;
-  const distributionChanged = tickDistribution(state);
+  const networkChanged = tickDistribution(state);
+  const distributionChanged=stepDistrict(state)||networkChanged;
 
   return {
     tick: state.header.tick,
@@ -999,7 +1001,7 @@ export function verifyConservation(state: RecoverySnapshot): { ok: boolean; erro
   }
 
   const home = state.homestead;
-  if (home?.neighbors && !validateHomestead(state)) errors.push('Household or resident deliveries do not balance');
+  if ((home?.neighbors || state.roster || state.district) && (!home || !validateHomestead(state))) errors.push('Household or resident deliveries do not balance');
   if (home?.ledger.rain || home?.studios?.some(s => s.rain)) {
     const stored = home.flaskMl + home.ledger.consumedMl - bottleCapacity +
       home.pieces.reduce((sum,p) => sum + p.waterMl, 0);

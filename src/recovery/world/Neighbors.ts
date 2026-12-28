@@ -1,6 +1,10 @@
 import * as T from 'three';
 import { PaintedBatch } from './PaintedBatch';
 import { requests, type Request } from '../sim/neighborhood';
+import {districtView} from './DistrictView';
+import {extra,streetWalk} from './StreetWalk';
+import {team} from '../sim/district';
+import { assigned,readyIn,duty,worker,residents } from '../sim/roster';
 import { phaseIndex } from '../sim/climate';
 import type { RecoverySnapshot,Vec3Like } from '../sim/types';
 import { within } from '../sim/homestead';
@@ -17,9 +21,38 @@ export function shift(s:RecoverySnapshot,k:Request) {
   const t=going?local/40:back?(160-local)/40:local<120?1:0;
   const working=n?.ticket?.kind===k;
   const location={x:110+(baker?-1:1)*(3.3+t*2.5),y:0,z:baker?25.7:24.9};
+  const walk=!working&&streetWalk(s,worker(k));
+  if(walk)return walk;
+  const rota=s.roster;
+  if(rota&&!working){
+    const civic=rota.stage!=='booked'&&s.district?.enabled;
+    const crew=civic&&team(s);
+    const role=crew?duty(crew,worker(k)):assigned(s,k);
+    const rest=civic?!role:rota.stage==='booked'&&!role||rota.trips&&rota.stage!=='booked'&&readyIn(rota,s.header.tick)>0;
+    if(role||rest){
+      if(civic&&rest&&s.district!.built){
+        return {x:baker?105.5:106.5,y:0,z:20,activity:'轮休 · 候车长椅',
+          line:s.district!.built===3?'早餐摊的粥还热着。坐下歇会儿吧。':'这回不用坐工具箱了。你也歇会儿？',
+          wet,working:false,evening,walking:false,heading:0};
+      }
+      const target=role==='kitchen'&&civic&&s.district!.built===3?113.5:role==='kitchen'?107.65:role==='east'?118.3:role==='inspect'?113.5:baker?105.5:115.5;
+      const active=role==='inspect'||role==='east';
+      const line=rest?'轮到我歇脚了。这回，饭还是热的。':role==='kitchen'?'炉边这两份先盛上，谁都不用等到打烊。':
+        role==='east'?'看我的手电，东巷不能空岗。':rota.repaired?'验过了，票塞不进去。':'板缝还在，等过完车再走一遍。';
+      const activity=rest?'轮休 · 吃晚饭':role==='kitchen'?'炉房收尾':role==='east'?'东巷接防':'试压巡检';
+      return {x:target+(active?t*.6:0),y:0,z:role==='east'?24.2:role==='kitchen'&&civic&&s.district!.built===3?20.35:location.z,activity,line,
+        wet,working:!!role,evening,walking:active&&(going||back),heading:active&&going?1.57:-.65};
+    }
+    if(rota.trips)return {...location,activity:baker?'收好铃绳':'登记交班单',
+      line:rota.reply==='gentle'?'那道绳印淡了。今天换我来摇铃。':rota.reply?'名字分开写了，三张纸都贴在车站。':'听见了吗？收车铃只响了半声。',
+      wet,working:false,evening,walking:going||back,heading:going?1.57:-1.57};
+  }
   const activity=working?(baker?'分装夜班饭盒':'铺设站台踏板'):wet?'撑伞巡街':evening?
     (baker?'给末班车留饭':'巡查沿街灯串'):(baker?'给街坊送面包':'检修旧轨道');
-  const line=working?'货已收到，等忙完就给你回执。':n?.[k]?
+  const line=working?'货已收到，等忙完就给你回执。':s.secondRun?.stage==='closed'?
+    (s.secondRun.ending==='wash'?(baker?'锅巴放在手套里了，趁热吃。':'昨晚她坐下来吃饭了。难得。'):
+      (baker?'粉笔我收着。等你们商量好了，再来写。':'那一站，我想好了。就叫收工。')):s.lastRun?.stage==='arrived'?
+    (baker?'车到啦。还剩两份饭，一份给他，一份给你。':'我还得把刚走过的路再看一遍。手电借我一下？'):n?.[k]?
     (baker?'昨晚的热饭，大家都说好。今天再留两份？':'有了新踏板，夜里推车也稳多了。'):
     (baker?'今夜有人值守，能在你家留两份热饭吗？':'推车总卡在轨边。还缺一块路基砖和一锭铁。');
   return {...location,activity,line,wet,working,evening,walking:going||back,
@@ -32,7 +65,7 @@ export function nearbyResident(s:RecoverySnapshot,feet:Vec3Like) {
 
 // Two original small street figures. Baked clothing and tools share a material;
 // the only moving parts are the boots, the body, and the carried parcel.
-function figure(k:Request) {
+export function figure(k:Request,uniform?:number,helmet?:number) {
   const baker=k==='supper', root=new T.Group();
   root.name=requests[k].person;
   const paint=new T.MeshStandardMaterial({vertexColors:true,roughness:.84});
@@ -42,8 +75,8 @@ function figure(k:Request) {
     root.add(part);
     return part;
   };
-  const b=new PaintedBatch(),coat=baker?0xc9723c:0x387777, dark=0x293540,
-    cap=baker?0xffe7bf:0xf7b830, skin=baker?0xffceaa:0xd7996d;
+  const b=new PaintedBatch(),coat=uniform??(baker?0xc9723c:0x387777), dark=0x293540,
+    cap=helmet??(baker?0xffe7bf:0xf7b830), skin=baker?0xffceaa:0xd7996d;
   b.add('trunk',coat,0,.69,0,.57,.65,.45);
   b.add('box',baker?0xf3dbb4:dark,0,.68,.204,.354,.45,.043);
   b.add('box',dark,0,.634,.237,.32,.11,.04);
@@ -122,19 +155,30 @@ function improvements() {
 }
 export class StreetNeighbors {
   private works?:ReturnType<typeof improvements>;
+  private extension?:T.Mesh;
   private people?:ReturnType<typeof figure>[];
+  private district?:ReturnType<typeof districtView>;
   private last=-1;
   constructor(private scene:T.Scene){}
-  update(s:RecoverySnapshot,feet:Vec3Like,trial:boolean){
+  update(s:RecoverySnapshot,feet:Vec3Like,trial:boolean,escorting=false){
     const visible=!trial && !!s.homestead?.stops[1].restored && Math.hypot(feet.x-110,feet.z-24)<52;
+    if(visible&&s.district?.built&&!this.district)this.district=districtView(this.scene);
+    this.district?.(visible?s:undefined);
     if(!visible){
       if(this.people)for(const p of this.people)p.root.visible=false;
       this.works?.forEach(m=>m.visible=false);
+      if(this.extension)this.extension.visible=false;
       this.last=-1;return;
     }
     if(!this.people) {
       this.people=lanes.map(k=>figure(k));
       this.scene.add(...this.people.map(p=>p.root));
+    }
+    if(s.district?.built===3&&this.people.length===2){
+      extra.forEach((who,i)=>{
+        const p=i?figure('repair',0x345473,0xc3d1d7):figure('supper',0xa54d46,0x79bec1);
+        p.root.name=residents[who];this.scene.add(p.root);this.people!.push(p);
+      });
     }
     const n=s.homestead?.neighbors;
     if(!this.works&&(n?.supper||n?.repair)){
@@ -142,10 +186,19 @@ export class StreetNeighbors {
       this.scene.add(...this.works);
     }
     this.works?.forEach((m,i)=>m.visible=!!n?.[lanes[i]]);
-    if(this.last===s.header.tick&&this.people[0].root.visible)return;
-    this.last=s.header.tick;
+    if(s.roster?.repaired&&!this.extension){
+      this.extension=improvements()[1];
+      this.extension.name='站台 · 新踏板';
+      this.extension.position.x=104.5;
+      this.scene.add(this.extension);
+    }
+    if(this.extension)this.extension.visible=!!s.roster?.repaired;
+    if(!s.roster&&this.last===s.header.tick&&this.people[0].root.visible&&this.people[1].root.visible!==escorting)return;
+    this.last=s.roster?-1:s.header.tick;
     this.people.forEach((p,i)=>{
-      const a=shift(s,lanes[i]);
+      if(i===1&&escorting){p.root.visible=false;return;}
+      const a=i<2?shift(s,lanes[i]):streetWalk(s,extra[i-2]);
+      if(!a){p.root.visible=false;return;}
       p.root.visible=true;p.root.position.set(a.x,.025,a.z);
       const near=within(a,feet,2.35);
       p.root.rotation.y=near?Math.atan2(feet.x-a.x,feet.z-a.z):a.heading;
@@ -154,6 +207,7 @@ export class StreetNeighbors {
       p.legs[0].rotation.x=swing;p.legs[1].rotation.x=-swing;
       p.torso.position.y=.043*Math.abs(swing);
       p.load.position.y=p.torso.position.y+(a.working&&!a.walking?.042*Math.sin(phase):0);
+      p.load.visible=!(s.district?.built===3&&s.district.enabled&&!a.working);
       p.umbrella.visible=a.wet;
       p.marker.visible=near||a.working;
       p.marker.rotation.y=phase*.22;

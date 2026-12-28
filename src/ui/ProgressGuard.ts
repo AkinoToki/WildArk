@@ -38,7 +38,7 @@ export class ProgressGuard {
     if (!this.dirty) return true;
     this.ask({
       title:'重置本局野外？',
-      detail:'机关、物件、战斗与当前位置会重置。复苏存档和长期纪录保留。倒地后可按 N 复归。',
+      detail:'散件、战斗与当前位置会重置。正式档保留寒湖机关、栈桥、高原信标、谐振核心、东线探索及复苏进度。倒地后可按 N 复归。',
       confirm:'重置野外',
       commit:()=> { this.accepted = true; }
     });

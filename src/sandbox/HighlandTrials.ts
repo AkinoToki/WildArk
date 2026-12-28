@@ -1,5 +1,6 @@
 import rules from '../../data/chemistry_rules.json';
-import type { SandboxBody } from '../physics/PhysicsWorld';
+import type { OverworldState } from '../recovery/sim/overworld';
+import type { PhysicsWorld, SandboxBody } from '../physics/PhysicsWorld';
 import type { PlayerController } from '../player/PlayerController';
 import { WorldState } from './WorldState';
 
@@ -46,6 +47,23 @@ export class HighlandTrials {
     this.world.reset();
     this.onRoof = false;
     this.atConsole = null;
+  }
+
+  restore(saved: OverworldState, physics: PhysicsWorld) {
+    if (saved.wall) {
+      this.world.destroyedByGameplay.add('rift.wall');
+      physics.destroyBody(this.wall,true);
+    }
+    this.guardsLeft = this.guards.length;
+    this.guards.forEach((guard,i) => {
+      if (!(saved.guards & (1<<i))) return;
+      this.world.destroyedByGameplay.add(`rift.guard.${i}`);
+      this.guardsLeft--;
+      physics.destroyBody(guard.body,true);
+    });
+    this.world.rotorStopped = saved.braked;
+    this.world.skyReward = saved.core;
+    for (const beacon of saved.beacons) this.world.beacons.add(beacon);
   }
 
   private checkRotor(dt: number): void {

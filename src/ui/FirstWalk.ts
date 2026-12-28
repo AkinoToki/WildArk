@@ -16,10 +16,17 @@ export class FirstWalk {
   step(dt:number, w:Walk) {
     const session=this.lesson;
     if (!session) return;
-    if (w.free || w.reached || w.relays) {
+    if (w.free || w.reached) {
       this.lesson=undefined;
-      if(!w.free) return '水面有了回应。J 查看外勤路线，O 找可以复苏的站点。';
+      if(!w.free) return '禾穗的广播传来了。按回车打开终端，收听主线。';
       return;
+    }
+    if(w.relays) {
+      const key='relay'+w.relays;
+      if(session.seen.has(key))return;
+      session.seen.add(key);
+      return w.relays===3 ? '三处中继已亮。到湖心控制台旁落地，按 F 启动栈桥。'
+        : '外勤 · 中继 '+w.relays+'/3。跟随罗盘去下一处，已亮的灯会一直亮着。';
     }
     const moved=Math.hypot(w.x-session.x,w.z-session.z)>2;
     session.atRing=w.nearLake ? session.atRing+dt : 0;

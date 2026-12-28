@@ -8,6 +8,7 @@ export class LakeReveal {
   private readonly view = new PerspectiveCamera(53, 1, .1, 320);
   private time = -1;
 
+  get active(){return this.time>=0;}
   start() { this.time = 0; }
 
   update(dt: number, input: InputSnapshot, motion: number, aspect: number) {

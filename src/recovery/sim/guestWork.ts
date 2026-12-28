@@ -4,10 +4,18 @@ import { credit, grainInReach, household, remaining, requests, takeGrain, type R
 import { countInInventory } from './inventory';
 import { liveKitRooms } from './kitRoom';
 import { enclosed } from './studio';
+import { assigned } from './roster';
 import { transfer } from './fieldTrade';
 
 export function stationSupply(s:RecoverySnapshot){
   return {fe:countInInventory(s.bag,'fe'),brick:countInInventory(s.bag,'roadBrick')};
+}
+export function issueKit(s:RecoverySnapshot){
+  const h=s.homestead,supply=stationSupply(s);
+  if(!h||!s.rewards.firstIrrigation||!supply.fe||!supply.brick)return false;
+  transfer(s,'fe');transfer(s,'roadBrick');
+  h.cargo.metal-=2;h.cargo.brick--;
+  return true;
 }
 export function amenity(home:StudioHouse,level:number,kind:Request){
   const kinds=new Set(home.items.filter((f,i)=>f.level===level && home.rain?.care?.[i]?.wear!==100).map(f=>f.kind));
@@ -17,6 +25,7 @@ export function amenity(home:StudioHouse,level:number,kind:Request){
 export function blockedWork(s:RecoverySnapshot,home:StudioHouse|undefined,level:number,kind:Request){
   const h=s.homestead;
   if(!h?.stops[1].restored)return '先给旧城留一盏灯';
+  if(assigned(s,kind))return '正在值班，换岗后再派单';
   if(h.neighbors?.ticket)return '先签收上一笔回执';
   if(!home||!enclosed(home.design))return '回到住宅再备货';
   if(!amenity(home,level,kind))return kind==='supper'?'本层需餐桌和椅子或长凳':'本层需工作桌或餐桌，另配柜子';
@@ -36,8 +45,7 @@ export function dispatchWork(s:RecoverySnapshot,home:StudioHouse,level:number,ki
     if(!takeGrain(h,2))return false;
   }else{
     // Both inputs have been preflighted and no asynchronous step occurs here.
-    transfer(s,'fe');transfer(s,'roadBrick');
-    h.cargo.metal-=2;h.cargo.brick--;
+    if(!issueKit(s))return false;
   }
   (h.neighbors??=household()).ticket={kind,start:s.header.tick};
   return true;

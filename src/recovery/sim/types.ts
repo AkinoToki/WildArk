@@ -200,6 +200,12 @@ export interface DiagnosticEntry {
 }
 
 export interface RecoverySnapshot {
+  lastRun?: import('../../story/LastRun').LastRun;
+  district?: import('./district').District;
+  clockout?: import('../../story/Clockout').Clockout;
+  roster?: import('./roster').Roster;
+  secondRun?: import('../../story/SecondRun').SecondRun;
+  overworld?: import('./overworld').OverworldState;
   /** Optional on older saves. Only a settled physical load may set this. */
   sample04?: boolean;
   /** Only latched results persist. Missing in saves made before the outer loop. */

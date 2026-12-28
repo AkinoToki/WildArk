@@ -1,3 +1,7 @@
+import { validClockout } from '../../story/Clockout';
+import { validSecondRun } from '../../story/SecondRun';
+import { validLastRun } from '../../story/LastRun';
+import { validOverworld } from '../sim/overworld';
 import { fitLegacyStairs } from '../sim/studio';
 import { hasStairs } from '../sim/studioStairs';
 import { connected, validOuting } from '../sim/expedition';
@@ -92,6 +96,7 @@ export function validateSnapshot(raw: unknown): {
     if (raw[k] !== undefined && typeof raw[k] !== 'boolean') return {valid:false,error:'深井机关状态无效'};
   }
   if (!validOuting(raw.expedition)) return {valid:false,error:'外勤记录无效'};
+  if (!validOverworld(raw.overworld)) return {valid:false,error:'野外机关记录无效'};
   if (raw.power04 && !canResetMine(raw)) return {valid:false,error:'深井联锁缺少两个独立的确认信号'};
   const header = raw.header;
   if (typeof header.schemaVersion !== 'number' || !Number.isSafeInteger(header.schemaVersion)) {
@@ -244,6 +249,9 @@ export function validateSnapshot(raw: unknown): {
     const snapshot = raw as unknown as RecoverySnapshot;
     if (snapshot.expedition?.beacon==='guide'&&!connected(snapshot)) return {valid:false,error:'风塔缺少深井联络'};
     if (!validateHomestead(snapshot)) return { valid: false, error: '野外建造位置或物资校验失败' };
+    if (!validLastRun(snapshot)) return {valid:false,error:'末班车票根或暖窗进度无效'};
+    if (!validClockout(snapshot)) return {valid:false,error:'收工站票根与班次记录不符'};
+    if (!validSecondRun(snapshot)) return {valid:false,error:'次班交接或后厨记录无效'};
     const audit = verifyConservation(snapshot);
     if (!audit.ok) {
       return { valid: false, error: `守恒校验失败: ${audit.errors[0]}` };

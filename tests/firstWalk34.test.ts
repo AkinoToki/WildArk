@@ -22,3 +22,16 @@ it('respects veterans, direct entry and a free exploration choice',()=>{
   tips.start('field',false,0,0);expect(tips.step(.1,{...field,free:true})).toBeUndefined();
   expect(tips.step(.1,field)).toBeUndefined();
 });
+it('keeps one goal until the bridge is physically on, then offers the broadcast once',()=>{
+ const tips=new FirstWalk();
+ tips.start('field',false,0,0);
+ for(const relays of [1,2,3]){
+   const s={...field,relays};
+   const tip=tips.step(.1,s);
+   expect(tip).toContain(relays===3?'按 F':relays+'/3');
+   expect(tip).not.toMatch(/广播|面包|终端/);
+   expect(tips.step(.1,s)).toBeUndefined();
+ }
+ expect(tips.step(.1,{...field,reached:true,relays:3})).toContain('广播');
+ expect(tips.step(.1,field)).toBeUndefined();
+});
