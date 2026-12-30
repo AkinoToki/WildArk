@@ -170,6 +170,12 @@ export interface VillagePlot {
    - **形体抄参考图，表面做减法**：建筑大结构、屋顶坡度、电塔钢架与配色（哑灰/工业白/信号黄/暖木）严格对齐 `01`–`06` 概念图，但表面材质必须收束到 `WildArk` 现有的 `PaintedBatch` 顶点色 + `BrushField.ts` 宽笔触着墨 + 4 套现有 PBR，**严禁在墙面、地面、树干堆砌高频碎纹理、过密砖缝或重度脏污噪点**，单表面内部明暗反差控制在 **15%–25%**。
    - **留白给环境，细节给交互**：草坡、墙面、屋顶保持干净通透的大受光面，高饱和与高对比微细节仅聚焦于交互锚点（发光黄电缆、电塔顶标、青色供电框、暖琥珀窗光、采汁铜嘴木桶、亮色采集果簇、列车暖窗），确保 **~2.8 头身 SD 阿米娅/管理员永远是第一视觉焦点**。
    - **植被与红枫走“蓬松大叶簇”，严禁写实碎叶**：红枫与松柏树冠使用多层交叉大团块柔边叶面 + 透光暖边渐变，既保证塞尔达式清爽感，也杜绝切入 `PixelLayers.ts` 体素/堆叠像素视图时出现高频闪烁锯齿。
+5. **终末地风引擎光影、丝缎质感与 28mm 电影镜头规范（给 M1 / M3 渲染调优）**：
+   - **4:1 均衡光照比例（`Balanced 4:1 Lighting Ratio`）**：晴昼默认采用清透明亮的午后日光（`Bright Afternoon Daylight`）+ 柔和全局环境补光——`DirectionalLight` 主光与 `HemisphereLight` 天空/地面补光按约 **4:1** 有效能量比配平，辅以克制的自然接触阴影（`Contact Shadow` / 轻量 AO），既让建筑与人物有扎实立体感，又避免写实废土常见的暗部死黑与整体发灰。
+   - **丝缎风格化材质与轻度次表面散射（`Satin Stylized 3D + Gentle SSS`）**：建筑大面、岩体、红枫叶团与奇点晶体追求**柔和体块、丝缎感平滑过渡、自然色阶渐变与锐利边缘定义**（`smooth, satin-like surfaces` + `crisp digital definition`）；对**高原红枫叶冠、蓝晶奇点、Astra 虹彩晶翼、野外采集果/菌菇**施加轻量级逆光半透/次表面散射近似（自定义 `onBeforeCompile` 轻度 backlit wrap/rim 透光，单材质零额外 Pass），显著拉升通透质感而不增加表面噪点。
+   - **28mm 低机位框景 + `21:9` 首访镜头语言（用于 `RegionShowcase.ts`）**：
+     - 区域首访英雄镜头优先采用 **低机位中广角（等效 28mm，Three.js `PerspectiveCamera` 约 `FOV 46°–50°`）**，入场自动平滑压入 **21:9 电影宽银幕上下哑光遮幅**（约 `6%–8%`）；
+     - 严格组织**三层空间纵深构图**：前景一角局部遮挡框景（如半截红枫枝、混凝土护栏或电塔钢梁）→ 中景核心标志巨构形成主视觉压迫感 → 前景下方保留极小比例的 **阿米娅 × 管理员双人剪影作尺标**，直观放大世界巨构与自然奇观的宏大尺度。
 
 ---
 
@@ -187,7 +193,7 @@ export interface VillagePlot {
 ### M1 · 区域首访镜头演出（终末地经典白色大字）
 - **核心交付**：
   - 实现 `src/cinematic/RegionShowcase.ts` 与 `src/cinematic/showcase.css`；
-  - 为全部 7 大区块 + `SKY+` + `04 深井` 配置专属 `HeroCameraSpline` 与纯白工业大字排版（含坐标/海拔微动效、轻遮幅、安全触发保护、跳过键、`visitedRegions` 持久化与终端复看）。
+  - 严格按「第三章第 5 节」**28mm 等效低机位（`FOV 46°–50°`）+ 前景局部框景 + 阿米娅/管理员比例尺 + 21:9 电影遮幅**构图规则，为全部 7 大区块 + `SKY+` + `04 深井` 配置专属 `HeroCameraSpline` 与纯白工业大字排版（含坐标/海拔微动效、安全触发保护、跳过键、`visitedRegions` 持久化与终端复看）。
 - **验收标准（DoD）**：Playwright 自动遍历 7 个区块入区触发，产出 7 张 1280×720 白色大字定场验收图；战斗/攀爬期间不误触发；无镜头卡死。
 
 ### M2 · 终末地风基建重塑与「阿米娅拉电线」系统
@@ -199,7 +205,7 @@ export interface VillagePlot {
 
 ### M3 · 美术风格统一与程序化村落 / 农庄 / 自然生态 / 基石造裔扩展
 - **核心交付**：
-  - 升级 `KitArchitecture.ts`、`StudioExterior.ts` 与 `ProceduralMaterials.ts`，严格对照参考图 `04_modular_village_architecture.png` 与 `11_clean_ingame_render_benchmark.png` 落地**清爽低噪的写实废土工业 + 温馨木构内衬**建筑规范；
+  - 升级 `KitArchitecture.ts`、`StudioExterior.ts` 与 `ProceduralMaterials.ts`，严格对照参考图 `04_modular_village_architecture.png`、`11_clean_ingame_render_benchmark.png` 与「第三章第 5 节」**4:1 均衡光比 + 丝缎感风格化材质 + 红枫/晶体轻量次表面散射**规范，落地清爽低噪的写实废土工业 + 温馨木构内衬建筑与光照体系；
   - 实现 `src/world/VillageBuilder.ts` 与 `data/world/villages/*.json`，在 Zone 02（工程师营房）、Zone 03（枫蜜拓荒村）、Zone 05（矿工营地）、Zone 07（白汀湾梯级民居群）批量程序化铺设建筑与生活小品；
   - 对照 `06_maple_vegetation_crops.png` 与 `07_npc_residents_lineup.png`，升级三形态高原红枫（含采汁口与飘落红叶）、6 种可采集植物、4 阶段农田作物（`FarmEstate.ts`）与 5 类 2.8 头身 SD 村落 NPC；
   - **Zone 06 基石造裔占位与热替换接口（重要）**：原仓库中的**「盾卫」不属于基石阵营**，现阶段开发请**先临时沿用现有盾卫/炮台作为 Zone 06 占位模型与战斗逻辑原型**（严禁在命名、图鉴或剧情中将盾卫归属为基石阵营），同时在代码中抽象出独立的模型热替换注册口（如 `src/combat/Zone06EnemyVisualRegistry.ts`，预留 `keystone_bulwark` / `keystone_prism` / `keystone_centurion` 三个模型槽位），待作者后续制作好终末地 2.0 风格的基石造裔 3D 模型资源（参考 `12_keystone_creatures_and_astra.png` 与 `00_official_keystone_refs_sheet.png`）后可零代码侵入一键替换。
