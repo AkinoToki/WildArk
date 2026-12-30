@@ -16,6 +16,7 @@ import { createRecoveryWorld,stepRecovery } from '../recovery/sim/engine';
 import { releaseTour, tourPower } from './ReleaseTour';
 import { reviewSky } from './reviewSky';
 interface Context {
+  showcase:import('../cinematic/RegionShowcase').RegionShowcase;
   recovery:RecoveryController;
   renderer:WebGLRenderer;
   settings:GraphicsSettings;
@@ -278,6 +279,26 @@ export function mountReview(ctx:Context) {
   }
   const review={
     ready:ctx.ready,
+    visitState() {
+      const s=ctx.showcase;
+      return {ready:s.ready, id:s.current, seconds:s.seconds, visited:s.visits.visitedRegions,
+        safe:player.locomotion,position:player.position.toArray(),region:player.physics.frame?.region};
+    },
+    // Place feet at an approach corridor. The next ordinary simulation step
+    // must acquire the floor and pass the same gameplay gate as a walking visit.
+    approach(x:number,z:number,y?:number) {
+      if(ctx.showcase.active) throw Error('A shot is still running');
+      const frame=player.physics.frame!, id=nearestRegion({x,z});
+      const local=toLocal(id,{x,y:y??sampleWorldHeight(x,z)+.012,z});
+      frame.enter(id,local);
+      player.position.copy(local);
+      player.group.position.copy(local);
+      player.lockedTarget=null;
+      player.velocity.set(0,0,0);
+      player.locomotion='grounded';
+      camera.position.copy(local).add({x:0,y:2,z:6});
+      camera.lookAt(player.position);
+    },
     tour(live:boolean) {
       const state=tourPower(live);
       ctx.recovery.yard.update(state,.1,3,stepRecovery(state).pumpedMl);

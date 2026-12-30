@@ -1,4 +1,5 @@
 import { ROAD_LINKS, riverX } from '../../world/WorldTerrain';
+import type { VisitId } from '../../cinematic/VisitTracker';
 import { REGIONS, getRegion, projectPoint, siteRegion, toWorld, type RegionId } from '../../world/WorldRegistry';
 import { localSites, tileRegions } from '../world/RegionalSites';
 import { entrances } from '../sim/floorPlan';
@@ -145,7 +146,35 @@ function worldMap(h: HomesteadState, feet: Vec3Like, region: RegionId, points: D
     </g></svg>`;
 }
 
-export function atlas(h: HomesteadState, feet: Vec3Like, pin: string, overlays='', region?: RegionId) {
+export interface AtlasShowcases {
+  entries(): readonly { id: VisitId; code: string; nameZh: string; unlocked: boolean }[];
+  blocked?(): string | undefined;
+  play(id: VisitId): boolean;
+}
+
+// Keep navigation and replay separate. The map still targets the safe approach,
+// while an unlocked film can be watched without changing the player's marker.
+function replayList(showcases: AtlasShowcases) {
+  const entries = showcases.entries();
+  const count = entries.filter(e => e.unlocked).length;
+  const blocked = showcases.blocked?.();
+  const hint = blocked || (count ? '' : '抵达新地点后，可在这里重温首访影像。');
+  return `<details class="wa-atlas-replays">
+    <summary><svg viewBox="0 0 24 24" aria-hidden="true">
+      <rect x="2" y="4" width="20" height="16" rx="1.5" stroke="currentColor" stroke-width="1.6" fill="none"/>
+      <path fill="currentColor" d="M10 8l6 4-6 4z"/>
+    </svg>首访影像 <small>${count} / ${entries.length}</small></summary>
+    ${hint ? `<p>${hint}</p>` : ''}
+    <div>${entries.map(({id,code,nameZh,unlocked}) =>
+      `<button type="button" data-replay="${id}"${!unlocked || blocked ? ' disabled' : ''}>
+        <b>${code.replace(/^SECTOR /,'')}</b><span>${nameZh}</span>
+        <small>${unlocked ? '复看' : '未解锁'}</small>
+      </button>`).join('')}</div>
+  </details>`;
+}
+
+export function atlas(h: HomesteadState, feet: Vec3Like, pin: string, overlays='', region?: RegionId,
+                      showcases?: AtlasShowcases) {
   const points = destinations(h);
   const local = localSites(h, region);
   const from = campPorts(local).find((p) => within(feet, p.at, 2.75));
@@ -183,6 +212,7 @@ export function atlas(h: HomesteadState, feet: Vec3Like, pin: string, overlays='
       <circle r="10" fill="none" stroke="#ffea58"/><circle r="4.8" fill="#ffec18" stroke="#1b262a"/>
     </g></svg>`;
   return `<div class="wa-atlas-layout">
+    ${region && showcases ? replayList(showcases) : ''}
     <div>
       <div class="wa-atlas-banner"><b>荒野踏勘　${h.stops.filter((s) => s.restored).length} / 3</b>
         <span>正北朝上　<i></i> 我的位置</span><span class="wa-yard-way">07 检修院　${way(points[0])}</span></div>

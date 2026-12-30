@@ -39,7 +39,7 @@ export function courtHint(p:Visitor){
 // Take over the render rig only. F never teleports the capsule to the edge,
 // nor changes the heading of the gameplay camera on the way back.
 export class CourtView {
-  private camera=new PerspectiveCamera(38,1,.1,320);
+  private camera=new PerspectiveCamera(courtShot.fov,1,.1,320);
   private origin=new Vector3();
   private rotation=new Quaternion();
   private visitor?:Visitor;

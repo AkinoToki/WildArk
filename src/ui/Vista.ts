@@ -1,8 +1,12 @@
-import { ruinVistas, vistas } from '../visuals/VistaCamera';
+import { fovToFocalLength, HERO_FOCAL_MM } from '../cinematic/Lens';
+import { ruinVistas, vistas, withVistaLens } from '../visuals/VistaCamera';
 import './vista.css';
 
 const number = (n: number) => String(n).padStart(2, '0');
 const books = [vistas,ruinVistas];
+const wideBooks = books.map(book=>book.map(({near,far})=>({
+  near:withVistaLens(near),far:withVistaLens(far),
+})));
 
 export const vistaNavigation = `
   <nav aria-label="观景">
@@ -21,6 +25,7 @@ export const vistaNavigation = `
     <div class="wa-view-actions">
       <button title="轻点画面恢复">净屏</button>
       <button aria-keyshortcuts="V">V 纯景</button>
+      <button id="wa-vista-lens">${HERO_FOCAL_MM} mm</button>
       <button aria-keyshortcuts="Escape P">Esc 返回</button>
     </div>
     <div class="wa-spots">${books.map(book => book.map(({near},i) =>
@@ -34,15 +39,21 @@ export class Vista {
 
   private near = true;
   private volume = 0;
+  private wide = true;
   private get book() { return books[this.volume]; }
-  get shot() { return this.near ? this.book[this.index].near : this.book[this.index].far; }
+  private get preset() { return this.near ? this.book[this.index].near : this.book[this.index].far; }
+  get shot() {
+    if (!this.wide) return this.preset;
+    const pair = wideBooks[this.volume][this.index];
+    return this.near ? pair.near : pair.far;
+  }
 
   constructor(root: HTMLElement) {
     const title = root.querySelector<HTMLElement>('#wa-title')!;
     const launch = title.querySelector<HTMLButtonElement>('#wa-vista')!;
     const bar = title.querySelector('nav')!;
     const [previous, next] = bar.querySelectorAll<HTMLButtonElement>('.wa-view-caption button');
-    const [clean, frame, back] = bar.querySelectorAll<HTMLButtonElement>('.wa-view-actions button');
+    const [clean, frame, lens, back] = bar.querySelectorAll<HTMLButtonElement>('.wa-view-actions button');
     const tabs = bar.querySelectorAll<HTMLButtonElement>('.wa-volumes button');
     const all = Array.from(bar.querySelectorAll<HTMLButtonElement>('.wa-spots button'));
     const pages = [all.slice(0,vistas.length), all.slice(vistas.length)];
@@ -51,6 +62,9 @@ export class Vista {
     const caption = bar.querySelector('small')!;
     const place = bar.querySelector('p')!;
     const render = () => {
+      lens.textContent = this.wide ? '原焦段' : `${HERO_FOCAL_MM} mm`;
+      lens.title = this.wide ? `恢复原机位（横屏约 ${fovToFocalLength(this.preset.fov).toFixed(1)} mm）`
+        : `切换至全画幅 ${HERO_FOCAL_MM} mm`;
       label.textContent = this.shot.name;
       caption.textContent = `VISTA ${number(this.index+1)} / ${number(this.book.length)} · ${this.near ? '旅人' : '纯景'}`;
       place.hidden = this.volume === 0;
@@ -81,7 +95,12 @@ export class Vista {
       render();
     };
     frame.onclick = changeFrame;
+    lens.onclick = () => {
+      this.wide = !this.wide;
+      render();
+    };
     const toggle = () => {
+      this.wide = true;
       this.active = title.classList.toggle('viewing');
       title.classList.remove('clean');
       render();

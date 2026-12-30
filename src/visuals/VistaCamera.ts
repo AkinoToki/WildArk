@@ -1,4 +1,5 @@
-import { MathUtils, type Group, type PerspectiveCamera } from 'three';
+import { MathUtils, Vector3, type Group, type PerspectiveCamera } from 'three';
+import { focalLengthToFov, HERO_FOCAL_MM } from '../cinematic/Lens';
 import { deck } from '../east/CourtPlan';
 import { meadowHeight } from '../physics/MeadowReactions';
 
@@ -6,12 +7,21 @@ export interface Frame {
   readonly position: readonly [number,number,number];
   readonly target: readonly [number,number,number];
   readonly fov: number;
+  /** A physical lens keeps its angle even when the window becomes narrow. */
+  readonly fixedFov?: boolean;
   readonly surfaceY?: number;
   readonly seated?: boolean;
   readonly portraitFov?: number;
   /** Ground coordinates and heading, in radians around +Y. */
   readonly traveller?: readonly [number,number,number];
 }
+
+type VistaShot = Frame & { readonly name: string };
+export function withVistaLens(shot: VistaShot, mm = HERO_FOCAL_MM): VistaShot {
+  return {...shot, fov:focalLengthToFov(mm), fixedFov:true};
+}
+
+const feet = new Vector3();
 
 export const titleFrame: Frame = {
   position:[-12,.74,-42], target:[-32,5.02,-40.6], fov:54, traveller:[-18.1,-43.1,1.84],
@@ -27,12 +37,12 @@ export const titleShots = {
 
 // The actor rests on the upper steel plate, 26 mm above the collision slab.
 export const courtShot = {
-  position:[121.75,71.9,5.15], target:[126,46.5,34], fov:38, portraitFov:79,
+  position:[121.75,71.9,5.15], target:[126,46.5,34], fov:focalLengthToFov(34.85), portraitFov:79,
   traveller:[deck.seatX,deck.edge,2.86], surfaceY:deck.y+.026, seated:true,
 } as const satisfies Frame;
 
 export const overlookShot = {
-  position:[140.12,65.93,15.38], target:[184,37.75,89], fov:46, portraitFov:68,
+  position:[140.12,65.93,15.38], target:[184,37.75,89], fov:focalLengthToFov(28.27), portraitFov:68,
   traveller:[145.46,19.67,-2.62],surfaceY:deck.y+.02,
 } as const satisfies Frame;
 
@@ -119,7 +129,8 @@ export function frameVista(camera: PerspectiveCamera, group: Group, shot: Frame,
     camera.position.y += .04*Math.sin(time*.12);
   }
   // Preserve both ends of the diagonal (operator and spillway) on phones.
-  camera.fov = shot.portraitFov ? MathUtils.lerp(shot.fov,shot.portraitFov,1-MathUtils.smoothstep(camera.aspect,.42,1.4))
+  camera.fov = shot.fixedFov ? shot.fov
+    : shot.portraitFov ? MathUtils.lerp(shot.fov,shot.portraitFov,1-MathUtils.smoothstep(camera.aspect,.42,1.4))
     : shot.fov + narrow*9;
   camera.lookAt(...shot.target);
   group.visible = !!shot.traveller;
@@ -130,13 +141,20 @@ export function frameVista(camera: PerspectiveCamera, group: Group, shot: Frame,
     // On tall windows pan toward the actor, retaining some negative
     // space on the side they face. Leave room below for the start buttons.
     const scale = Math.min(1,camera.aspect / 1.52);
-    if (scale < 1 && !shot.seated) {
+    if (scale < 1 && (!shot.seated || shot.fixedFov)) {
       const {x:cx,z:cz} = camera.position;
       const heading = Math.atan2(cx-x,cz-z);
       const look = Math.atan2(cx-shot.target[0],cz-shot.target[2]);
       const angle = heading-look;
       camera.rotateOnWorldAxis(camera.up, (1-scale)*Math.atan2(Math.sin(angle),Math.cos(angle)));
       if (title) camera.rotateX(-.245 * (1 - MathUtils.smoothstep(camera.aspect,1.1,1.52)));
+    }
+    if (shot.fixedFov) {
+      // A narrower lens can crop the traveller's boots. Tilt just enough
+      // to clear the navigation strip, keeping the authored eye point.
+      camera.worldToLocal(feet.copy(group.position));
+      const margin = Math.atan(.74 * Math.tan(camera.fov * Math.PI / 360));
+      camera.rotateX(Math.min(0, Math.atan2(feet.y,-feet.z) + margin));
     }
   }
   camera.updateProjectionMatrix();

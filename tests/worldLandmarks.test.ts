@@ -58,6 +58,26 @@ describe('world landmark batches', () => {
     skyline.dispose();
   });
 
+  it('replays full-detail geometry without touching a distant field mesh or its buffers', () => {
+    const { skyline, get } = setup();
+    for (const { id, anchor:[x,,z] } of REGIONS) {
+      skyline.update({x:x+700,z}, offsetOf('whitecove'));
+      const mesh=get('landmark-'+id);
+      const range=mesh.geometry.drawRange.count;
+      const disposed=vi.fn();
+      mesh.geometry.addEventListener('dispose',disposed);
+      const copy=skyline.shotGeometry(id);
+      expect(copy.drawRange.count).toBeGreaterThan(range);
+      expect(copy.drawRange.count).toBe(mesh.geometry.index!.count);
+      expect(copy.attributes.position.array).not.toBe(mesh.geometry.attributes.position.array);
+      copy.dispose();
+      expect(disposed).not.toHaveBeenCalled();
+      expect(mesh.geometry.drawRange.count).toBe(range);
+      expect(mesh.visible).toBe(true);
+    }
+    skyline.dispose();
+  });
+
   it('keeps every landmark on its global anchor across all seven origin changes', () => {
     const { skyline, get } = setup();
     for (const { id } of REGIONS) {

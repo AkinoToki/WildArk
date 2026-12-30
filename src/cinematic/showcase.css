@@ -1,0 +1,43 @@
+.wa-showing #app > :not(canvas[data-engine]) { visibility:hidden !important; pointer-events:none !important; }
+.wa-showcase[hidden] { display:none }
+.wa-showcase {
+  position:fixed; inset:0; z-index:100000; overflow:hidden;
+  color:white; user-select:none; pointer-events:auto;
+  font:500 14px var(--font-ui, sans-serif);
+}
+.wa-showcase > canvas { position:absolute; inset:0; width:100%; height:100%; pointer-events:none }
+.wa-film-gate {
+  position:absolute; inset:var(--film-y,0) var(--film-x,0);
+  box-shadow:0 0 0 110vmax #080a0d; overflow:hidden;
+  container-type:size;
+  background:radial-gradient(ellipse 58% 81% at 21% 42%,rgb(11 28 50 / .36),transparent 76%),
+    radial-gradient(ellipse at center,transparent 49%,rgb(7 20 34 / .19));
+}
+.wa-film-copy {
+  position:absolute; left:9%; top:37%; transform:translateY(-50%);
+  opacity:var(--film-alpha,0); white-space:nowrap; text-shadow:0 2px 10px rgb(6 21 35 / .19);
+}
+.wa-film-meta, .wa-film-caption {
+  font-family:var(--font-mono,monospace); line-height:1.4; display:flex; align-items:center;
+}
+.wa-film-meta { gap:.96em; font-weight:600; font-size:.91cqw; letter-spacing:.28em; opacity:.78; white-space:pre }
+.wa-film-meta { transform:translateX(calc((var(--film-alpha) - 1) * 1.5cqw)); text-shadow:0 1px 4px #1b3144; }
+.wa-showcase[data-region="highlands"] h1 { font-size:5.05cqw }
+.wa-film-meta i { width:1.14em; height:.86em; transform:skew(-22deg); border-inline:solid .27em; background:linear-gradient(90deg, transparent 31%,white 32% 68%,transparent 69%) }
+.wa-film-copy h1 {
+  color:#fff; padding:0; margin:.17em 0 .28em -.04em;
+  font-size:5.39cqw; font-weight:780; line-height:1.14; letter-spacing:var(--film-track);
+}
+.wa-film-caption { gap:1.25em; letter-spacing:.33em; font-weight:600; font-size:1.03cqw; }
+.wa-film-caption b { width:8.9cqw; height:1px; background:#fff; position:relative; }
+.wa-film-caption b::after { content:""; position:absolute; right:0; top:-2px; width:.23em; height:5px; background:white; }
+.wa-showcase button {
+  position:absolute; bottom:3.3vh; right:3.8vw; padding:6px 9px; background:none; border:0;
+  color:#fff; cursor:pointer; font:500 clamp(10px,1vw,15px) var(--font-ui,sans-serif);
+  letter-spacing:.1em; opacity:.68; text-shadow:0 1px 3px #101820;
+}
+.wa-showcase button:hover { opacity:1 }
+.wa-showcase kbd { font:500 .9em var(--font-mono,monospace); }
+@media (max-aspect-ratio:1) {
+  .wa-showcase button { bottom:calc(var(--film-y) * .65); }
+}

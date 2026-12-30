@@ -58,6 +58,15 @@ function input(keys: Partial<InputSnapshot> = {}) {
 }
 
 describe('field enemies in the Rapier sandbox', () => {
+  it('defers arrivals for an active threat without blocking visits in another region', () => {
+    expect(enemies.inCombat).toBe(false);
+    tick(36);
+    expect(enemies.riftGuards[0].ai.action).toBe('telegraph');
+    expect(enemies.inCombat).toBe(true);
+    for (const {body} of enemies.riftGuards) body.body.setEnabled(false);
+    expect(enemies.inCombat).toBe(false);
+  });
+
   it('warns before the lunge and shares the 0.85 s player immunity window with pulses', () => {
     const { ai, body } = enemies.riftGuards[0];
     const hit = vi.fn();

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Vista } from '../src/ui/Vista';
+import { focalLengthToFov } from '../src/cinematic/Lens';
 
 const key = (code: string, options = {}) => {
   const event = Object.assign(new Event('keydown', { cancelable: true }), { code }, options);
@@ -11,6 +12,7 @@ function title() {
   const classes = new Set<string>();
   const button = () => ({ focus: vi.fn(), onclick: () => {} });
   const launch = button(), previous = button(), next = button(), clean = button(), back = button(), frame = { ...button(), textContent: "V 纯景" };
+  const lens = { ...button(), textContent:'', title:'' };
   const label = {textContent:''};
   const caption = {textContent:''};
   const stops = Array.from({length:9}, () => ({...button(), setAttribute:vi.fn()}));
@@ -19,7 +21,7 @@ function title() {
   const place = {hidden:true,textContent:''};
   const groups:Record<string,unknown[]> = {
     '.wa-view-caption button':[previous,next],
-    '.wa-view-actions button':[clean,frame,back],
+    '.wa-view-actions button':[clean,frame,lens,back],
     '.wa-volumes button':tabs,
     '.wa-spots button':[...stops,...ruins],
   };
@@ -41,13 +43,31 @@ function title() {
     querySelector(selector: string) { return selector === '#wa-title' ? title : this.menuOpen; },
   };
   const vista = new Vista(root as unknown as HTMLElement);
-  return { vista, stops, ruins, tabs, place, caption, root, title, classes, launch, next, previous, label, back, clean, frame };
+  return { vista, stops, ruins, tabs, place, caption, root, title, classes, launch, next, previous, label, back, clean, frame, lens };
 }
 
 beforeEach(() => { vi.stubGlobal('document', new EventTarget()); });
 afterEach(() => { vi.unstubAllGlobals(); });
 
 describe('title viewing controls', () => {
+  it('starts at 28 mm, respects a lens choice while browsing and resets on a new visit', () => {
+    const {vista,lens} = title();
+    key('KeyP');
+    const wide = vista.shot;
+    expect(wide.fov).toBeCloseTo(focalLengthToFov(28));
+    expect(lens.textContent).toBe('原焦段');
+    lens.onclick();
+    const preset = vista.shot;
+    expect(preset.position).toEqual(wide.position);
+    expect(preset.fov).not.toBeCloseTo(wide.fov);
+    for (const code of ['KeyV','KeyV','ArrowRight','ArrowLeft']) key(code);
+    expect(vista.shot).toBe(preset);
+    expect(lens.textContent).toBe('28 mm');
+    key('Escape');
+    key('KeyP');
+    expect(vista.shot).toBe(wide);
+  });
+
   it('cycles the highland and east presets in both directions and restores title shortcuts on exit', () => {
     const {vista, launch, next, previous, label, back} = title();
     expect(key('ArrowRight')).toBe(false);

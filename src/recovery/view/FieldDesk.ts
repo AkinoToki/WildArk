@@ -44,7 +44,7 @@ import type { PlayerController } from '../../player/PlayerController';
 import type { RecoveryController } from '../world/RecoveryController';
 import { HomesteadScene, snap } from '../world/HomesteadScene';
 import { deliverOre, transfer } from '../sim/fieldTrade';
-import { atlas, destinations, sectorPins, type Destination } from './FieldAtlas';
+import { atlas, destinations, sectorPins, type AtlasShowcases, type Destination } from './FieldAtlas';
 import { catalogue, updateCatalogue, inventoryStrip, tradePanel } from './Outfit';
 import './fieldDesk.css';
 
@@ -117,6 +117,7 @@ export class FieldDesk {
   onEdit?: () => void;
   onOuting?:(target?:Outing)=>void;
   onWindowTrack?: () => void;
+  showcases?: AtlasShowcases;
   trackWindow(plan:WindowPlan=this.h.windowRoute??'garden') {
     if (this.controller.inTrial || this.h.stops[1].restored) return;
     if (setWindowPlan(this.h,plan,false)) {
@@ -216,7 +217,7 @@ export class FieldDesk {
     });
     ui.addEventListener('click', (e) => {
       const target = (e.target as Element).closest<HTMLElement>(
-        '[data-outing],[data-book],[data-window],[data-mode],[data-do],[data-level],[data-part],[data-kit],[data-pin],[data-trade],[data-travel]',
+        '[data-replay],[data-outing],[data-book],[data-window],[data-mode],[data-do],[data-level],[data-part],[data-kit],[data-pin],[data-trade],[data-travel]',
       );
       if (target) this.action(target.dataset);
     });
@@ -262,6 +263,11 @@ export class FieldDesk {
           return;
         e.stopImmediatePropagation();
         if (e.code === 'Tab' || e.ctrlKey || e.metaKey || e.altKey) return;
+        if ((e.code === 'Enter' || e.code === 'Space') && e.target instanceof Element &&
+            e.target.closest('.wa-atlas-replays')) {
+          if (e.repeat) e.preventDefault();
+          return;
+        }
         if (e.code === 'Enter' && document.activeElement instanceof HTMLButtonElement) return;
         e.preventDefault();
         if (e.repeat && !e.code.startsWith('Arrow')) return;
@@ -475,6 +481,17 @@ export class FieldDesk {
     this.panel.querySelector<HTMLButtonElement>(this.confirmOrder?'[data-book=cancel]':'[data-book=map]')?.focus({preventScroll:true});
   }
   private action(d: DOMStringMap) {
+    if (d.replay !== undefined) {
+      const films = this.showcases;
+      if (!films || !this.active || this.mode !== 'atlas' || this.book ||
+          this.controller.inTrial || !this.player.physics.frame) return;
+      const entry = films.entries().find(e => e.id === d.replay);
+      if (!entry?.unlocked) return this.flash('抵达该地点后可复看');
+      const blocked = films.blocked?.();
+      if (blocked) return this.flash(blocked);
+      if (films.play(entry.id)) return this.close();
+      return this.flash('暂时无法复看，请稍后再试');
+    }
     if((d.outing==='relay'||d.outing==='ember')&&!this.controller.inTrial&&this.mode==='atlas'){
       const job=d.outing as Outing;
       this.onOuting?.(this.controller.state.expedition?.track===job?undefined:job);
@@ -620,7 +637,8 @@ export class FieldDesk {
       const region = this.player.physics.frame?.region;
       const { inTrial, state } = this.controller;
       const cards = inTrial ? '' : householdBar(state) + windowLetter(state,this.h,this.feet,region) + fieldBrief(state);
-      const survey = atlas(this.h, this.feet, this.pin, inTrial ? '' : fieldMarks(state, !!region), region);
+      const survey = atlas(this.h, this.feet, this.pin, inTrial ? '' : fieldMarks(state, !!region),
+        region, inTrial ? undefined : this.showcases);
       // Put all seven destinations above the fold when opening the world map.
       this.el('.field-paper').innerHTML = region ? survey + cards : cards + survey;
     } else {

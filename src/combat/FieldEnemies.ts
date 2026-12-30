@@ -109,6 +109,11 @@ export class FieldEnemies {
       .mount('keystone_bulwark', root, root.getObjectByName('warning')!));
   }
 
+  get inCombat() {
+    return this.units.some(({body,ai})=>body && !body.state.destroyed && body.body.isEnabled() &&
+      (ai.action==='chase'||ai.action==='telegraph'||ai.action==='strike'||ai.action==='recover'));
+  }
+
   get relayCleared() {
     return this.relayMounted && this.relay.every(f =>
       this.units.includes(f) && f.body.state.destroyed && (!f.body.removedSilently || f.ejected));

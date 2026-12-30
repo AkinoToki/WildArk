@@ -38,6 +38,14 @@ def verify(page, out):
     page.locator('#wa-deploy-btn').evaluate('button => button.click()')
     page.wait_for_selector('#wa-title.hidden', state='attached')
     print('Entered world', flush=True)
+    arrival=page.locator('.wa-showcase:not([hidden])')
+    arrival.wait_for()
+    site=arrival.get_attribute('data-region')
+    visited=page.evaluate("JSON.parse(localStorage.getItem('wildark.visits.v1')).visitedRegions")
+    assert site and visited==[site], (site,visited)
+    print('Offline arrival',site,arrival.locator('h1').inner_text(),flush=True)
+    page.keyboard.press('Space')
+    page.wait_for_selector('.wa-showcase',state='hidden')
     page.keyboard.press('g')
     page.wait_for_selector('#wa-fx-panel[open]')
     mode = page.locator('#wa-resolution')
@@ -83,6 +91,7 @@ def verify(page, out):
     page.wait_for_selector('#wa-fx-panel', state='hidden')
     page.keyboard.press('o')
     page.wait_for_selector('.wa-atlas')
+    assert page.locator('.wa-atlas-replays [data-replay]:enabled').count()==1
     assert page.locator('.wa-atlas [data-pin^="sector-"]').count() == 7
     page.screenshot(path=out/'map.png')
     page.locator('.wa-atlas [data-pin="sector-whitecove"] > text').click()

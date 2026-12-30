@@ -1,12 +1,16 @@
 import { MathUtils, PerspectiveCamera, Vector3 } from 'three';
 import { whalePosition } from './WhaleOrbit';
 import type { InputSnapshot } from '../core/InputManager';
+import { focalLengthToFov } from '../cinematic/Lens';
+
+// Keep the full orbit visible with the original wide (54°) composition.
+const ORBIT_FOV = focalLengthToFov(23.55);
 
 // Only an explicit request can take over framing. The simulation is paused
 // until the player returns, so the lens cannot carry them across the world.
 export class WhaleView {
   private aim=new Vector3();
-  private camera=new PerspectiveCamera(54,1,.1,320);
+  private camera=new PerspectiveCamera(ORBIT_FOV,1,.1,320);
   active=false;
   time=0;
   close(){this.active=false;this.time=0;}
@@ -23,7 +27,7 @@ export class WhaleView {
     this.time=passageTime+dt;
     const camera=this.camera;
     const narrow=1-MathUtils.smoothstep(aspect,.55,1.6);
-    camera.fov=54+20*narrow;
+    camera.fov=ORBIT_FOV+20*narrow;
     camera.aspect=aspect;
     whalePosition(this.aim,this.time,false);
     const setback=Math.max(0,23/(Math.tan(camera.fov*Math.PI/360)*aspect)-26);

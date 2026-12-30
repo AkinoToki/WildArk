@@ -2,7 +2,9 @@ import { WorldFrame } from './world/WorldFrame';
 import { FrameWorkBudget } from './core/FrameWorkBudget';
 import { ChunkStreamer } from './world/ChunkStreamer';
 import { Landmarks } from './world/Landmarks';
-import { type RegionId } from './world/WorldRegistry';
+import { toWorld, type RegionId } from './world/WorldRegistry';
+import { RegionShowcase } from './cinematic/RegionShowcase';
+import { visitAt, isVisitSafe } from './cinematic/VisitTracker';
 import { projectLandmark } from './ui/Compass';
 import { NightShift } from './story/NightShift';
 import { PrtsTerminal } from './ui/PrtsTerminal';
@@ -292,6 +294,11 @@ async function bootstrap(): Promise<void> {
   const assembly = reviewing ? undefined : new FrameWorkBudget(6,2);
   const chunks = new ChunkStreamer(scene,physics,assembly);
   const skyline = new Landmarks(scene);
+  const showcase = new RegionShowcase(skyline,renderer,()=>{
+    input.clearHeldInputs();
+    scale.resetTiming();
+    pacer.reset();
+  });
   const worldFrame = new WorldFrame(physics,(global,origin)=>{
     chunks.update(global,origin);
     skyline.update(global,origin);
@@ -566,6 +573,7 @@ async function bootstrap(): Promise<void> {
   rabbit.then(asset => {
     if (asset) {
       try {
+        showcase.setActor(asset.scene,true);
         rig = new RabbitRig(player, asset, operatorLighting);
       } catch (error) {
         console.warn('Unexpected rabbit rig. Using the field operator.',error);
@@ -759,8 +767,9 @@ async function bootstrap(): Promise<void> {
     fromMine=start==='mine';
     if (!fromMine) surfaceModels.open();
     void import('./player/FieldGuide').then(async ({FieldGuide,guideRecruited})=>{
-      if (!guideRecruited()) await surfaceModels.ready;
+      if (!guideRecruited() && !fromMine) await surfaceModels.ready;
       const asset=await boundedGlb(characterLoader,adminUrl);
+      showcase.setActor(asset.scene,false);
       guide=worldFrame.capture(fromEast?'whitecove':'frostlake',()=>new FieldGuide(app,scene,asset,player,operatorLighting,start));
       if (guide.recruited) hud.pushLog('U　切换管理员');
     }).catch(error=>{ console.warn(error);hud.pushLog('管理员载入失败'); });
@@ -949,6 +958,20 @@ async function bootstrap(): Promise<void> {
       }
     },
   });
+  const canShowcase = () => isVisitSafe(player,{
+    combat:!!(astra.pending || (at('singularity') && astra.engaged) || enemies.inCombat ||
+      physics.enemyProjectiles.length || shift.active || shift.escorting),
+    busy:hud.isTitleVisible() || !!reader.current || terminal.isOpen || progressGuard.open ||
+      graphics.open || codex.open || recoveryHud.open || recoveryHud.editor.active ||
+      minePanel.opened || recovery!.ridingLift || recovery!.inTrial || destination==='astra' ||
+      operators.pending || !!astral?.placing || reveal.active || whaleView.active || !!fieldCamps.currentHome,
+  });
+  fieldDesk.showcases = {
+    entries:()=>showcase.entries(),
+    blocked:()=>!showcase.ready ? '正在准备首访影像' :
+      !canShowcase() ? '请在非战斗状态下安全落地后复看' : undefined,
+    play:id=>canShowcase() && showcase.replay(id),
+  };
   input.onPointerLockChange = () => showLockHint();
 
   window.addEventListener('resize', () => {
@@ -996,6 +1019,12 @@ async function bootstrap(): Promise<void> {
     startup.sample(now, elapsed, rawDt, hud.isTitleVisible(), recovery?.stepDebtMs);
     lastTime = now;
 
+
+    if(showcase.active) {
+      showcase.frame(Math.min(elapsed,.25),camera.aspect,!reviewing||renderStep,settings.motion===0,()=>draw(0));
+      queueFrame();
+      return;
+    }
 
     // Reading should never cost the operator a hit or run down a timed relay.
     if(study.recording) study.frame(elapsed,reader.current ?? (
@@ -1538,6 +1567,12 @@ async function bootstrap(): Promise<void> {
     contextHint.update(player,!storyMarker && !recCandidate && !cutaway && !wheelOpen && !snap.aimHeld,astral?.placing && astral.placementValid);
     draw(elapsed, cutaway ?? (snap.aimHeld ? undefined : homeView), cutaway || homeView ? 0 : feedback.speedFeel);
     feedback.restoreCamera(camera);
+    // The fixed-clock M0 regression tour must not acquire a new save event.
+    if((!reviewing || location.hash==='#arrivals') && !offer && !cutaway && !wheelOpen &&
+        !snap.aimHeld && !talking && !fieldDesk.active && !snap.interactPressed) {
+      const visit=visitAt(toWorld(worldFrame.region,player.position));
+      if(visit && !showcase.visits.has(visit)) showcase.arrive(visit,canShowcase());
+    }
     if(offer){
       incoming=false;
       codex.tracking='free';
@@ -1567,7 +1602,7 @@ async function bootstrap(): Promise<void> {
       recovery:recovery!,
       renderer, settings, atmosphere, weather, hud, player, camera, applyGraphics, supportsGi,
       ready: () => !!rig && !!east,
-      chunks: () => chunks.stats(),
+      chunks: () => chunks.stats(), showcase,
       waitForProps: async () => { await Promise.all([recovery?.bridge.deep?.load(),east!.ready, enemies.prepareSlugs(loadSlug), enemies.prepareGuard(loadGuard)]); },
       waitForVisitor: () => astra.updateWanderer(0, player, atmosphere.liveSunColor, operators.asAstra),
       step(paint, survey) {

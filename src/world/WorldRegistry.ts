@@ -1,3 +1,4 @@
+import { HERO_PATHS } from '../cinematic/HeroCameraSpline';
 // World metres, +X east and +Z south. Elevation is the survey datum from
 // MainStory_v2.wa, not a Y translation of the authored floors and ramps.
 export type RegionId =
@@ -33,8 +34,7 @@ function sector(id: RegionId, code: string, nameZh: string, nameEn: string,
   return {
     id, code: 'SECTOR ' + code, nameZh, nameEn, anchor: [x, 0, z], elevationM, boundsRadius,
     stationId: id,
-    // M1 supplies the individual camera paths. No first-visit effects in M0.
-    showcase: { durationSec: 4.2, eyeSpline: [], lookAtSpline: [] },
+    showcase: HERO_PATHS[id],
   };
 }
 

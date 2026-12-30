@@ -278,6 +278,54 @@
 .wa-atlas-layout > div {
   min-width: 0;
 }
+.wa-atlas-layout:has(> .wa-atlas-replays) {
+  grid-template-rows: auto 1fr;
+  row-gap: 10px;
+}
+.wa-atlas-replays + div {
+  grid-column: 1;
+  grid-row: 1 / 3;
+}
+.wa-atlas-replays {
+  min-width: 0;
+  background: #142429;
+  border: 1px solid var(--edge-line);
+}
+.wa-atlas-replays summary {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 16px;
+  list-style: none;
+  background: #2c4649;
+  font-weight: 800;
+}
+.wa-atlas-replays summary::-webkit-details-marker { display: none; }
+.wa-atlas-replays summary:is(:focus-visible, :hover) { outline: 1px solid var(--yellow); }
+.wa-atlas-replays summary svg { width: 20px; color: var(--mint); }
+.wa-atlas-replays summary small {
+  margin-left: auto;
+  color: var(--mint);
+  font: 700 13px var(--font-mono);
+}
+.wa-atlas-replays summary::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  margin: 0 2px 4px 6px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.wa-atlas-replays[open] summary::after { transform: translateY(4px) rotate(225deg); }
+.wa-atlas-replays p { margin: 10px 14px 4px; color: var(--frost); font-size: 12px; }
+.wa-atlas-replays > div { display: grid; gap: 3px; padding: 6px; }
+.wa-atlas-replays button { width: 100%; min-height: 36px; gap: 8px; text-align: left; }
+.wa-atlas-replays button b { flex: 0 0 8ch; font: 700 12px var(--font-mono); white-space: nowrap; }
+.wa-atlas-replays button small { margin-left: auto; white-space: nowrap; font-size: 11px; }
+.wa-atlas-replays button:enabled :is(b,small) { color: var(--mint); }
+.wa-atlas-replays button:enabled:hover { background: #395456; }
 .wa-atlas {
   display: block;
   border: 1px solid var(--edge-line);
@@ -482,6 +530,8 @@
   .wa-atlas-layout {
     display: block;
   }
+  .wa-atlas-replays { margin-bottom: 12px; }
+  .wa-atlas-replays > div { grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr)); }
   .wa-atlas-stops {
     margin-top: 10px;
   }

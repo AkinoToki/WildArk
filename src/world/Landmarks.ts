@@ -341,6 +341,14 @@ export class Landmarks {
     scene.add(this.root);
   }
 
+  /** A replay must not change the live visibility, material or LOD range. */
+  shotGeometry(id:RegionId) {
+    const source=this.sectors.find(s=>s.mesh.name==='landmark-'+id)!;
+    const copy=source.mesh.geometry.clone();
+    copy.setDrawRange(0,copy.index!.count);
+    return copy;
+  }
+
   update(player: XZ, origin: XZ) {
     this.root.position.set(-origin.x, 0, -origin.z);
     if (this.scene.fog) this.haze.copy(this.scene.fog.color);

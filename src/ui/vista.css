@@ -52,6 +52,9 @@
 }
 .wa-title nav .wa-spots { min-width:0; overflow-x:auto; scrollbar-width:thin; }
 .wa-view-actions { flex:none; }
+@media (min-width:821px) and (max-width:1580px) {
+  .wa-title nav .wa-view-actions button { padding-inline:7px; }
+}
 @media (max-width:1450px) {
   .wa-title nav .wa-spots button { padding:0 11px; font-size:13px; }
   .wa-spots span { margin-right:6px; }
@@ -87,8 +90,8 @@
 }
 @media (max-height:530px) and (max-width:650px) and (min-width:460px) {
   .wa-title nav { flex-direction:row; align-items:end; justify-content:space-between; inset-inline:3vw; bottom:8px; }
-  .wa-title nav > div.wa-view-actions { width:38%; }
-  .wa-title nav > div.wa-spots { width:60%; }
+  .wa-title nav > div.wa-view-actions { width:46%; }
+  .wa-title nav > div.wa-spots { width:52%; }
   .wa-title nav > div:not(.wa-view) button { height:34px; font-size:12px; }
   .wa-title nav > div.wa-spots button { font-size:0; }
 }
