@@ -45,8 +45,8 @@
 
 ## 一、先接回正确的工程
 
-- 仓库 https://github.com/AkinoToki/WildArk 。先检查 git status、分支、提交和现有工作树。M3 已在本地 dev/v2-m3 提交 e61829fd6976a3f4bc318fe1b77604a5923c1648，当时未推送。若已有后续优化提交，核对祖先与工作记录，延续最新进度。保护用户未提交的工作。
-- 若新环境缺少该提交，先在已保存文件中找 WildArk-M3-Dev.zip，阅读包内 README.md。在有原 M2 提交 50192e3 的仓库可验证并导入 WildArk-M3.bundle。若只有 M2 等价工作树，用 from-M2.patch。若只有主干历史，在 40773c9 建独立工作树，用累计 from-R47.patch。按实际基线选一种，先 git apply --check，禁止叠加。补丁恢复后按 files.tsv、验收文档和测试核对，明确标注等价恢复。不要从缺少 M3 的 main 重新开发。
+- 仓库 https://github.com/AkinoToki/WildArk 。先检查 git status、分支、提交和现有工作树，保护未提交的工作。按同目录 M3_START_HERE.md 从远端 dev/v2-m3 最新提交接手，确认包含 M3 代码提交 de44254661b919bd20bf3159d4b820530aa11130。若已有后续优化提交，核对祖先与工作记录，延续最新进度。
+- 远端 M3 与旧开发包的本地 e61829fd6976a3f4bc318fe1b77604a5923c1648 文件树一致。两者任选其一即可，不要重复打补丁。只有在无法取得 Git 分支、也没有本地 M3 时，才在已保存文件中找 WildArk-M3-Dev.zip，阅读包内 README.md。在有原 M2 提交 50192e3 的仓库可验证并导入 WildArk-M3.bundle。若只有 M2 等价工作树，用 from-M2.patch。若只有主干历史，在 40773c9 建独立工作树，用累计 from-R47.patch。按实际基线选一种，先 git apply --check，禁止叠加。补丁恢复后按 files.tsv、验收文档和测试核对，明确标注等价恢复。不要从缺少 M3 的 main 重新开发。
 - 在独立分支 dev/v2-m3-polish 工作，已有则续用。允许在本地按轮次提交，未经我明确授权不推送、不创建 PR、不合并主干、不部署线上。
 - 执行 git fetch origin docs/v2-openworld-plan，记录实际提交并对照上次的 842a0b3。阅读 docs/v2-openworld-plan/ 下最新 02 号计划第三章第 5–6 节及 M3 验收项、06 号增强指南第五节、README.md 和项目 docs/ACCEPTANCE_M3.md。先看 visual_refs/11_clean_ingame_render_benchmark.png，再看 01、02、04、06、07、08、12 号相关图，按本次美术优先级使用。规划分支只取文档与参考图。拉取受阻时用已核实的本地副本继续可做部分，写明实际版本。
 - 上次基线为 376 个测试文件、1978 项通过。4 个聚落、38 栋建筑、6 处可进入室内、5 类居民，54 块四阶段梯田、6 类野外采集植物、2 个采汁口。不要把已完成功能当新增成果。结合同名存档和 WildArk-M3-Screenshots.zip 中的 27 张图与 metrics.json 建立对照。缺图时从现有源码复拍。
