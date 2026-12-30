@@ -741,7 +741,7 @@ export class RecoveryHud {
       <div class="wa-rec-bar"><i style="width:${pct}%"></i></div>
       <div class="wa-rec-row"><span>苗床净受水</span><span>${(s.seedbed.waterMl / 1000).toFixed(1)} / 10.0 L</span></div>
       <div class="wa-rec-bar water"><i style="width:${waterPct}%"></i></div>
-      <div class="wa-rec-row"><span>水泵状态</span><span>${escapeHtml(s.pump.lastDetail)}</span></div>
+      <div class="wa-rec-row"><span>院内水泵</span><span>${escapeHtml(s.pump.lastDetail)}</span></div>
       <div class="wa-rec-bag">铁矿 ${feOre} · 铜矿 ${cuOre} · 铁锭 ${fe} · 铜锭 ${cu} · 泵件 ${kit} (已装 ${s.pump.installedKits}/2)</div>
       ${warn ? `<div class="wa-rec-warn">${escapeHtml(warn)}</div>` : ''}
     `;

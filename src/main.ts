@@ -1,8 +1,10 @@
+import { PowerField } from './power/PowerField';
+import { CORE_POS } from './power/PowerSites';
 import { WorldFrame } from './world/WorldFrame';
 import { FrameWorkBudget } from './core/FrameWorkBudget';
 import { ChunkStreamer } from './world/ChunkStreamer';
 import { Landmarks } from './world/Landmarks';
-import { toWorld, type RegionId } from './world/WorldRegistry';
+import { toWorld, toLocal, type RegionId } from './world/WorldRegistry';
 import { RegionShowcase } from './cinematic/RegionShowcase';
 import { visitAt, isVisitSafe } from './cinematic/VisitTracker';
 import { projectLandmark } from './ui/Compass';
@@ -485,6 +487,7 @@ async function bootstrap(): Promise<void> {
   resetArena(false);
 
   const player = new PlayerController(scene, camera, physics, energy, sound);
+  const power=new PowerField(app,physics,recovery,player,sound,feedback);
   camps = new FieldCamps(app,recovery,player,msg=>hud.pushLog(msg),root=>foliage.shadeStructures(root));
   const fieldCamps = camps;
   recoveryHud.onLocate = page => fieldCamps.locateOrder(page);
@@ -690,7 +693,21 @@ async function bootstrap(): Promise<void> {
     hud.pushLog('转身回岔路　·　右行至实验室，左行至旧矿轨');
   }
 
-  function startAtRecovery() {
+  function startAtRecovery(wireStart=false) {
+    if(wireStart) {
+      // Begin south-west of the hub, in reach of E and clear of the intake.
+      const [x,y,z]=CORE_POS;
+      const p=toLocal('outpost07',{x:x-3.32,y,z:z+3.6});
+      player.position.copy(p);
+      player.yaw=-Math.PI/2;
+      player.pitch=.12;
+      player.group.position.copy(player.position);
+      player.group.rotation.y=player.yaw;
+      camera.position.set(p.x-7.6,p.y+3.3,p.z+.35);
+      camera.lookAt(p.x,p.y+1.7,p.z);
+      codex.tracking='free';
+      return;
+    }
     player.position.set(53.48, 0, 1.32);
     player.yaw = 0;
     player.pitch = .17;
@@ -727,6 +744,7 @@ async function bootstrap(): Promise<void> {
   const campsStateChange = recovery.onStateChange;
   recovery.onStateChange = () => {
     incoming=false;
+    power.reset();
     shift.reset();
     fieldCamps.escortingRivet=false;
     campsStateChange?.();
@@ -781,7 +799,7 @@ async function bootstrap(): Promise<void> {
     camera.fov = settings.fov;
     camera.updateProjectionMatrix();
     if (fromMine) startAtMine();
-    else if (fromRecovery) startAtRecovery();
+    else if (fromRecovery) startAtRecovery(hud.desk.wireLaunch);
     else if (fromEast) startAtEast();
     else if (start === 'lake') startAtLake();
     else if (start === 'astra') startAtAstra(astra, player);
@@ -799,14 +817,17 @@ async function bootstrap(): Promise<void> {
     worldFrame.enter(region,player.position);
     player.group.position.copy(player.position);
     player.group.rotation.y = player.yaw;
-    input.enterWorld(fromRecovery);
+    input.enterWorld(fromRecovery && !hud.desk.wireLaunch);
     if (settings.pointer === 'free') hud.pushLog('自由鼠标 · 按住右键瞄准转向　G 调整视角');
-    else if (fromRecovery && settings.pointer === 'context') hud.pushLog('点击场景锁定视角　G 设置鼠标模式');
+    else if (fromRecovery && !hud.desk.wireLaunch && settings.pointer === 'context') hud.pushLog('点击场景锁定视角　G 设置鼠标模式');
     sound.playUiSwitch();
     enterEast();
     if (records.astraUnlocked) hud.pushLog('B　切换干员 · Astra 已解锁');
     if (fromEast) hud.pushLog(trail.unlocked?'P 观鲸　·　J 路线图':'给明年的信　·　找四只黄匣　J 候鲸航线');
-    if (fromRecovery&&!sample) hud.pushLog(recovery?.state.rewards.firstIrrigation
+    if (hud.desk.wireLaunch) hud.pushLog(recovery!.state.grid?.pumpRunning
+      ? '07 供电线　·　西岸水泵正在运行'
+      : '07 供电线　·　E 起线，向东跑到黄标处左键立塔');
+    else if (fromRecovery&&!sample) hud.pushLog(recovery?.state.rewards.firstIrrigation
       ? '北侧洗矿 · 南侧林田　F 查看检修台　J 切换路线'
       : 'F 打开检修台体验住宅，或沿坡道下矿修复首泵。');
     if (hud.desk.launchMode!=='continue' && (fromRecovery||fromEast) && fieldDesk.h.windowRoute) {
@@ -847,7 +868,7 @@ async function bootstrap(): Promise<void> {
     !input.isPointerLocked() && !codex.open && !graphics.open && !recoveryHud.open && !fieldDesk.active && !reader.current && !terminal.isOpen);
   fieldDesk.onToggle = open => {
     scale.resetTiming();
-    if (open) fieldCamps.leaveFurniture();
+    if (open) { power.reset(); fieldCamps.leaveFurniture(); }
     input.clearHeldInputs();
     if (open) {
       stopViewing();
@@ -858,6 +879,7 @@ async function bootstrap(): Promise<void> {
     showLockHint(open);
   };
   input.onEscapePressed = () => {
+    if(power.busy){ power.requestCancel(); return; }
     minePanel.close();
     stopViewing();
     recoveryHud.close();
@@ -869,7 +891,7 @@ async function bootstrap(): Promise<void> {
     }
   };
   codex.onToggle = graphics.onToggle = open => {
-    if(open)minePanel.close();
+    if(open){power.reset();minePanel.close();}
     if (graphics.open) graphics.measure(renderer.domElement,renderer.getPixelRatio());
     lastTime = performance.now();
     pacer.reset();
@@ -959,6 +981,7 @@ async function bootstrap(): Promise<void> {
     },
   });
   const canShowcase = () => isVisitSafe(player,{
+    cableTaut:power.busy,
     combat:!!(astra.pending || (at('singularity') && astra.engaged) || enemies.inCombat ||
       physics.enemyProjectiles.length || shift.active || shift.escorting),
     busy:hud.isTitleVisible() || !!reader.current || terminal.isOpen || progressGuard.open ||
@@ -972,7 +995,11 @@ async function bootstrap(): Promise<void> {
       !canShowcase() ? '请在非战斗状态下安全落地后复看' : undefined,
     play:id=>canShowcase() && showcase.replay(id),
   };
-  input.onPointerLockChange = () => showLockHint();
+  input.onPointerLockChange = locked => {
+    // The browser can consume Escape before the game receives keydown.
+    if(!locked && power.busy)power.requestCancel();
+    showLockHint();
+  };
 
   window.addEventListener('resize', () => {
     camera.aspect = window.innerWidth / window.innerHeight;
@@ -1156,7 +1183,7 @@ async function bootstrap(): Promise<void> {
       enterEast();
     }
     const daylight=THREE.MathUtils.smoothstep(atmosphere.sunLight.intensity,1.22,4.5);
-    const mayWatch=at('whitecove') && !shift.active && !onTitle && !!east && !astra.engaged && !astra.pending && player.hp>0 &&
+    const mayWatch=!power.busy && at('whitecove') && !shift.active && !onTitle && !!east && !astra.engaged && !astra.pending && player.hp>0 &&
       player.position.x>=EAST_SEAM && (player.locomotion==='grounded'||player.locomotion==='crouching');
     const court=courtView.frame(player,snap,rawDt,camera.aspect,mayWatch && !whaleView.active && !operators.pending);
     const watching=court ?? whaleView.frame(snap,rawDt,camera.aspect,mayWatch && trail.unlocked,east?.orbitTime);
@@ -1249,12 +1276,13 @@ async function bootstrap(): Promise<void> {
       operators.cancel();
       player.lockedTarget=null;
       shift.reset();
+      power.reset();
       resetArena(true);
       restoreField();
       player.resetPosition();
       player.flight.configure(destination,trial.online);
       if (fromMine) startAtMine();
-      else if (fromRecovery) startAtRecovery();
+      else if (fromRecovery) startAtRecovery(hud.desk.wireLaunch);
       if (fromEast) startAtEast();
       if (destination === 'lake') startAtLake();
       if (destination === 'astra') startAtAstra(astra, player);
@@ -1307,6 +1335,12 @@ async function bootstrap(): Promise<void> {
     const candidate = canSwitch ? phaseCandidate(snap.tabMotion) : undefined;
     if (candidate && !wheelOpen) player.setPhase(candidate);
 
+    const gridAllowed=!recovery!.inTrial && destination!=='astra';
+    power.input(snap,rawDt,gridAllowed,canSwitch && !operators.asAstra && !operators.asGuide &&
+      !operators.pending && !player.seated && !fieldCamps.currentHome && !wheelOpen && !snap.resetPressed &&
+      !reveal.active && !reader.current && !shift.escorting && !astra.pending && !fighting &&
+      !enemies.inCombat && !player.lockedTarget && !player.swinging && player.castTimer<=0 &&
+      player.chargeRatio<=0 && !player.damage.immunity && !physics.enemyProjectiles.length);
     const worldScale = wheelOpen ? 0.2 : player.getTimeScale();
     const scaledDt = rawDt * worldScale;
 
@@ -1321,6 +1355,7 @@ async function bootstrap(): Promise<void> {
       effects?.reset();
     }
     fieldCamps.poseAtHome();
+    power.render(rawDt);
     if (reviewing) frameSurvey?.();
     astral?.prepare(scaledDt,snap);
     operators.update(poseDt, feedback.operatorLight(atmosphere.liveSunColor, player.position), rig);
@@ -1602,7 +1637,7 @@ async function bootstrap(): Promise<void> {
       recovery:recovery!,
       renderer, settings, atmosphere, weather, hud, player, camera, applyGraphics, supportsGi,
       ready: () => !!rig && !!east,
-      chunks: () => chunks.stats(), showcase,
+      chunks: () => chunks.stats(), showcase, power,
       waitForProps: async () => { await Promise.all([recovery?.bridge.deep?.load(),east!.ready, enemies.prepareSlugs(loadSlug), enemies.prepareGuard(loadGuard)]); },
       waitForVisitor: () => astra.updateWanderer(0, player, atmosphere.liveSunColor, operators.asAstra),
       step(paint, survey) {

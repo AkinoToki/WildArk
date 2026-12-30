@@ -55,6 +55,8 @@ export class TitleDesk {
   private lit = false;
   private ready = false;
   launchMode:LaunchMode = 'journey';
+  wireLaunch=false;
+  private readonly wireButton:HTMLButtonElement;
   private primary?: HTMLButtonElement;
   private recommended = true;
   private hint?: HTMLElement;
@@ -80,7 +82,7 @@ export class TitleDesk {
           <path fill="currentColor" d="M0 30 14 4l4 7L8 30zm11 0L26 2l12 28h-8l-5-13-7 13z"/>
           <path fill="#ffdf00" d="M21 30l4-7 3 7z"/>
         </svg>
-        <span>PRTS <i></i> FIELD LAB</span><b class="wa-version">R47</b>
+        <span>PRTS <i></i> V2 · M2</span><b class="wa-version">R47</b>
       </div>
       <section class="wa-title-panel" aria-label="选择模式">
         <h1 class="wa-logo" aria-label="WildArk">${wordmark}</h1>
@@ -92,7 +94,11 @@ export class TitleDesk {
             ${icon(entries[0][4])}自由沙盒<span>SANDBOX</span>${icon('M2 12h19m-7-7 7 7-7 7')}
           </button>
           <section class="wa-missions" aria-label="章节与演练">
-            <header>章节与演练 <span>FIELD OPERATIONS</span></header>
+            <header>章节与演练
+              <button type="button" id="wa-wire-btn" disabled title="从协议核心向东，为河岸灌溉泵供电">
+                ${icon('M13 2 4 14h7l-1 8 10-13h-8z')}07 拉电线
+              </button>
+            </header>
             <div>${entries.slice(1).map(([,id,label,,path],i) =>
               `<button class="wa-deploy-btn" id="wa-${id}-btn" aria-label="${label}" title="${label}" disabled>
               ${icon(path)}${['寒湖','旧城','首领','07 院','04 井'][i]}</button>`).join('')}</div>
@@ -124,7 +130,13 @@ export class TitleDesk {
       </footer>`);
     this.hint = title.querySelector<HTMLElement>('.wa-site-hint')!;
     this.panel = title.querySelector('.wa-title-panel')!;
-    this.buttons = Array.from(this.panel.querySelectorAll('button'));
+    this.buttons = Array.from(this.panel.querySelectorAll<HTMLButtonElement>('.wa-deploy-btn'));
+    this.wireButton=title.querySelector<HTMLButtonElement>('#wa-wire-btn')!;
+    this.wireButton.onclick=()=>{
+      this.launchMode='chapter';
+      this.wireLaunch=true;
+      start('recovery');
+    };
     this.recommend = this.bindDestinations(root,title,start);
     this.mountCredits(root);
     this.createContinue = hasSave => {
@@ -297,6 +309,7 @@ export class TitleDesk {
     this.ready = true;
     this.load.remove();
     this.buttons.forEach(b => b.disabled = false);
+    this.wireButton.disabled=false;
     if (this.primary) this.primary.disabled = false;
   }
 

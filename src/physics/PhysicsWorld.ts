@@ -314,14 +314,20 @@ export class PhysicsWorld {
   /** ChunkStreamer owns these inert surfaces. Resolve casts against them, but
    * never tick them as chemistry actors or serialize them as area objects. */
   public addTerrain(pos: THREE.Vector3, shape: RAPIER.ColliderDesc): SandboxBody {
+    const surface=this.addWorldSurface(pos,shape,'白汀高原地表');
+    surface.streamedTerrain = true;
+    return surface;
+  }
+
+  /** Absolute-world scenery is managed by its streamer, never a parked
+   * regional bank. This keeps a tower solid on both sides of a seam. */
+  public addWorldSurface(pos:THREE.Vector3, shape:RAPIER.ColliderDesc, label:string):SandboxBody {
     const body = this.world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(pos.x, pos.y, pos.z));
     const collider = this.world.createCollider(
       shape.setFriction(RULES.sandbox.defaultFriction).setRestitution(.08), body);
     const proxy = new THREE.Group();
     proxy.position.copy(pos);
-    const surface = this.registerBody(body, collider, proxy, '白汀高原地表', [], false, 0, 5, false, false);
-    surface.streamedTerrain = true;
-    return surface;
+    return this.registerBody(body, collider, proxy, label, [], false, 0, 5, false, false);
   }
 
   private registerBody(

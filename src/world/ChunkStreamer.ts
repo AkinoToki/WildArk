@@ -129,6 +129,23 @@ function treesFor(tile:GroundPoint) {
         color: maple ? (rand()<.52 ? 0xc75832 : 0xba4534) : (rand()<.56 ? 0x5f855f : 0x829356)});
     }
   }
+  // Leave the service strip open, with small windbreaks on the shoulders
+  // and on both banks. Like seeded trees these share the tile's trunk body.
+  if(tile.z===-400) for(const [u,v,scale] of [
+    [-77,-252,1.07],[-74,-246,1.54],[-67,-255,.86],[-52,-284,1.4],[-43,-278,.79],
+    [-11,-282,1.25],[-16,-287,1.57],[1,-251,1.3],[9,-253,.85],[13,-245,1.56],
+    [34,-283,1.25],[39,-278,.78],[49,-281,1.58],[68,-248,1.32],[77,-255,.85],
+    [85,-254,1.23],[98,-283,1.54],[109,-280,1.22],[101,-277,.69],
+    [101,-251,.91],[111,-246,1.25],[136,-289,1.67],[139,-282,1.08],[135,-277,.78],
+    [139,-253,1.19],[137,-258,.91],[143,-247,1.66],
+  ]) {
+    const x=u-tile.x, z=v-tile.z;
+    if(x<0 || x>=CHUNK_SIZE || trees.some(t=>(x-t.x)**2+(z-t.z)**2<16))continue;
+    const s=sampleWorldBiome(u,v);
+    if(s.waterY!==null || s.slope>.54)continue;
+    trees.push({x,y:s.height,z,size:scale,angle:scale*13,
+      color:scale<.8 ? 0xc58838 : (u%3===0 ? 0x697e49 : u%2 ? 0xb53a27 : 0xc55732)});
+  }
   return trees;
 }
 

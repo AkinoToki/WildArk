@@ -1,3 +1,5 @@
+import { installedGridIron } from '../../power/PowerGridSim';
+import { openFeeder, validGrid } from './gridSupply';
 import {balanced,exchange} from './intertie';
 import { sampleProduction } from './networkMetrics';
 import { stepDistrict } from './district';
@@ -870,14 +872,15 @@ export function stepRecovery(
     }
   }
 
-  const bus = { battery, remaining: remainingWatts, enabled: powered };
-
   const firstIrrigationTriggered = grantFirstIrrigationRewards(state);
   if (state.factory?.unlocked) sampleProduction(state.factory);
   exchange(state.homestead,state.factory,state.header.tick);
+  const grid = openFeeder(state, options.powered ?? true);
+  const bus = { battery, remaining: remainingWatts, enabled: powered, feed: grid?.feed };
   stepEcology(state);
   if (state.homestead) tickHomestead(state.homestead, state.climate ? state.climate.front.state.rain > .45 : options.raining ?? false, options.sheltered,
     state.climate ? { ...state.climate.front.state, phase: phaseIndex(state.climate) } : undefined, bus);
+  grid?.finish();
   energySpentJ += energyPerTick(remainingWatts - bus.remaining);
   battery.lastDrawW = state.battery.maxW - bus.remaining;
   const networkChanged = tickDistribution(state);
@@ -948,6 +951,12 @@ export function verifyConservation(state: RecoverySnapshot): { ok: boolean; erro
   }
   // A purchased machine can be dismantled. Its refundable cost is still owned.
   const machineCosts: Partial<Record<ItemId, number>> = {};
+  if (!validGrid(state)) errors.push('Power grid topology, energy or water mismatch');
+  else if (state.grid) {
+    const poles = installedGridIron(state.grid);
+    if (poles && !state.rewards.firstIrrigation) errors.push('Starter iron must be reserved for pump repairs');
+    addRecord(machineCosts, 'fe', poles);
+  }
   for (const machine of state.factory?.machines ?? []) {
     if (machine.loaned) continue;
     const cost = FACTORY_CONFIG.machines[machine.kind]?.buildCost;
@@ -993,7 +1002,7 @@ export function verifyConservation(state: RecoverySnapshot): { ok: boolean; erro
   ) {
     errors.push(`Water reservoir out of bounds: tank=${tank.waterMl}, seedbed=${seedbed.waterMl}`);
   }
-  const input = tank.initialMl + (ecology?.ledger?.springRefilledMl ?? 0);
+  const input = tank.initialMl + (ecology?.ledger?.springRefilledMl ?? 0) + (state.grid?.irrigatedMl ?? 0);
   const accounted = tank.waterMl + seedbed.waterMl + (ecology?.field?.moistureMl ?? 0) +
     (ecology?.ledger?.waterUsedMl ?? 0);
   if (input !== accounted) {
@@ -1015,8 +1024,9 @@ export function verifyConservation(state: RecoverySnapshot): { ok: boolean; erro
     errors.push(`Battery energy out of bounds: ${b.energyJ}/${b.capJ}`);
   }
   const homesJ = state.homestead?.studios?.reduce((sum,s)=>sum+(s.rain?.board?.spentJ??0),0)??0;
+  const gridJ = state.homestead?.studios?.reduce((sum,s)=>sum+(s.rain?.board?.gridJ??0),0)??0;
   if ((b.indoorJ !== undefined && (!Number.isSafeInteger(b.indoorJ) || b.indoorJ < 0 || b.indoorJ > b.totalSpentJ)) ||
-      homesJ > (b.indoorJ ?? 0)) errors.push('Invalid residential power ledger');
+      gridJ > (state.grid?.indoorJ ?? 0) || homesJ - gridJ > (b.indoorJ ?? 0)) errors.push('Invalid residential power ledger');
   const expectedJ = WORLD_CONFIG.battery.initialJ + b.totalCrankedJ - b.totalSpentJ;
   if (b.energyJ !== expectedJ) {
     errors.push(`Energy conservation mismatch: energyJ=${b.energyJ}, expected=${expectedJ}`);

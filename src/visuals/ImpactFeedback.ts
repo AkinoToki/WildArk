@@ -89,6 +89,14 @@ export class ImpactFeedback {
     }
   }
 
+  // Brief mechanical contact. No hit stop, damage flash or combat rewards.
+  relayClick() {
+    if(this.kick>.23)return;
+    this.clock=0;
+    this.kick=.23;
+    this.side=.5;
+  }
+
   beginFrame(realDt: number, slow: boolean): number {
     this.cooldown = Math.max(0, this.cooldown - realDt);
     this.clock += realDt;

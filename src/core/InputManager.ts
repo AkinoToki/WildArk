@@ -15,6 +15,8 @@ export interface InputSnapshot {
   jumpHeld: boolean;
   jumpPressed: boolean;
   aimHeld: boolean;
+  /** RMB tap for contextual tools. In free cursor mode a drag only steers. */
+  cancelTool?: boolean;
   lmbHeld: boolean;
   lmbPressed: boolean;
   lmbReleased: boolean;
@@ -70,6 +72,8 @@ export class InputManager {
   private lmbReleased = false;
   private lmbHoldTime = 0;
   private rmbHeld = false;
+  private cancelTool = false;
+  private rightTravel = 0;
   private aimedRelease = false;
   private pairedUntil = -Infinity;
   private readonly look = new LookEase();
@@ -147,7 +151,7 @@ export class InputManager {
   private clearMouse(): void {
     this.tabMotion = undefined;
     this.lmbHeld = this.lmbPressed = this.lmbReleased = this.aimedRelease = false;
-    this.rmbHeld = this.mmbPressed = false;
+    this.rmbHeld = this.cancelTool = this.mmbPressed = false;
     this.look.clear();
     this.lmbHoldTime = 0;
     this.pairedUntil = -Infinity;
@@ -223,6 +227,7 @@ export class InputManager {
           }
           return;
         }
+        if(this.rmbHeld)this.rightTravel+=Math.hypot(e.movementX,e.movementY);
         this.look.move(e.movementX, e.movementY);
       }
     });
@@ -242,6 +247,8 @@ export class InputManager {
         this.mmbPressed = true;
       } else if (e.button === 2) {
         this.rmbHeld = true;
+        this.rightTravel = 0;
+        if(this.pointerLocked)this.cancelTool=true;
       }
     });
 
@@ -253,6 +260,7 @@ export class InputManager {
         this.lmbHeld = false;
         this.lmbReleased = !this.keysDown.has('Tab');
       } else if (e.button === 2) {
+        if (this.rmbHeld && !this.pointerLocked && this.rightTravel<6)this.cancelTool=true;
         if (this.rmbHeld && this.lmbHeld) this.pairedUntil = performance.now() + AIM_RELEASE_GRACE_MS;
         this.rmbHeld = false;
       }
@@ -288,6 +296,7 @@ export class InputManager {
       sprint: this.keysDown.has('ShiftLeft') || this.keysDown.has('ShiftRight'),
       jumpHeld: this.keysDown.has('Space'),
       jumpPressed: this.keysPressed.has('Space'),
+      cancelTool: this.cancelTool,
       aimHeld: this.lmbReleased ? this.aimedRelease : this.rmbHeld || waiting,
       lmbHeld: this.lmbHeld && !waiting,
       lmbPressed: this.lmbPressed,
@@ -335,6 +344,7 @@ export class InputManager {
     };
 
     // Reset per-frame edge states
+    this.cancelTool=false;
     if (!snap.tabHeld) this.tabMotion = undefined;
     this.previewQueued = this.wellReleased = false;
     this.keysPressed.clear();

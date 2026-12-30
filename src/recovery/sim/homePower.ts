@@ -14,8 +14,15 @@ export type Board = {
   main: boolean;
   mask: number;
   spentJ: number;
+  /** Subset paid directly by a covered sub-pylon, outside the battery. */
+  gridJ?: number;
 };
-export type SupplyBus = { battery: BatteryState; remaining: number; enabled: boolean };
+export type SupplyBus = {
+  battery: BatteryState;
+  remaining: number;
+  enabled: boolean;
+  feed?: (house: StudioHouse, watts: number) => boolean;
+};
 export type Meter = {
   solar: number;
   wind: number;
@@ -55,7 +62,8 @@ export function validBoard(s: StudioHouse) {
       t.mask >= 0 &&
       t.mask <= 15 &&
       Number.isSafeInteger(t.spentJ) &&
-      t.spentJ >= 0)
+      t.spentJ >= 0 &&
+      (t.gridJ === undefined || (Number.isSafeInteger(t.gridJ) && t.gridJ >= 0 && t.gridJ <= t.spentJ)))
   );
 }
 export function breaker(s: StudioHouse, line = -1) {
@@ -131,19 +139,17 @@ function demand(s: StudioHouse, line: number, watts: number) {
   const local = Math.min(p?.charge ?? 0, watts / 10),
     grid = watts / 10 - local;
   if (grid) {
-    if (
-      p?.hybrid === false ||
-      !bus?.enabled ||
-      !bus.battery.switchOn ||
-      grid * 10 > bus.remaining ||
-      grid > bus.battery.energyJ
-    )
-      return false;
-    bus.remaining -= grid * 10;
-    const b = bus.battery;
-    b.energyJ -= grid;
-    b.totalSpentJ += grid;
-    b.indoorJ = (b.indoorJ ?? 0) + grid;
+    if (p?.hybrid === false || !bus) return false;
+    if (m.draw + watts <= 6000 && bus.feed?.(s, grid * 10)) {
+      t.gridJ = (t.gridJ ?? 0) + grid;
+    } else {
+      const b = bus.battery;
+      if (!bus.enabled || !b.switchOn || grid * 10 > bus.remaining || grid > b.energyJ) return false;
+      bus.remaining -= grid * 10;
+      b.energyJ -= grid;
+      b.totalSpentJ += grid;
+      b.indoorJ = (b.indoorJ ?? 0) + grid;
+    }
     t.spentJ += grid;
   }
   if (p) {

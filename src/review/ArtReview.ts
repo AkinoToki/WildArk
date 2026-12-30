@@ -16,6 +16,7 @@ import { createRecoveryWorld,stepRecovery } from '../recovery/sim/engine';
 import { releaseTour, tourPower } from './ReleaseTour';
 import { reviewSky } from './reviewSky';
 interface Context {
+  power:import('../power/PowerField').PowerField;
   showcase:import('../cinematic/RegionShowcase').RegionShowcase;
   recovery:RecoveryController;
   renderer:WebGLRenderer;
@@ -279,6 +280,15 @@ export function mountReview(ctx:Context) {
   }
   const review={
     ready:ctx.ready,
+    powerState() {
+      const g=ctx.recovery.state.grid;
+      const frame=player.physics.frame!;
+      const cable=ctx.power.state;
+      return {grid:g, cable, visual:ctx.power.telemetry, mode:player.locomotion, region:frame.region, metres:toWorld(frame.region,player.position),
+        yaw:player.yaw, pitch:player.pitch, phase:player.activePhase, hp:player.hp, swing:player.swinging,
+        tick:ctx.recovery.state.header.tick, pixels:settings.pixels, active:ctx.showcase.current,
+        warning:ctx.recovery.loadWarning, calls:renderer.info.render.calls,triangles:renderer.info.render.triangles};
+    },
     visitState() {
       const s=ctx.showcase;
       return {ready:s.ready, id:s.current, seconds:s.seconds, visited:s.visits.visitedRegions,

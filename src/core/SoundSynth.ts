@@ -47,6 +47,23 @@ export class SoundSynth {
     return this.ctx;
   }
 
+  /** Solenoid clack, then the switching surge as each relay closes.
+   * Limit the distant repeats and share the normal mute/voice lifecycle. */
+  public playRelay(hops:number, interval:number, release=false):void {
+    const ctx=this.ensureContext();
+    if(!ctx)return;
+    const speed=release?.68:1;
+    this.layer(ctx,'bandpass',4300*speed,610,.067,.31);
+    this.layer(ctx,'triangle',493*speed,113,.078,.16,.018);
+    if(release)return;
+    for(let i=1;i<=Math.min(hops,6);i++) {
+      const delay=i*interval;
+      this.layer(ctx,'bandpass',2460,1460,.085,.17,delay);
+      this.layer(ctx,'sine',123,99,.22,.19,delay,.015);
+      this.layer(ctx,'sine',1154,1072,.16,.052,delay+.012);
+    }
+  }
+
   public playUiSwitch(phase?: PhaseId): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
