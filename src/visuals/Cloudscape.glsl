@@ -22,6 +22,27 @@ vec3 cloudscape(vec3 ray, vec3 sky, float halo) {
   float rain = uWeather.x;
   float day = 1.-uDusk-uNight;
   float elevation = max(.055,ray.y);
+  // Flat gouache, the silver lining and one warm edge are deliberately
+  // broader than the brush grain. The distant belt must remain legible when
+  // the near volume is reduced to five steps for integrated graphics.
+  if (elevation < .535) {
+    vec2 uv=vec2(atan(ray.x,-ray.z)*.159154943+.5+.00064*waCloudTime,elevation);
+    vec2 strokes=textureLod(uPigment,uv*vec2(4.,2.1),1.55).rg-.5;
+    vec4 marks=bankPaint(ray,waCloudTime,strokes);
+    float sunny=dot(vec2(-ray.z,ray.x),uSunDir.xz);
+    float value=marks.g+.17*(marks.b-.5)*sunny+.11*strokes.g;
+    value=.22*smoothstep(.23,.4,value)+.48*smoothstep(.39,.68,value)
+      +.3*smoothstep(.54,.84,value);
+    vec3 cool=mix(vec3(.19,.324,.58),vec3(.231,.116,.21),uDusk);
+    cool=mix(cool,vec3(.031,.055,.118),uNight);
+    vec3 cream=uCloud*(1.27+.33*day+.46*halo);
+    vec3 bank=mix(cool,cream,value);
+    bank+=uSunColor*marks.a*(.31+.23*halo)*(1.-uNight);
+    bank*=.974+.14*strokes.g;
+    float coverage=marks.r*smoothstep(.064,.185,elevation)
+      *(1.-smoothstep(.45,.53,elevation))*(1.-.7*rain);
+    sky=mix(sky,bank,coverage*(.95-.41*uNight));
+  }
   // Limit the grazing path as it disappears into distant haze.
   vec2 slope = ray.xz/elevation;
   vec2 center = cameraPosition.xz + (waCloudHeight-cameraPosition.y)*slope - cloudDrift();
@@ -36,7 +57,7 @@ vec3 cloudscape(vec3 ray, vec3 sky, float halo) {
   vec3 mass = columns(center,offset*.714);
   // Empty columns still see the same air. A mass cutoff must never
   // stamp the contour of the noise tile into the clear sky.
-  vec3 veil = uHorizon*(.11+.73*halo)*exp(-4.*elevation)
+  vec3 veil = uHorizon*(.042+.27*halo)*exp(-4.*elevation)
             * (1.-uNight)*(1.-rain)*smoothstep(.045,.14,elevation);
   // A higher, faster veil of ice crystals shows through the gaps.
   // Sample on the wind axes, never in screen space.
@@ -55,8 +76,8 @@ vec3 cloudscape(vec3 ray, vec3 sky, float halo) {
   float billow = textureLod(uNoise,curl,lod).r;
   vec2 uv = mat2(.6,.8,-.8,.6)*center/16.;
   float edge = textureLod(uNoise,uv+billow*.12-uTime*.002,lod).r-.5;
-  float detail = .052*edge + .018*(billow-.5);
-  int steps = uFine ? 10 : 5;
+  float detail = .024*edge + .016*(billow-.5);
+  int steps = uFine ? 8 : 5;
   float stride = 2./float(steps);
   vec3 light = vec3(0.);
   float transmission = 1.;
@@ -64,17 +85,17 @@ vec3 cloudscape(vec3 ray, vec3 sky, float halo) {
   vec3 ambient = mix(ceiling*vec3(.157,.215,.358) + uGround*.073, vec3(.132,.084,.144), uDusk);
   // Bring the body of the clouds towards the sky without losing the
   // warm silver edges. Storms need quiet, broad spaces for the skyline.
-  ambient = mix(ambient,vec3(.141,.199,.329),day*.31);
+  ambient = mix(ambient,vec3(.195,.306,.533),day*.62);
   vec3 bright = uCloud * (1.39 + .62*day) + uSunColor*(.26 + .35*uDusk);
   float depth = (3.05 + 1.25*rain)*stride / (.45 + .55*elevation);
-  for (int i=0; i<10; i++) {
+  for (int i=0; i<8; i++) {
     if (i>=steps || transmission<.018) break;
     float h = (float(i)+.5)*stride - 1.;
     float base = sampleBank(mass,h) - profile(h);
     if (base<.34) continue;
     float tuft = uFine ? textureLod(uNoise,curl + h * (offset*.67+vec2(1.65,-.4))/47.,1.65+lod*.68).r : billow;
     float rho = base + detail + .169*(tuft-.5);
-    float density = smoothstep(.48,.615,rho);
+    float density = smoothstep(.492,.637,rho);
     if (density < .002) continue;
     // Light the view-facing surface from the density difference toward the sun.
     // Soft filtering keeps tiny edge breakup out of the large shadow shapes.
@@ -98,7 +119,7 @@ vec3 cloudscape(vec3 ray, vec3 sky, float halo) {
     light += transmission * absorb * source;
     transmission *= 1.-absorb;
   }
-  float air = smoothstep(.065,.33,ray.y) * (1.-.16*uWeather.y-.026*day*(1.-rain));
+  float air = smoothstep(.095,.42,ray.y) * (1.-.16*uWeather.y-.09*day*(1.-rain));
   vec3 vapor = light + sky*transmission;
   float storm = day*rain;
   vec3 overcast = mix(uHorizon,ceiling,.36)*(.9+.25*max(0.,dot(ray,uSunDir)));

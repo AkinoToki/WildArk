@@ -40,6 +40,75 @@ function cloudNoise(): THREE.DataTexture {
   return tex;
 }
 
+// Long, level sky strokes behind the closer, moving volume. Each cloud is
+// stamped as a low, flat anvil under a few overlapping rounded lobes. RG
+// holds the coverage and vertical wash, B is signed sunward slope and A
+// holds the thin bright rim. Reuse one tile for every sky and PMREM camera.
+let cumulus: THREE.DataTexture | undefined;
+export function paintedBanks() {
+  if(cumulus)return cumulus;
+  const w=1024,h=144;
+  const rgba=new Uint8Array(w*h*4);
+  let seed=275;
+  const random=()=>(seed=seed*16807%2147483647)/2147483647;
+  const clamp=THREE.MathUtils.clamp;
+  function daub(cx:number,cy:number,rx:number,ry:number,foot:number,shade:number){
+    for(let y=Math.max(0,Math.floor(cy-ry));y<=Math.min(h-1,cy+ry);y++) {
+      const v=(y-cy)/ry;
+      const bottom=clamp((y-foot)*.16,0,1);
+      for(let x=Math.floor(cx-rx);x<=cx+rx;x++){
+        const u=(x-cx+.084*v*rx)/rx;
+        const shell=1-u*u-v*v;
+        if(shell<=0)continue;
+        const k=4*(((x+w)%w)+w*y);
+        const cover=255*Math.min(bottom,shell*5.1);
+        const level=clamp(shade+v*.19+.13*shell+.17*bottom,0,1);
+        // The front lobes cast a broad blue-grey wash over the back ones.
+        if(cover>rgba[k] || cover>=253) {
+          rgba[k]=cover;
+          rgba[k+1]=255*level;
+          rgba[k+2]=128+114*u;
+          rgba[k+3]=255*Math.max(0,v)*Math.max(0,1-2.8*shell);
+        }
+      }
+    }
+  }
+  for(let i=0;i<13;i++){
+    const x=(i+.39*random())*w/13,foot=24+random()*19;
+    const span=27+random()*25, rise=(i%3===1? .48:1)*(37+random()*39);
+    const top=x+span*(random()-.5)*.7;
+    daub(x,foot+7,span*1.23,12,foot,.14);
+    // A high, sunlit head. Successively shorter strokes cut into its base.
+    daub(top,foot+rise*.58,span*.46,rise*.49,foot,.45);
+    for(let j=0;j<12;j++) {
+      const u=2*random()-1;
+      const size=.12+random()*.24;
+      const lift=(1-Math.abs(u))*(.29+.43*random());
+      daub(x+u*span,foot+7+rise*lift,span*size,5+size*rise,
+        foot,.21+.18*lift+random()*.13);
+    }
+    for(let j=0;j<4;j++)daub(x+(random()-.5)*span*2,foot+4+random()*10,
+      span*(.51+random()*.42),3+random()*6,foot,.12+random()*.22);
+  }
+  const texture=cumulus=new THREE.DataTexture(rgba,w,h);
+  texture.wrapS=THREE.RepeatWrapping;
+  texture.generateMipmaps=true;
+  texture.minFilter=THREE.LinearMipmapLinearFilter;
+  texture.magFilter=THREE.LinearFilter;
+  texture.needsUpdate=true;
+  return texture;
+}
+
+// Clamp the angular atlas near the zenith and drift on a cylinder. Explicit
+// LOD avoids a derivative discontinuity where atan crosses its seam.
+export const paintedDeck=`
+  uniform sampler2D uBanks;
+  vec4 bankPaint(vec3 ray,float clock,vec2 mark) {
+    vec2 uv=vec2(atan(ray.x,-ray.z)*.159154943+.5+.00064*clock,ray.y*1.86);
+    return textureLod(uBanks,uv+mark*vec2(.009,.026),.0);
+  }
+`;
+
 // Start and end of the transition to the sky, in world metres. The
 // weather cycle already eases between fronts. Wet ground alone does
 // not shorten the view after a shower.
@@ -56,6 +125,7 @@ export function skyUniforms(optics = new THREE.Vector4(0,0,1,0)) {
     uPlanet: planet,
     uSkyOptics: { value: optics },
     uNoise: { value: cloudNoise() },
+    uBanks: { value: paintedBanks() },
     uPigment: { value: getBrushField() },
     uTime: { value: 0 },
     uWeather: { value: new THREE.Vector4(0,0,0,0) },
@@ -83,7 +153,7 @@ export const weatherUniforms = skyInputs + cloudLight + 'uniform vec4 uWeather;\
 // The dome and the outermost geometry must converge on the *same ray*,
 // including its moving clouds and light sources. Mix before tone mapping
 // so the direct, HDR and reflection cameras all see the same horizon.
-export const skyField = weatherUniforms + skyRadiance + cloudscape + `
+export const skyField = weatherUniforms + skyRadiance + paintedDeck + cloudscape + `
   uniform vec2 uVisibility;
   vec3 intoSky(vec3 color, vec3 point) {
     vec3 ray=point-cameraPosition;

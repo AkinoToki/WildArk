@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getBrushField } from './BrushField';
 import { finishSurface } from './SurfaceFinish';
 
 export interface ProceduralMaterialSet {
@@ -199,13 +200,13 @@ export function createProceduralMaterials(maxAnisotropy = 4): ProceduralMaterial
   const concreteAlbedo = makeCanvasTexture(256, 256, (ctx, w, h) => {
     ctx.fillStyle = '#e7ecf2';
     ctx.fillRect(0, 0, w, h);
-    for (let i = 0; i < 900; i++) {
-      const shade = 212 + Math.floor(random() * 30);
+    for (let i = 0; i < 48; i++) {
+      const shade = 223 + Math.floor(random() * 12);
       ctx.fillStyle = `rgb(${shade},${shade + 2},${shade + 5})`;
-      ctx.fillRect(random() * w, random() * h, 2, 2);
+      ctx.fillRect(random() * w, random() * h, 17+random()*41, 5+random()*21);
     }
     // Architectural bevel seams + bolt indents
-    ctx.strokeStyle = 'rgba(51, 65, 85, 0.35)';
+    ctx.strokeStyle = 'rgba(51, 65, 85, 0.15)';
     ctx.lineWidth = 2;
     ctx.strokeRect(1, 1, w - 2, h - 2);
     ctx.beginPath();
@@ -214,7 +215,7 @@ export function createProceduralMaterials(maxAnisotropy = 4): ProceduralMaterial
     ctx.stroke();
     for (const bx of [16, w - 16]) {
       for (const by of [16, h / 2 - 16, h / 2 + 16, h - 16]) {
-        ctx.fillStyle = 'rgba(71, 85, 105, 0.45)';
+        ctx.fillStyle = 'rgba(71, 85, 105, 0.22)';
         ctx.beginPath();
         ctx.arc(bx, by, 3, 0, Math.PI * 2);
         ctx.fill();
@@ -312,5 +313,76 @@ export function createProceduralMaterials(maxAnisotropy = 4): ProceduralMaterial
   finishSurface(materials.concretePanel, 'concrete');
   finishSurface(materials.concreteDark, 'concrete');
   finishSurface(materials.rivetedIron, 'steel');
+  for(const mat of [materials.concretePanel,materials.concreteDark]) satinFinish(mat);
   return materials;
+}
+
+/** An object-space dominant plane avoids stretching on piers. Prime repeats
+ * and small rotations break up the periodic wash without a detail pass. */
+export function satinFinish(material:THREE.MeshStandardMaterial, wetness={value:0}) {
+  const previous=material.customProgramCacheKey(), paint=material.onBeforeCompile;
+  material.customProgramCacheKey=()=>previous+'-satin-5';
+  material.onBeforeCompile=(shader,renderer)=>{
+    paint.call(material,shader,renderer);
+    shader.uniforms.vaPigment={value:getBrushField()};
+    shader.uniforms.vaWet=wetness;
+    const varyings='varying vec2 vaPlane; varying float vaUp;\n';
+    shader.vertexShader=varyings+shader.vertexShader.replace('#include <begin_vertex>',`
+      #include <begin_vertex>
+      vec3 vaAxis=abs(normal);
+      vaPlane=vaAxis.y>=max(vaAxis.x,vaAxis.z) ? position.xz :
+        vaAxis.x>vaAxis.z ? position.zy : position.xy;
+      vaUp=max(0.,normal.y);
+    `);
+    shader.fragmentShader=varyings+`
+      uniform sampler2D vaPigment;
+      uniform float vaWet;
+      float vaStroke(vec2 p,float period,float angle) {
+        mat2 turn=mat2(1.,angle,-angle,1.);
+        return texture2D(vaPigment,turn*p/period,1.15).r-.5;
+      }
+    `+shader.fragmentShader.replace('#include <color_fragment>',`
+      #include <color_fragment>
+      float vaNear=1.-smoothstep(52.,85.,length(vViewPosition));
+      if (vaNear>0.) {
+        float ink=vaStroke(vaPlane,7.,.069)+vaStroke(vaPlane,11.,-.048)
+          +vaStroke(vaPlane,17.,.085)+vaStroke(vaPlane,23.,-.109)+vaStroke(vaPlane,31.,.024);
+        diffuseColor.rgb *= 1.+vaNear*clamp(.185*ink,-.10,.10);
+      }
+      diffuseColor.rgb*=1.-.13*vaWet*vaUp;
+    `).replace('#include <roughnessmap_fragment>',`
+      #include <roughnessmap_fragment>
+      roughnessFactor *= 1.-.39*vaWet*vaUp;
+    `);
+  };
+  return material;
+}
+
+/** Sixteen curtain, pelmet and screen arrangements. RGB stores linear
+ * lamplight per room and A is a stable occupancy threshold, not opacity. */
+export function windowTexture() {
+  const size=128, side=size/4, pixels=new Uint8Array(size*size*4);
+  for(let room=0;room<16;room++) {
+    const amber=.39+(room*7%5)*.039;
+    for(let j=0;j<side;j++)for(let i=0;i<side;i++) {
+      const u=(i+.5)/side,v=(j+.5)/side;
+      const x=(room%4)*side+i,y=Math.floor(room/4)*side+j;
+      const lamp=Math.max(0,1-2*Math.hypot(u-.52,v-.83));
+      const curtain=(room&1 ? u : 1-u)<.11+.07*(room%4)+.11*v;
+      const screen=room%3===0 && u>.63 && u<.71;
+      const desk=v<.18+.14*(u<.45 ? 1:0) && room%4!==2;
+      const shadow=(curtain?.34:1)*(screen?.19:1)*(desk?.35:1)*(v>.92?.51:1);
+      const intensity=Math.min(1,(.40+.28*v+lamp*.76)*shadow);
+      const idx=4*(x+y*size);
+      pixels[idx]=255*intensity;
+      pixels[idx+1]=255*intensity*(amber+lamp*.11);
+      pixels[idx+2]=255*intensity*(.135+lamp*.15);
+      pixels[idx+3]=8+room*16;
+    }
+  }
+  const texture=new THREE.DataTexture(pixels,size,size);
+  texture.name='Room lights and shutters';
+  texture.minFilter=texture.magFilter=THREE.LinearFilter;
+  texture.needsUpdate=true;
+  return texture;
 }

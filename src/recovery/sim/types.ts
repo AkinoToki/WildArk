@@ -200,6 +200,7 @@ export interface DiagnosticEntry {
 }
 
 export interface RecoverySnapshot {
+  farmEstate?: import('./farmEstate').EstateState;
   grid?: import('../../power/PowerGridSim').PowerGrid;
   fieldPin?: import('./journey').FieldPin;
   lastRun?: import('../../story/LastRun').LastRun;

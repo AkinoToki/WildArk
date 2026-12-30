@@ -55,6 +55,8 @@ export class TitleDesk {
   private lit = false;
   private ready = false;
   launchMode:LaunchMode = 'journey';
+  villageLaunch?:'maplevale'|'outpost07'|'quarry04'|'whitecove';
+  private readonly villageMenu:HTMLSelectElement;
   wireLaunch=false;
   private readonly wireButton:HTMLButtonElement;
   private primary?: HTMLButtonElement;
@@ -82,7 +84,7 @@ export class TitleDesk {
           <path fill="currentColor" d="M0 30 14 4l4 7L8 30zm11 0L26 2l12 28h-8l-5-13-7 13z"/>
           <path fill="#ffdf00" d="M21 30l4-7 3 7z"/>
         </svg>
-        <span>PRTS <i></i> V2 · M2</span><b class="wa-version">R47</b>
+        <span>PRTS <i></i> V2 · M3</span><b class="wa-version">R47</b>
       </div>
       <section class="wa-title-panel" aria-label="选择模式">
         <h1 class="wa-logo" aria-label="WildArk">${wordmark}</h1>
@@ -94,7 +96,14 @@ export class TitleDesk {
             ${icon(entries[0][4])}自由沙盒<span>SANDBOX</span>${icon('M2 12h19m-7-7 7 7-7 7')}
           </button>
           <section class="wa-missions" aria-label="章节与演练">
-            <header>章节与演练
+            <header>
+              <select id="wa-village-select" aria-label="聚落踏勘" disabled>
+                <option value="" disabled selected>聚落踏勘</option>
+                <option value="maplevale">03　枫蜜农庄</option>
+                <option value="outpost07">02　工程营房</option>
+                <option value="quarry04">05　矿工营地</option>
+                <option value="whitecove">07　白汀湾</option>
+              </select>
               <button type="button" id="wa-wire-btn" disabled title="从协议核心向东，为河岸灌溉泵供电">
                 ${icon('M13 2 4 14h7l-1 8 10-13h-8z')}07 拉电线
               </button>
@@ -131,6 +140,15 @@ export class TitleDesk {
     this.hint = title.querySelector<HTMLElement>('.wa-site-hint')!;
     this.panel = title.querySelector('.wa-title-panel')!;
     this.buttons = Array.from(this.panel.querySelectorAll<HTMLButtonElement>('.wa-deploy-btn'));
+    this.villageMenu=title.querySelector<HTMLSelectElement>('#wa-village-select')!;
+    this.villageMenu.onchange=()=>{
+      const {value}=this.villageMenu;
+      if(value==='maplevale'||value==='outpost07'||value==='quarry04'||value==='whitecove'){
+        this.villageLaunch=value;
+        this.launchMode='chapter';
+        start('field');
+      }
+    };
     this.wireButton=title.querySelector<HTMLButtonElement>('#wa-wire-btn')!;
     this.wireButton.onclick=()=>{
       this.launchMode='chapter';
@@ -309,6 +327,7 @@ export class TitleDesk {
     this.ready = true;
     this.load.remove();
     this.buttons.forEach(b => b.disabled = false);
+    this.villageMenu.disabled=false;
     this.wireButton.disabled=false;
     if (this.primary) this.primary.disabled = false;
   }

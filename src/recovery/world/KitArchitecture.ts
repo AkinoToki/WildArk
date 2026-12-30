@@ -428,3 +428,15 @@ export function buildKitPart(kind: KitPart, turn: number): THREE.Group {
   }
   return group;
 }
+
+/** Extend the two stock door jambs to the village bay width. The floor and
+ * lintel remain one shared contract for the static renderer and Rapier. */
+export function villageDoor(width:number, eave:number, opening:number, clearHeight:number) {
+  const at=FLOOR+clearHeight;
+  return kitSolids('door',0).map(part => {
+    const pier=part.x!==0;
+    const w=pier ? (width-opening)/2 : width;
+    const h=pier ? clearHeight : eave-at;
+    return box(Math.sign(part.x)*(width-w)/2, (pier ? FLOOR : at)+h/2,0,w,h,part.d);
+  });
+}

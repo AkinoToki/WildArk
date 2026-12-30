@@ -53,12 +53,17 @@ export function roadDistance(x:number,z:number, localOnly=false) {
 }
 
 // Shallow fords cross the main north-south channel at the old highway.
+// The valley opens out upstream of the old ford. Keep the western
+// abutment inside the x=100 tile and the east towpath clear at x=141.
+function millPond(z:number) {
+  return smooth(z,-435,-385)*(1-smooth(z,-315,-277));
+}
 export function riverX(z:number) {
-  return 127 + 13*Math.sin(z*.023) + 7*Math.cos(z*.038);
+  return MathUtils.lerp(127 + 13*Math.sin(z*.023) + 7*Math.cos(z*.038),121,millPond(z));
 }
 
 export function riverHalfWidth(z:number) {
-  return 4.8 + .9*Math.sin(.055*z);
+  return MathUtils.lerp(4.8 + .9*Math.sin(.055*z),18.8,millPond(z));
 }
 
 // Shared with the river mesh, including the shallower road crossings.
@@ -92,7 +97,7 @@ function elevation(x:number,z:number,road:number,river:number) {
     if (edge < 62) return (1-smooth(edge,50,62))*meadowHeight(
       MathUtils.clamp(u,-50,50), MathUtils.clamp(v,-50,50));
   }
-  const rise = Math.min(smooth(clearingDistance(x,z),6,84), smooth(road,6,roadShoulder), smooth(river,12,88));
+  const rise = Math.min(smooth(clearingDistance(x,z),6,84), smooth(road,6,roadShoulder), smooth(river,12+14*millPond(z),88));
   if (rise===0) return 0;
   let height = plateau.baseMetres;
   for (const fold of plateau.folds) height += fold.amplitude*Math.sin(fold.x*x + fold.z*z + fold.phase);
@@ -190,7 +195,7 @@ export function sampleWorldBiome(x:number,z:number): BiomeSample {
     : rock>.5 ? 'rock' : high>.5 ? 'upland' : 'meadow';
   return {height,normalX:dx*normalY,normalY,normalZ:dz*normalY,slope,zone,moisture,
     waterY:wet ? waterline : null,
-    grove:clearingDistance(x,z)>9 && river>11 && roadDistanceM>11 && normalY>.84,
+    grove:clearingDistance(x,z)>9 && channelEdge>5 && roadDistanceM>11 && normalY>.84,
     weights:{grass:turf*(1-high),crest:turf*high,stone:land*rock,gravel,road}};
 }
 

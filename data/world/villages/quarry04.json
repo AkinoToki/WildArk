@@ -1,0 +1,7 @@
+[
+  {"id":"pit-01","regionId":"quarry04","pos":[423,0,-111],"yawDeg":152,"archetype":"workshop","palette":"industrialConcrete","enterable":false},
+  {"id":"pit-02","regionId":"quarry04","pos":[439,0,-98],"yawDeg":180,"archetype":"dorm","palette":"weatheredSlate","enterable":true},
+  {"id":"pit-03","regionId":"quarry04","pos":[456,0,-98],"yawDeg":180,"archetype":"dorm","palette":"industrialConcrete","enterable":false},
+  {"id":"pit-04","regionId":"quarry04","pos":[473,0,-98],"yawDeg":180,"archetype":"dorm","palette":"weatheredSlate","enterable":false},
+  {"id":"pit-05","regionId":"quarry04","pos":[491,0,-105],"yawDeg":198,"archetype":"watchpost","palette":"industrialConcrete","enterable":false}
+]

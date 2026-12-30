@@ -6,6 +6,7 @@ import type { WireEvent, WirePullState } from './WirePullController';
 import { portableReel, protocolHalo, powerBody, socketY } from './PowerKit';
 import { PowerCables, HOP_SECONDS } from './PowerCables';
 import { PowerMotor } from './PowerMotor';
+import { signalLamps } from './SignalLamps';
 
 export { HOP_SECONDS };
 
@@ -68,7 +69,7 @@ export class PowerVisuals {
   private readonly tower=this.ghost.geometry;
   private readonly preview=new T.Mesh(new T.RingGeometry(.91,1,48),overlay(cyan,.9));
   private readonly contacts=instances(new T.TorusGeometry(1,.043,6,40),overlay(0xffffff,.95),256,'Power contacts');
-  private readonly lights=instances(new T.BoxGeometry(),new T.MeshBasicMaterial({toneMapped:false}),260,'Power signals');
+  private readonly lights=signalLamps(260);
   private readonly batches=new Map<string,T.InstancedMesh>();
   private readonly nodes=new Map<string,PowerNode>();
   private readonly up=new T.Vector3(0,0,1);
@@ -101,7 +102,6 @@ export class PowerVisuals {
     this.ghost.renderOrder=3;
     this.contacts.renderOrder=4;
     this.contacts.frustumCulled=false;
-    this.lights.frustumCulled=false;
     this.root.add(this.way,this.motor.root,this.cables.mesh,this.halo,this.reel,this.area,this.ghost,
       this.preview,this.contacts,this.lights);
     scene.add(this.root);

@@ -6,6 +6,24 @@ import { lightOperator, type OperatorLights } from './OperatorLighting';
 export type { AstraClip };
 const clips: AstraClip[] = ['Idle', 'Walk', 'Run', 'Strafe_L', 'Strafe_R', 'Boss_Flare'];
 
+// One byte per vertex, shared by instances of the same GLB. Bone names
+// select just the crystal wings, independently of the exporter's joint order.
+function markCrystals(skin:THREE.SkinnedMesh) {
+  const geometry=skin.geometry;
+  if(geometry.hasAttribute('aCrystal'))return;
+  const joint=skin.skeleton.bones.map(bone=>bone.name.startsWith('WA_Crystal_'));
+  const {skinIndex,skinWeight}=geometry.attributes;
+  const mask=new Uint8Array(skinIndex.count);
+  for(let i=0;i<mask.length;i++){
+    let weight=0;
+    for(let j=0;j<4;j++){
+      if(joint[skinIndex.getComponent(i,j)])weight+=skinWeight.getComponent(i,j);
+    }
+    mask[i]=Math.round(255*Math.min(1,weight));
+  }
+  geometry.setAttribute('aCrystal',new THREE.BufferAttribute(mask,1,true));
+}
+
 /** Owns the imported pose only. The encounter moves and turns the feet origin. */
 export class AstraRig {
   readonly root = new THREE.Group();
@@ -36,7 +54,10 @@ export class AstraRig {
 
     this.atlas = skin.material;
     this.atlas.toneMapped = false;
-    if (lighting) lightOperator(this.atlas, lighting.sun, lighting.flash, () => this.hit, lighting.lights);
+    if (lighting) {
+      markCrystals(skin);
+      lightOperator(this.atlas, lighting.sun, lighting.flash, () => this.hit, lighting.lights, true);
+    }
     skin.castShadow = true;
     skin.frustumCulled = false; // The bind bounds exclude the open arms and pendants.
     this.root.name = 'Astra';

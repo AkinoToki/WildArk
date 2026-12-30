@@ -1,6 +1,7 @@
 import factory from '../../../data/recovery/factory.json';
 import { validGridTopology } from '../../power/PowerGridSim';
 import { siteRegion, toWorld } from '../../world/WorldRegistry';
+import { irrigateEstate } from './farmEstate';
 import { ECOLOGY_CONFIG } from './ecology';
 import type { StudioHouse } from './studio';
 import type { RecoverySnapshot } from './types';
@@ -57,6 +58,11 @@ export function openFeeder(state: RecoverySnapshot, enabled: boolean) {
         g.irrigatedMl += dose;
         field.moistureMl += dose;
       }
+      if (state.farmEstate && g.channelMl >= capacity) {
+        irrigateEstate(state.farmEstate);
+        g.channelMl -= dose;
+        g.irrigatedMl += dose;
+      }
       if (g.channelMl > capacity) {
         g.returnedMl += g.channelMl - capacity;
         g.channelMl = capacity;
@@ -70,7 +76,7 @@ export function validGrid(state: RecoverySnapshot) {
   if (g === undefined) return true;
   if (!validGridTopology(g) || g.revision > state.header.revision) return false;
   const { tick } = state.header;
-  const fieldInput = (state.ecology?.ledger.waterUsedMl ?? 0) + (state.ecology?.field.moistureMl ?? 0);
+  const fieldInput = (state.farmEstate?.irrigatedMl ?? 0) + (state.ecology?.ledger.waterUsedMl ?? 0) + (state.ecology?.field.moistureMl ?? 0);
   return [g.suppliedJ, g.industrialJ, g.indoorJ, g.pumpSpentJ, g.pumpedMl, g.channelMl, g.returnedMl, g.irrigatedMl,
       g.requestedW, g.allocatedW].every(n => Number.isSafeInteger(n) && n >= 0) &&
     g.allocatedW <= factory.debugSourceW && g.allocatedW <= g.requestedW &&

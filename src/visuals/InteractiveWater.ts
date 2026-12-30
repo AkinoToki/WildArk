@@ -1,3 +1,4 @@
+import shoreWash from './ShoreWash.glsl?raw';
 import { planet } from './Planet';
 import skyRadiance from './SkyRadiance.glsl?raw';
 import { shoreDistanceGrid } from './LakeBank';
@@ -324,6 +325,8 @@ export class InteractiveWater {
       `,
       fragmentShader: `
         ${skyRadiance}
+        ${shoreWash}
+        uniform float uSurfaceY;
         ${highlandWind}
         uniform float uTime;
         uniform float uRain;
@@ -440,7 +443,11 @@ export class InteractiveWater {
           float edge = min(vShore,island);
           float agitation = dot(capillary,vec2(.029,.021)) + vSlope.x*.68;
           float bed = max(0.,edge+agitation+.18*warp.x+.11*warp.y);
-          float depth = .67*smoothstep(.06,4.2,bed)+.33*smoothstep(1.02,1.93,bed);
+          // The gravel toe descends to the surveyed .008 m bed, then
+          // absorption tends to cold blue towards the centre of the lake.
+          float floorY=mix(uSurfaceY,.008,smoothstep(0.,2.25,bed));
+          float column=waDepth(uSurfaceY,floorY);
+          float depth = .58*smoothstep(.06,4.2,bed)+.42*smoothstep(.006,.14,column);
           float dusk = uSkyOptics.x, night = uSkyOptics.y;
           float light = 1.-night, day = max(0.,light-dusk);
           vec3 tint = mix(vec3(.115,.235,.41),vec3(1.),light);
@@ -562,6 +569,9 @@ export class InteractiveWater {
           float shoreFoam = (.56*laceEdge+.24*backwash*resolved)*liquid
                           * smoothstep(-.26,.89,warp.y+.68*crossWave.x+brush.x+.38*wind)
                           * (.16+.84*resolved);
+          float shore=waShoreWash(min(edge,vBoxEdge),column,phase*1.63+.98*warp.y,
+            wash.g,footprint);
+          shoreFoam=max(shoreFoam,.77*shore*liquid);
           float contact = 1.0 - smoothstep(0.05, 0.39, vBoxEdge + agitation * 1.5);
           float lace = smoothstep(-.75,1.,.77*crossWave.x+.62*warp.y+.47*capillary.y);
           float breaker = smoothstep(.36,.87,vRippleCrest + .17*lace + brush.y*.27);
@@ -571,7 +581,7 @@ export class InteractiveWater {
           col = mix(col, vec3(0.86, 0.98, 1.0) * tint, foam);
           col *= 1. + .45*min(drops,0.);
           col += vec3(.27,.44,.56) * tint * max(drops,0.);
-          float alpha = mix(.39,.98,clamp(depth+fresnel+foam+gold+reflection+.18*caustic+.38*shelf,0.,1.));
+          float alpha = mix(.39,.98,clamp(depth+fresnel+foam+gold+reflection+.15*caustic+.19*shelf,0.,1.));
           if (vIceEdge < .26) {
             vec3 cell = crystals(p*1.46);
             float aa = clamp(.45*footprint,.009,.105);

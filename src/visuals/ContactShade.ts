@@ -95,3 +95,41 @@ export class ContactShade {
     if (this.discs.instanceColor) this.discs.instanceColor.needsUpdate = true;
   }
 }
+
+// Contact patches for solid scenery use the sampled tangent plane. They
+// never raycast each tree or place a second light in a settlement.
+export function rootedShade(capacity:number) {
+  const material=new THREE.ShaderMaterial({
+    transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1,
+    vertexShader:`
+      varying vec2 at;
+      void main(){
+        at=uv*2.-1.;
+        gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);
+      }`,
+    fragmentShader:`
+      varying vec2 at;
+      void main(){
+        float p=max(0.,1.-dot(at,at));
+        gl_FragColor=vec4(.01,.014,.021,.48*p*p);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  const mesh=new THREE.InstancedMesh(new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2),material,capacity);
+  mesh.frustumCulled=false;
+  mesh.count=0;
+  const pose=new THREE.Object3D();
+  return {
+    mesh,
+    add(x:number,y:number,z:number,width:number,depth:number,normal:THREE.Vector3) {
+      if(mesh.count>=capacity)return;
+      pose.position.set(x,y+.036,z);
+      pose.scale.set(width,1,depth);
+      pose.quaternion.setFromUnitVectors(UP,normal);
+      pose.updateMatrix();
+      mesh.setMatrixAt(mesh.count++,pose.matrix);
+      mesh.instanceMatrix.needsUpdate=true;
+    },
+  };
+}

@@ -1,4 +1,5 @@
 import { installedGridIron } from '../../power/PowerGridSim';
+import { validEstate } from './farmEstate';
 import { openFeeder, validGrid } from './gridSupply';
 import {balanced,exchange} from './intertie';
 import { sampleProduction } from './networkMetrics';
@@ -951,6 +952,7 @@ export function verifyConservation(state: RecoverySnapshot): { ok: boolean; erro
   }
   // A purchased machine can be dismantled. Its refundable cost is still owned.
   const machineCosts: Partial<Record<ItemId, number>> = {};
+  if (!validEstate(state)) errors.push('Estate crops, foraging or water mismatch');
   if (!validGrid(state)) errors.push('Power grid topology, energy or water mismatch');
   else if (state.grid) {
     const poles = installedGridIron(state.grid);
@@ -1004,7 +1006,7 @@ export function verifyConservation(state: RecoverySnapshot): { ok: boolean; erro
   }
   const input = tank.initialMl + (ecology?.ledger?.springRefilledMl ?? 0) + (state.grid?.irrigatedMl ?? 0);
   const accounted = tank.waterMl + seedbed.waterMl + (ecology?.field?.moistureMl ?? 0) +
-    (ecology?.ledger?.waterUsedMl ?? 0);
+    (ecology?.ledger?.waterUsedMl ?? 0) + (state.farmEstate?.irrigatedMl ?? 0);
   if (input !== accounted) {
     errors.push(`Water conservation mismatch: accounted=${accounted}, input=${input}`);
   }

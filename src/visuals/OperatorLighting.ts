@@ -18,6 +18,7 @@ export function lightOperator(
   flash: THREE.PointLight,
   getHit?: () => number,
   lights?: FieldLights,
+  crystalWings = false,
 ): void {
   const uniforms = {
     ...cloudUniforms,
@@ -51,12 +52,13 @@ export function lightOperator(
     uniforms.waShadow.value = sun.shadow.map?.texture ?? null;
     uniforms.waSpill.value.copy(flash.color).multiplyScalar(flash.intensity * .13);
   };
-  atlas.customProgramCacheKey = () => 'field-operator-light';
+  atlas.customProgramCacheKey = () => crystalWings ? 'field-operator-crystal' : 'field-operator-light';
   atlas.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, uniforms);
-    const varyings = 'varying vec3 waNormal, waWorld;\n';
-    shader.vertexShader = varyings + shader.vertexShader.replace('#include <project_vertex>', `
+    const varyings = 'varying vec3 waNormal, waWorld;\n' + (crystalWings ? 'varying float vCrystal;\n' : '');
+    shader.vertexShader = varyings + (crystalWings ? 'attribute float aCrystal;\n' : '') + shader.vertexShader.replace('#include <project_vertex>', `
       #include <project_vertex>
+      ${crystalWings ? 'vCrystal = aCrystal;' : ''}
       waNormal = inverseTransformDirection(transformedNormal,viewMatrix);
       waWorld = (modelMatrix * vec4(transformed, 1.)).xyz;
     `);
@@ -118,6 +120,15 @@ export function lightOperator(
       // A trace of reflected cool sky on the unlit edge separates
       // dark cloth from the grass, even within a passing cloud shadow.
       outgoingLight += waTint*back*edge*(.075+.23*visibility);
+      ${crystalWings ? `
+        // The clasp and silver trim share the same bones. Restrict the
+        // transmitted colour to blue facets in the original untinted atlas.
+        vec3 stone = diffuseColor.rgb / max(diffuse,vec3(.15));
+        float blue = smoothstep(.038,.22,stone.b-max(stone.r,stone.g));
+        float through = smoothstep(-.3,.84,-lambert)*smoothstep(.04,.96,-dot(L,V));
+        float light = (.34+.66*opening)*(.24+.76*visibility)*(1.-.68*moon);
+        outgoingLight += vec3(.084,.211,.39)*vCrystal*blue*through*light*(.49+.7*edge);
+      ` : ''}
       // The mine is shielded from weather. Fade from daylight to the
       // hanging work lamps, and from lamp light to transmitted quartz light.
       if (waWorld.y < .3 && abs(waWorld.x-53.) < 8.1 && waWorld.z < -4. && waWorld.z > -46.) {

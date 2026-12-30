@@ -1,4 +1,8 @@
 import * as T from 'three';
+import { makeRiver, PlateauRiverMaterial } from '../visuals/PlateauRiver';
+import { inVillage } from './VillagePlan';
+import { GROVE } from './GrovePlan';
+import { leafLobe } from '../visuals/LeafBrush';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import RAPIER from '@dimforge/rapier3d-compat';
 import type { PhysicsWorld, SandboxBody } from '../physics/PhysicsWorld';
@@ -8,7 +12,7 @@ import { offsetOf } from './WorldRegistry';
 import { finishAssembly, type FrameWorkBudget } from '../core/FrameWorkBudget';
 import { assembleCollider, terrainCollider } from './TerrainCollider';
 import {
-  CHUNK_SIZE, WORLD_CHUNKS, riverHalfWidth, riverX, sampleWorldBiome, assembleTerrain, type GroundPoint,
+  CHUNK_SIZE, WORLD_CHUNKS,  sampleWorldBiome, assembleTerrain, type GroundPoint,
 } from './WorldTerrain';
 
 type Detail = 'near' | 'mid' | 'far';
@@ -27,7 +31,7 @@ export function chunkRange(tile:GroundPoint, player:GroundPoint, trainAhead?:Gro
   return {detail,collision};
 }
 
-function groundMaterial(meadow:T.IUniform<boolean>, field:{
+function groundMaterial(meadow:T.IUniform<boolean>,wet:T.IUniform<number>, field:{
   reactions:T.DataTexture; lean:T.DataTexture; time:T.IUniform<number>;
 } | null = null) {
   const material = new T.MeshLambertMaterial({vertexColors:true});
@@ -57,47 +61,25 @@ function groundMaterial(meadow:T.IUniform<boolean>, field:{
           #include <opaque_fragment>
         `);
     }
+    shader.uniforms.uWetness=wet;
+    shader.fragmentShader='uniform float uWetness;\n'+shader.fragmentShader.replace('#include <opaque_fragment>', `
+      float wetGround=uWetness*smoothstep(.38,.8,texture2D(brush,vField.xy*.25).g);
+      float grazing=1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.);
+      outgoingLight=mix(outgoingLight, outgoingLight*.8 + vec3(.085,.115,.14)*grazing*grazing,wetGround);
+      #include <opaque_fragment>
+    `);
   };
   return material;
-}
-
-// The channel is entirely inside the x=100..300 strip. Ground remains solid
-// through the shallows. The lake's floating ice and reservoir logic stay local.
-function makeRiver(tile:GroundPoint) {
-  const p:number[]=[], colors:number[]=[], indices:number[]=[];
-  const water = new T.Color(0x478ca1), edge = new T.Color(0x8ac7b0), ford = new T.Color(0xa5baab);
-  const tint = new T.Color();
-  for(let i=0;i<=CHUNK_SIZE;i+=4) {
-    const z=tile.z+i, cx=riverX(z), width=riverHalfWidth(z);
-    for(const t of [-1,-.77,.77,1]) {
-      const x=cx+t*width;
-      const sample=sampleWorldBiome(x,z);
-      const surface=sample.waterY ?? sample.height;
-      const depth=T.MathUtils.smoothstep(surface-sample.height,.065,.12);
-      p.push(x-tile.x,surface,i);
-      tint.copy(ford).lerp(Math.abs(t)===1 ? edge : water,depth);
-      colors.push(tint.r,tint.g,tint.b);
-    }
-    if(i) for(let j=0;j<3;j++) {
-      const a=i-4+j;
-      indices.push(a,a+4,a+1,a+1,a+4,a+5);
-    }
-  }
-  const geo=new T.BufferGeometry();
-  geo.setAttribute('position',new T.Float32BufferAttribute(p,3));
-  geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));
-  geo.setIndex(indices);
-  geo.computeVertexNormals();
-  return geo;
 }
 
 function treeGeometry() {
   // Rounded masses with a warm crown and shaded underside. A single material
   // covers both trunk and leaves, even on the instanced autumn trees.
-  const trunk = new T.CylinderGeometry(.17,.36,4,5).toNonIndexed().translate(0,1.7,0);
+  const trunk = new T.CylinderGeometry(.11,.32,5,5).toNonIndexed().translate(0,2,0);
+  trunk.deleteAttribute('uv');
   const parts = [trunk];
-  for(const [x,y,z,s] of [[0,5.4,0,2.65],[-1.45,4.1,-.6,1.96],[1.44,4.3,.72,2.08]]) {
-    parts.push(new T.IcosahedronGeometry(s).scale(1,1.1,.95).translate(x,y,z));
+  for(const [x,y,z,s] of [[0,6.25,0,2.1],[-1.55,5.06,-.63,2.22],[1.63,4.64,.72,2.05],[.35,4.53,-1.41,2.06],[-.65,4.13,1.3,1.73]]) {
+    parts.push(leafLobe(x,true).deleteAttribute('uv').toNonIndexed().scale(2.28*s,1.27*s,1.94*s).translate(x,y,z));
   }
   const tree = mergeGeometries(parts);
   const p=tree.attributes.position, colors = [];
@@ -123,7 +105,10 @@ function treesFor(tile:GroundPoint) {
     for(let k=0;k<5;k++) {
       const x=cx+24*(rand()-.5), z=cz+24*(rand()-.5);
       const site=sampleWorldBiome(tile.x+x,tile.z+z);
-      if(!site.grove || trees.some(t => (x-t.x)**2+(z-t.z)**2<25)) continue;
+      if(!site.grove || inVillage(tile.x+x,tile.z+z,1.5) ||
+          (Math.abs(tile.z+z+375)<5 && tile.x+x>-32 && tile.x+x<275) ||
+          GROVE.some(t=>(tile.x+x-t.x)**2+(tile.z+z-t.z)**2<24) ||
+          (tile.x+x>267&&tile.x+x<391&&tile.z+z>292&&tile.z+z<370) || trees.some(t => (x-t.x)**2+(z-t.z)**2<25)) continue;
       const y=site.height;
       trees.push({x,y,z,size:.65+rand()*.75,angle:rand()*6.28,
         color: maple ? (rand()<.52 ? 0xc75832 : 0xba4534) : (rand()<.56 ? 0x5f855f : 0x829356)});
@@ -166,8 +151,10 @@ interface Tile {
 export class ChunkStreamer {
   readonly root = new T.Group();
   private readonly meadow={value:false};
-  private ground=groundMaterial(this.meadow);
-  private readonly water=new T.MeshPhongMaterial({vertexColors:true,specular:0x4d797e,shininess:13});
+  readonly wetness={value:0};
+  private ground=groundMaterial(this.meadow,this.wetness);
+  private readonly water=new PlateauRiverMaterial();
+  bindRiver(sky:import('../visuals/SkyField').SkyUniforms){this.water.bindSky(sky);}
   private readonly foliage=new T.MeshLambertMaterial({vertexColors:true});
   private readonly tree=treeGeometry();
   private readonly tiles:Tile[] = WORLD_CHUNKS.map(at => ({at,detail:'far'}));
@@ -187,7 +174,7 @@ export class ChunkStreamer {
   /** Share the same reaction and pressure maps as the active R47 grass. */
   bindMeadow(reactions:T.DataTexture, lean:T.DataTexture, time:T.IUniform<number>) {
     this.ground.dispose();
-    this.ground=groundMaterial(this.meadow,{reactions,lean,time});
+    this.ground=groundMaterial(this.meadow,this.wetness,{reactions,lean,time});
     for(const tile of this.tiles) if(tile.ground) tile.ground.material=this.ground;
   }
 
@@ -280,6 +267,12 @@ export class ChunkStreamer {
     const {vertices,indices}=tile.collisionMesh ??= terrainCollider(tile.at);
     const shape=RAPIER.ColliderDesc.trimesh(vertices,indices,RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES);
     const sb=tile.surface=this.physics.addTerrain(new T.Vector3(x-origin.x,0,z-origin.z),shape);
+    for(const t of GROVE) {
+      if(t.x<x || t.x>=x+CHUNK_SIZE || t.z<z || t.z>=z+CHUNK_SIZE) continue;
+      const shape=RAPIER.ColliderDesc.cylinder(1.85*t.size,t.radius).setTranslation(t.x-x,t.y+1.6*t.size,t.z-z);
+      const col=this.world.createCollider(shape,sb.body);
+      this.physics.bodyByHandle.set(col.handle,sb);
+    }
     for(const t of tile.trees ??= treesFor(tile.at)) {
       const trunk=RAPIER.ColliderDesc.cylinder(2*t.size,.27*t.size).setTranslation(t.x,t.y+1.7*t.size,t.z);
       const col=this.world.createCollider(trunk,sb.body);

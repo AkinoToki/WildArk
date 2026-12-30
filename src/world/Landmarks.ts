@@ -278,13 +278,13 @@ function ridges() {
 
 // Use the live fog colour, with a longer falloff than the original yard.
 // Lighting, sky wash and valley mist are all evaluated per vertex.
-function atmosphere(haze: THREE.Color, mountain = false) {
+function atmosphere(haze: THREE.Color, mountain = false, sun?:THREE.Vector3) {
   return new THREE.ShaderMaterial({
     vertexColors: true,
     transparent: !mountain,
-    uniforms: { haze: { value: haze }, fade: { value: 1 }, ridge: { value: mountain ? 1 : 0 } },
+    uniforms: { uCrystalSun:{value:sun??new THREE.Vector3()}, haze: { value: haze }, fade: { value: 1 }, ridge: { value: mountain ? 1 : 0 } },
     vertexShader: `
-      uniform vec3 haze;
+      uniform vec3 haze, uCrystalSun;
       uniform float ridge;
       varying vec3 tint;
       void main() {
@@ -292,6 +292,9 @@ function atmosphere(haze: THREE.Color, mountain = false) {
         float day = smoothstep(.05, .53, haze.g);
         float light = .62 + .64 * max(0., dot(normal, vec3(-.65,.53,-.54))) + .16 * abs(normal.z);
         vec3 albedo = color * light * mix(haze * 1.4, vec3(1.), day);
+        float crystal=smoothstep(.14,.3,color.b-color.r)*smoothstep(.04,.16,color.g-color.r);
+        float reverse=smoothstep(.1,.9,dot(normalize(eye.xyz),mat3(viewMatrix)*uCrystalSun));
+        albedo+=color*vec3(.33,.59,1.)*(crystal*reverse*day);
         float height = smoothstep(0., 36. + ridge * 40., position.y);
         float fog = smoothstep(60., 1120., length(eye.xyz));
         float wash = mix(.045 + .45 * fog, .26 + .22 * fog, ridge);
@@ -319,7 +322,7 @@ export class Landmarks {
   private readonly sectors: { mesh: SkylineMesh; silhouette: number }[] = [];
   private readonly mountains = new THREE.Mesh(ridges(), atmosphere(this.haze, true));
 
-  constructor(private readonly scene: THREE.Scene) {
+  constructor(private readonly scene: THREE.Scene,sun?:THREE.Vector3) {
     this.root.name = 'world-landmarks';
     this.mountains.name = 'world-ridges';
     this.root.add(this.mountains);
@@ -330,7 +333,7 @@ export class Landmarks {
       const base = id === 'highlands' ? anchor[1] : sampleWorldHeight(x,z);
       builders[id](body, mid, (u,v) => sampleWorldHeight(x+u,z+v) - base);
       const coarse = body.bake(), detail = mid.bake();
-      const mesh = new THREE.Mesh(mergeGeometries([coarse, detail]), atmosphere(this.haze));
+      const mesh = new THREE.Mesh(mergeGeometries([coarse, detail]), atmosphere(this.haze,false,id==='singularity'?sun:undefined));
       mesh.name = 'landmark-' + id;
       mesh.position.set(x,base,z);
       this.sectors.push({ mesh, silhouette: coarse.index!.count });
@@ -349,13 +352,13 @@ export class Landmarks {
     return copy;
   }
 
-  update(player: XZ, origin: XZ) {
+  update(player: XZ, origin: XZ, liveMill=false) {
     this.root.position.set(-origin.x, 0, -origin.z);
     if (this.scene.fog) this.haze.copy(this.scene.fog.color);
     for (const { mesh, silhouette } of this.sectors) {
       const distance = Math.hypot(mesh.position.x - player.x, mesh.position.z - player.z);
       // Hand over to the authored interactive district before players arrive.
-      mesh.visible = distance > 140;
+      mesh.visible = distance > 140 && !(liveMill && mesh.name==='landmark-maplevale');
       mesh.material.uniforms.fade.value = THREE.MathUtils.smoothstep(distance, 140, 175);
       mesh.geometry.setDrawRange(0, distance >= 650 ? silhouette : mesh.geometry.index!.count);
     }

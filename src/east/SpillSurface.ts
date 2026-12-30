@@ -2,6 +2,7 @@ import * as T from 'three';
 import type { SkyUniforms } from '../visuals/SkyField';
 import { spillway as plan } from './SpillwayPlan';
 import { shallowWater, streetUniforms } from './StreetWater';
+import shoreWash from '../visuals/ShoreWash.glsl?raw';
 import surface from './SpillSurface.glsl?raw';
 
 export function spillSurface(parent:T.Group, sky:SkyUniforms) {
@@ -24,7 +25,7 @@ export function spillSurface(parent:T.Group, sky:SkyUniforms) {
     shader.vertexShader='varying vec3 apron;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
       #include <begin_vertex>
       apron=position;`);
-    shader.fragmentShader=shallowWater+surface+'\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+    shader.fragmentShader=shallowWater+shoreWash+surface+'\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
       outgoingLight=spillSurface(outgoingLight);
       #include <opaque_fragment>`);
   };

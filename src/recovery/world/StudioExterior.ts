@@ -981,3 +981,13 @@ export function buildWalkableExterior(d: StudioDesign): T.Group {
   for (const side of sides) group.add(doorLeaf(d, side));
   return group;
 }
+
+/** Survey palette shared across distinct house profiles. Keep the warm
+ * interior linings, but give large exterior planes a cool mineral ground. */
+export const villageFinishes={
+  industrialConcrete: {wall:0xbec3bf, upper:0x909ea3, slate:0x536574, rim:0x81919b, lining:0x805f47, sash:0x544331},
+  weatheredSlate: {wall:0xabaeaa, upper:0xbab4a8, slate:0x56616b, rim:0x939da1, lining:0x775d4c, sash:0x514239},
+  warmTimberIndustrial: {wall:0xd3cab7, upper:0xcabd9d, slate:0x6a747d, rim:0x9ca5aa, lining:0x926442, sash:0x654834},
+};
+
+export const villageGable = gable;

@@ -76,10 +76,15 @@ vec3 spillSurface(vec3 direct) {
   vec3 ray=reflect(-sight,n);
   float grazing=1.-clamp(dot(n,sight),.0,1.);
   float nearShore=min(island+fringe,rim)+.066*wave.r;
-  float shallow=1.-smoothstep(.09,1.35,nearShore);
+  // A 0.018 m film over the level apron. The same dry island and bevels
+  // determine how much paving is visible through the moving water.
+  float bedY=mix(p.y,0.,smoothstep(.0,1.35,nearShore));
+  float column=waDepth(p.y,bedY);
+  float shallow=1.-smoothstep(.001,.018,column);
   float day=(1.-night)*(1.-.7*dusk)*(1.-.69*rainLevel);
   float glimmer=smoothstep(.51,.82,.61*wave.r+.24*fine.g+.15*grain.r+.22*pulse);
   float breaker=(1.-smoothstep(.0,.17,abs(nearShore+.09*cycle)))*(.26+.82*glimmer+.43*grain.g);
+  breaker=max(breaker,.88*waShoreWash(nearShore,column,clock*1.44+2.*wave.r,grain.g,footprint));
   float impact=1.-smoothstep(.69,2.16,r+.37*cycle-.34*wave.g);
   float ring=1.-smoothstep(.02,.39+min(.61,footprint),abs(sin(5.6*r-3.68*clock+2.4*chop+.6*grain.r)));
   float skirt=(1.-smoothstep(1.35,3.61,r))*smoothstep(.42,1.51,r);
@@ -111,6 +116,7 @@ vec3 spillSurface(vec3 direct) {
   rock*=mix(vec3(.39,.51,.56),vec3(1.),smoothstep(-.5,.1,rim));
   rock=mix(rock,(lowSky*.8+solar*.63)*vec3(1.,.877,.62)*(.76+.36*fleck-.35*seam),
       .5*day*(1.-smoothstep(.0,.38,island)));
+  color=mix(color,rock*vec3(.34,.58,.62),.29*shallow*(1.-cap));
   float dry=1.-smoothstep(-.148,.007,nearShore);
   vec3 paving=mix(color,rock*(1.-.33*shallow*exp(-3.*abs(nearShore))),dry);
   return paving*(1.-wetContact(p)*vec3(.93,.85,.71));

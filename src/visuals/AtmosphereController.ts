@@ -1,3 +1,4 @@
+import { paintedDeck } from './SkyField';
 import { planet } from './Planet';
 import { cloudLight, cloudUniforms } from './CloudLight';
 import { getBrushField } from './BrushField';
@@ -34,17 +35,18 @@ const starlight = {
 const PRESETS: Record<TimeOfDayMode, AtmospherePreset> = {
   day: {
     dusk: 0, night: 0,
-    zenith: new THREE.Color('#409bd3'),
-    horizon: new THREE.Color('#e6f1f4'),
+    zenith: new THREE.Color('#478bd9'),
+    horizon: new THREE.Color('#c2dcf3'),
     groundBounce: new THREE.Color('#afba91'),
     fogColor: new THREE.Color('#a7c2dc'),
     fogDensity: 0.01275,
     sunColor: new THREE.Color('#fff1d5'),
-    sunIntensity: 5.94,
-    sunPos: new THREE.Vector3(-54, 39, -51),
-    hemiSky: new THREE.Color('#aecbea'),
-    hemiGround: new THREE.Color('#6d7fa4'),
-    hemiIntensity: 1.13,
+    sunIntensity: 5.40,
+    // Side light grazes the bridge piers and south-facing village walls.
+    sunPos: new THREE.Vector3(-72, 39, 25),
+    hemiSky: new THREE.Color('#bcd8ef'),
+    hemiGround: new THREE.Color('#8495ae'),
+    hemiIntensity: 1.35,
     rimColor: new THREE.Color('#c6e4ff'),
     rimIntensity: 0.62,
     exposure: 1.03,
@@ -56,7 +58,7 @@ const PRESETS: Record<TimeOfDayMode, AtmospherePreset> = {
   dusk: {
     dusk: 1, night: 0,
     zenith: new THREE.Color('#515f93'),
-    horizon: new THREE.Color('#ffd399'),
+    horizon: new THREE.Color('#ffb981'),
     groundBounce: new THREE.Color('#6d4c41'),
     fogColor: new THREE.Color('#c1a1a5'),
     fogDensity: 0.0095,
@@ -84,9 +86,9 @@ const PRESETS: Record<TimeOfDayMode, AtmospherePreset> = {
     sunColor: new THREE.Color('#87bafa'),
     sunIntensity: 1.22,
     sunPos: new THREE.Vector3(29, 20, -72),
-    hemiSky: new THREE.Color('#6a95c4'),
-    hemiGround: new THREE.Color('#344865'),
-    hemiIntensity: 1.02,
+    hemiSky: new THREE.Color('#729fce'),
+    hemiGround: new THREE.Color('#49597f'),
+    hemiIntensity: 1.15,
     rimColor: new THREE.Color('#66aaff'),
     rimIntensity: 0.86,
     exposure: 1.11,
@@ -138,6 +140,9 @@ export class AtmosphereController {
   private elapsed = 0;
   private readonly weather = { ...DRY };
   private readonly frame = this.lerpPreset(PRESETS.day, PRESETS.day, 1);
+  // Keep visual adaptation separate from time-of-day interpolation, so
+  // a sunset or a PMREM refresh cannot snap the mine back to daylight.
+  private mineGain = 1;
   private astra = 0;
   private astraFrom = 0;
   private astraTarget = 0;
@@ -283,11 +288,13 @@ export class AtmosphereController {
         ...cloudUniforms,
         waSky: { value: getBrushField() },
         uPlanet: planet,
+        uBanks: this.backdrop.uniforms.uBanks,
       },
       vertexShader: `
         attribute float aPhase;
         attribute vec3 aStar;
         ${cloudLight}
+        ${paintedDeck}
         uniform sampler2D waSky;
         uniform vec4 uPlanet;
         uniform float uTime;
@@ -307,6 +314,7 @@ export class AtmosphereController {
           float visible = 1. - smoothstep(.9975, .99955, dot(position,uSunDir));
           visible *= 1.-smoothstep(uPlanet.w-.001,uPlanet.w,dot(position,uPlanet.xyz));
           visible *= cloudSkyGap(waSky,cameraPosition,position);
+          if(position.y<.535)visible*=1.-.75*bankPaint(position,waCloudTime,vec2(0.)).r;
           float flutter = .62*sin(uTime*(1.8+.33*aPhase)+aPhase*4.)
                         + .38*sin(uTime*(8.+4.*aStar.y)+aPhase);
           float intensity = (.42+.58*aStar.x) * (1.+aStar.z*flutter);
@@ -408,11 +416,14 @@ export class AtmosphereController {
 
   /** Follow the eastern route without sliding the light's texel grid across
    * static buildings. Quantise in the shadow camera's two axes, not world X. */
-  focusShadows(x: number) {
+  focusShadows(x: number, z?: number, y=0) {
     const sun = this.sunLight;
     const {camera, mapSize} = sun.shadow;
-    const target = sun.target.position.set(Math.max(0,x-23),0,0);
-    if (target.x > 0) {
+    // The R47 street only supplies X. A streamed world supplies both
+    // axes, including negative local coordinates immediately after a rebase.
+    const target = z===undefined ? sun.target.position.set(Math.max(0,x-23),0,0)
+      : sun.target.position.set(x,THREE.MathUtils.clamp(y-3,-18,24),z);
+    if (target.lengthSq()>0) {
       const right = this.shadowRight.crossVectors(camera.up,this.liveSunDir).normalize();
       const up = this.shadowUp.crossVectors(this.liveSunDir,right);
       const dx = (camera.right-camera.left) / mapSize.x;
@@ -537,7 +548,7 @@ export class AtmosphereController {
     fog.color.copy(p.fogColor);
     // HDR targets mix fog in linear light before the final ACES conversion.
     // Match the direct path's contrast on the abutments and shadowed cliff feet.
-    fog.density = p.fogDensity * (this.usePmremIbl ? .61 + .24 * p.night : 1);
+    fog.density = p.fogDensity * (this.scene.userData.openWorld ? .29 : 1) * (this.usePmremIbl ? .61 + .24 * p.night : 1);
 
     this.sunLight.color.copy(p.sunColor);
     this.sunLight.intensity = p.sunIntensity;
@@ -551,7 +562,7 @@ export class AtmosphereController {
     this.rimLight.intensity = p.rimIntensity;
     this.bounceLight.color.copy(p.groundBounce);
 
-    this.renderer.toneMappingExposure = p.exposure;
+    this.renderer.toneMappingExposure = p.exposure * this.mineGain;
     this.starMat.uniforms.uOpacity.value = p.starOpacity;
     this.starMat.uniforms.uAstra.value = w * (1 - .64 * rain);
     this.starPoints.geometry.setDrawRange(0, STAR_COUNT + (w > 0 ? ASTRA_STARS : 0));
@@ -572,7 +583,7 @@ export class AtmosphereController {
     }
   }
 
-  public update(dt: number, weather: Readonly<WeatherState> = DRY, astraStrength = 0): void {
+  public update(dt: number, weather: Readonly<WeatherState> = DRY, astraStrength = 0, shaftY = 0): void {
     this.elapsed += dt;
     this.starMat.uniforms.uTime.value = this.elapsed;
     this.fireflyMat.uniforms.uTime.value = this.elapsed;
@@ -598,6 +609,9 @@ export class AtmosphereController {
       this.transitionProgress = Math.min(1, this.transitionProgress + dt / this.transitionDuration);
       this.applyInterpolated(this.transitionProgress);
     }
+    const deep = THREE.MathUtils.smoothstep(-shaftY, .85, 9.4);
+    this.mineGain = THREE.MathUtils.damp(this.mineGain,1+.48*deep,2.2,Math.max(0,dt));
+    this.renderer.toneMappingExposure = this.frame.exposure * this.mineGain;
     this.backdrop.update(this.elapsed);
   }
 }

@@ -88,3 +88,24 @@ export function canopyLight(uniforms:Record<string,THREE.IUniform>) {
   shafts.renderOrder = -23;
   return shafts;
 }
+
+// Soft single-scattering approximation shared by the plateau canopies and
+// the blue crystal facets. Use view space for both terms, no light volumes.
+export function satinWrap(material:THREE.MeshStandardMaterial, sun:THREE.Vector3, daylight:THREE.IUniform<number>,ice=false) {
+  material.customProgramCacheKey=()=>ice?'plateau-crystal-v1':'plateau-maple-v1';
+  material.onBeforeCompile=shader=>{
+    shader.uniforms.uWrapSun={value:sun};
+    shader.uniforms.uWrapDay=daylight;
+    shader.fragmentShader='uniform vec3 uWrapSun; uniform float uWrapDay;\n'+shader.fragmentShader.replace(
+      '#include <opaque_fragment>',`
+        vec3 sunEye=normalize(mat3(viewMatrix)*uWrapSun);
+        vec3 eye=normalize(vViewPosition);
+        float rim=1.-clamp(dot(normal,eye),0.,1.);
+        float behind=smoothstep(-.4,.92,-dot(eye,sunEye));
+        float side=smoothstep(-.34,.86,-dot(normal,sunEye));
+        float wrap=(.085+.18*side+.25*behind*rim)*uWrapDay;
+        outgoingLight+=diffuseColor.rgb * wrap * ${ice?'vec3(.62,1.25,1.58)':'vec3(1.12,.88,.62)'};
+        #include <opaque_fragment>`);
+  };
+  return material;
+}

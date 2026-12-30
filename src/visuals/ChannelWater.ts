@@ -1,3 +1,4 @@
+import shoreWash from './ShoreWash.glsl?raw';
 import * as T from 'three';
 import { getBrushField } from './BrushField';
 import { course, soilStart } from './ChannelCourse';
@@ -62,14 +63,17 @@ export function channelWater(front:T.IUniform<number>, time:T.IUniform<number>) 
       attribute vec3 channelCoord;
       varying vec3 vRill;
       varying vec2 vBed;
+      varying float vFloor;
     `+shader.vertexShader.replace('#include <begin_vertex>',`
       #include <begin_vertex>
       vRill=channelCoord;
       vBed=position.xz;
+      vFloor=position.y;
     `);
-    shader.fragmentShader=`
+    shader.fragmentShader=shoreWash+`
       varying vec3 vRill;
       varying vec2 vBed;
+      varying float vFloor;
       uniform float waRillFront,waRillTime;
       uniform sampler2D waRillBrush;
       // Short open faults between shrinking clay plates. Keeping both
@@ -170,15 +174,23 @@ export function channelWater(front:T.IUniform<number>, time:T.IUniform<number>) 
         vec4 eddy=texture2D(waRillBrush,vec2(st.x*.29+.033*ripple,(st.y-1.64*t)*.36));
         float plume=sin(2.9*st.y-4.1*t+4.4*st.x+1.4*eddy.g);
         float sheen=smoothstep(.37,.79,.49*eddy.r+.38*grain.r+.31*eddy.g+.15*plume);
-        vec3 pool=mix(vec3(.012,.138,.194),vec3(.076,.552,.461),smoothstep(.12,.93,u));
+        // Follow the real channel cross-section. The bank at y=.082
+        // holds up to 31 mm over the bed, tapering at the leading edge.
+        float head=.051+.031*smoothstep(-.08,.48,distanceToFront)+.002*ripple;
+        float depth=waDepth(head,vFloor);
+        float full=smoothstep(.0,.0305,depth);
+        vec3 pool=mix(vec3(.076,.444,.412),vec3(.014,.145,.235),full);
         float wave=smoothstep(.84,1.37,ripple+.34*(eddy.r-.5))*(1.-smoothstep(.37,.8,u));
         pool*=.62+.29*grain.g+.12*ripple+.28*sheen;
         pool=mix(pool,vec3(.095,.162,.132),.36*fleck);
         gravel*=1.-.59*fissure*(1.-wet);
         gravel+=vec3(.113,.099,.064)*clayLip*(1.-wet);
-        diffuseColor.rgb=mix(gravel*dryBrush,pool,wet*bank);
+        diffuseColor.rgb=mix(gravel*dryBrush,pool,wet*bank*(.33+.61*full));
         float seam=1.-smoothstep(.014,.099,abs(u-.77+.05*ripple));
         float lace=seam*(.16+.84*smoothstep(.41,.68,grain.g+.18*ripple));
+        float bankMetres=max(0.,.97-u)*.53;
+        lace=max(lace,.72*waShoreWash(bankMetres,depth,pulse*.64,eddy.r,length(fwidth(vBed)))
+          *smoothstep(.1,.32,u)*bank);
         float streak=1.-smoothstep(.023,.19,abs(.75*plume+.18*ripple+eddy.g-.5));
         float enamel=.071*sheen+.31*wave+.28*streak*(.18+sheen)+.28*eddy.a;
         glimmer=wet*(bank*(vec3(.013,.102,.119)+vec3(.51,.78,.89)*enamel)

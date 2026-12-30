@@ -1,3 +1,5 @@
+import { offsetOf } from '../world/WorldRegistry';
+import { inVillage } from '../world/VillagePlan';
 import * as THREE from 'three';
 import { getBrushField } from '../visuals/BrushField';
 import { highlandWind } from '../visuals/HighlandWind';
@@ -150,7 +152,9 @@ export function plantVerge(group:THREE.Group){
   const plant=new THREE.Object3D(), tint=new THREE.Color();
   let seed=8363;
   const rand=()=> (seed=seed*16807%2147483647)/2147483647;
+  const quay=offsetOf('whitecove');
   function scatter(x:number,z:number,street:boolean){
+    if(x<115 && z>12 && inVillage(x+quay.x,z+quay.z,.2))return;
     // Exclude the open mine shaft, paved service court and cultivated beds.
     if ((x < 56.65 && z > -16.6 && z < 13.8) || (x < 61.8 && z >= 13.8 && z < 20.8)) return;
     const lane=Math.abs(z-23);

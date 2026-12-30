@@ -1,0 +1,9 @@
+[
+  {"id":"farm-01","regionId":"maplevale","pos":[161,0,-346],"yawDeg":0,"archetype":"barn","palette":"warmTimberIndustrial","enterable":true},
+  {"id":"farm-02","regionId":"maplevale","pos":[180,0,-351],"yawDeg":0,"archetype":"duplex","palette":"warmTimberIndustrial","enterable":true},
+  {"id":"farm-03","regionId":"maplevale","pos":[199,0,-351],"yawDeg":0,"archetype":"cottage","palette":"weatheredSlate","enterable":false},
+  {"id":"farm-04","regionId":"maplevale","pos":[217,0,-351],"yawDeg":-15,"archetype":"cottage","palette":"warmTimberIndustrial","enterable":false},
+  {"id":"farm-05","regionId":"maplevale","pos":[225,0,-337],"yawDeg":-48,"archetype":"duplex","palette":"industrialConcrete","enterable":false},
+  {"id":"farm-06","regionId":"maplevale","pos":[226,0,-320],"yawDeg":-73,"archetype":"barn","palette":"weatheredSlate","enterable":false},
+  {"id":"farm-07","regionId":"maplevale","pos":[214,0,-317],"yawDeg":-9,"archetype":"cottage","palette":"warmTimberIndustrial","enterable":false}
+]

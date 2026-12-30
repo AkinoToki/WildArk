@@ -1,0 +1,8 @@
+[
+  {"id":"eng-01","regionId":"outpost07","pos":[-159,0,-290],"yawDeg":20,"archetype":"workshop","palette":"industrialConcrete","enterable":false},
+  {"id":"eng-02","regionId":"outpost07","pos":[-142,0,-297],"yawDeg":0,"archetype":"dorm","palette":"industrialConcrete","enterable":true},
+  {"id":"eng-03","regionId":"outpost07","pos":[-125,0,-300],"yawDeg":0,"archetype":"dorm","palette":"weatheredSlate","enterable":false},
+  {"id":"eng-04","regionId":"outpost07","pos":[-109,0,-298],"yawDeg":0,"archetype":"duplex","palette":"industrialConcrete","enterable":false},
+  {"id":"eng-05","regionId":"outpost07","pos":[-92,0,-294],"yawDeg":-12,"archetype":"dorm","palette":"warmTimberIndustrial","enterable":false},
+  {"id":"eng-06","regionId":"outpost07","pos":[-86,0,-279],"yawDeg":-89,"archetype":"watchpost","palette":"industrialConcrete","enterable":false}
+]

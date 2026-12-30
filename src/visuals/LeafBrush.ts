@@ -1,3 +1,4 @@
+import { BufferGeometry, Float32BufferAttribute, Vector3 } from 'three';
 import { CanvasTexture } from 'three';
 
 // Four different bough silhouettes, with a gutter between them for mipmaps.
@@ -77,4 +78,33 @@ export function leafBrush() {
   map.name = 'Leaf sprays · fold and transmission';
   map.anisotropy = 2;
   return map;
+}
+
+// A scalloped, layered mass with a flat shaded underside. Shaping the contour
+// in geometry keeps the same readable outline in pixel mode and shadow maps.
+export function leafLobe(seed:number,coarse=false) {
+  const ring=coarse?8:18, bands=coarse?3:5;
+  const vertices:number[]=[], indices:number[]=[];
+  for(let j=0;j<=bands;j++) {
+    const lat=(j/bands-.5)*Math.PI;
+    for(let i=0;i<ring;i++) {
+      const a=i*2*Math.PI/ring;
+      const r=.5*Math.cos(lat)*(1+.095*Math.sin(5*a+seed)+.09*Math.cos(3*a-seed)+.05*Math.sin(a*7+j+seed));
+      const y=.5*Math.sin(lat)+r*(.12*Math.sin(3*a+seed)+.18*Math.sin(a-seed)+.11*Math.cos(5*a+seed));
+      vertices.push(Math.cos(a)*r,y,Math.sin(a)*r);
+      if (!j)continue;
+      const k=j*ring+i,n=j*ring+(i+1)%ring;
+      if(j>1)indices.push(k-ring,k,n-ring);
+      if(j<bands)indices.push(k,n,n-ring);
+    }
+  }
+  const g=new BufferGeometry().setAttribute('position',new Float32BufferAttribute(vertices,3)).setIndex(indices);
+  g.computeVertexNormals();
+  const n=g.attributes.normal, p=g.attributes.position, unit=new Vector3();
+  for(let i=0;i<p.count;i++) {
+    unit.set(p.getX(i),p.getY(i)*1.3,p.getZ(i)).normalize();
+    unit.set(.48*n.getX(i)+.52*unit.x,.48*n.getY(i)+.52*unit.y,.48*n.getZ(i)+.52*unit.z).normalize();
+    n.setXYZ(i,unit.x,unit.y,unit.z);
+  }
+  return g;
 }

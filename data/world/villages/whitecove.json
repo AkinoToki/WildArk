@@ -1,0 +1,22 @@
+[
+  {"id":"bay-01","regionId":"whitecove","pos":[281,0,304.25],"yawDeg":180,"archetype":"cottage","palette":"warmTimberIndustrial","enterable":false},
+  {"id":"bay-02","regionId":"whitecove","pos":[295,0,305],"yawDeg":180,"archetype":"cottage","palette":"warmTimberIndustrial","enterable":false},
+  {"id":"bay-03","regionId":"whitecove","pos":[309,0,305.75],"yawDeg":180,"archetype":"duplex","palette":"industrialConcrete","enterable":true},
+  {"id":"bay-04","regionId":"whitecove","pos":[339,0,304.25],"yawDeg":180,"archetype":"cottage","palette":"weatheredSlate","enterable":true},
+  {"id":"bay-05","regionId":"whitecove","pos":[353,0,305],"yawDeg":180,"archetype":"workshop","palette":"warmTimberIndustrial","enterable":false},
+  {"id":"bay-06","regionId":"whitecove","pos":[367,0,305.75],"yawDeg":180,"archetype":"duplex","palette":"industrialConcrete","enterable":false},
+  {"id":"bay-07","regionId":"whitecove","pos":[276,2.32,323.25],"yawDeg":180,"archetype":"cottage","palette":"weatheredSlate","enterable":false},
+  {"id":"bay-08","regionId":"whitecove","pos":[289,2.32,324],"yawDeg":180,"archetype":"duplex","palette":"warmTimberIndustrial","enterable":false},
+  {"id":"bay-09","regionId":"whitecove","pos":[302,2.32,324.75],"yawDeg":180,"archetype":"cottage","palette":"warmTimberIndustrial","enterable":false},
+  {"id":"bay-10","regionId":"whitecove","pos":[315,2.32,323.25],"yawDeg":180,"archetype":"cottage","palette":"industrialConcrete","enterable":false},
+  {"id":"bay-11","regionId":"whitecove","pos":[337,2.32,324],"yawDeg":180,"archetype":"duplex","palette":"weatheredSlate","enterable":false},
+  {"id":"bay-12","regionId":"whitecove","pos":[350,2.32,324.75],"yawDeg":180,"archetype":"duplex","palette":"warmTimberIndustrial","enterable":false},
+  {"id":"bay-13","regionId":"whitecove","pos":[364,2.32,323.25],"yawDeg":180,"archetype":"dorm","palette":"industrialConcrete","enterable":false},
+  {"id":"bay-14","regionId":"whitecove","pos":[282,5.24,338.25],"yawDeg":180,"archetype":"dorm","palette":"weatheredSlate","enterable":false},
+  {"id":"bay-15","regionId":"whitecove","pos":[296,5.24,339],"yawDeg":180,"archetype":"cottage","palette":"warmTimberIndustrial","enterable":false},
+  {"id":"bay-16","regionId":"whitecove","pos":[310,5.24,339.75],"yawDeg":180,"archetype":"duplex","palette":"warmTimberIndustrial","enterable":false},
+  {"id":"bay-17","regionId":"whitecove","pos":[324,5.24,338.25],"yawDeg":180,"archetype":"duplex","palette":"industrialConcrete","enterable":false},
+  {"id":"bay-18","regionId":"whitecove","pos":[338,5.24,339],"yawDeg":180,"archetype":"dorm","palette":"weatheredSlate","enterable":false},
+  {"id":"bay-19","regionId":"whitecove","pos":[352,5.24,339.75],"yawDeg":180,"archetype":"duplex","palette":"warmTimberIndustrial","enterable":false},
+  {"id":"bay-20","regionId":"whitecove","pos":[366,5.24,338.25],"yawDeg":180,"archetype":"cottage","palette":"industrialConcrete","enterable":false}
+]

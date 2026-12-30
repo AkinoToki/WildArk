@@ -16,6 +16,8 @@ import { createRecoveryWorld,stepRecovery } from '../recovery/sim/engine';
 import { releaseTour, tourPower } from './ReleaseTour';
 import { reviewSky } from './reviewSky';
 interface Context {
+  villages:import('../world/VillageBuilder').VillageBuilder;
+  farm:import('../world/FarmEstate').FarmEstate;
   power:import('../power/PowerField').PowerField;
   showcase:import('../cinematic/RegionShowcase').RegionShowcase;
   recovery:RecoveryController;
@@ -280,6 +282,17 @@ export function mountReview(ctx:Context) {
   }
   const review={
     ready:ctx.ready,
+    settlementState() {
+      return {villages:ctx.villages.stats(),farm:ctx.farm.stats(),sun:ctx.atmosphere.sunLight.intensity,
+        mode:ctx.atmosphere.currentMode,weather:ctx.weather.current};
+    },
+    clearSky(time:TimeOfDayMode) {
+      ctx.recovery.state.climate=reviewSky(time,'clear');
+      ctx.atmosphere.setMode(time);
+      hud.setTimeModeVisual(time);
+      ctx.weather.restore(ctx.recovery.state.climate.front);
+      pass(310);
+    },
     powerState() {
       const g=ctx.recovery.state.grid;
       const frame=player.physics.frame!;

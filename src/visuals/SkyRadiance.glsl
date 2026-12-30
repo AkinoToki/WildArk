@@ -9,15 +9,15 @@ vec3 skyRadiance(float h, float mu, vec3 horizon, vec3 zenith, vec3 sun) {
   float forward = max(0.,mu);
   // A longer optical path lifts the low sky. Deep blue returns more quickly
   // off the solar axis, where the pale forward scatter falls away.
-  vec3 high = zenith * mix(vec3(1.),vec3(.37,.825,1.205),day*clearAir);
-  float path = exp(-h*(3.76+2.38*day*clearAir));
+  vec3 high = zenith * mix(vec3(1.),vec3(.66,.92,1.395),day*clearAir);
+  float path = exp(-h*(3.76+8.48*day*clearAir));
   vec3 col = mix(high,horizon,path);
   // Thin blue air above the valley, a narrow parchment glow near the horizon.
-  col += vec3(.135,.078,.031)*day*clearAir*path;
+  col += vec3(.046,.045,.016)*day*clearAir*path;
   // A turquoise band along the bright shoulder of the horizon.
   col += vec3(.012,.082,.103)*day*clearAir*exp(-17.*(h-.32)*(h-.32));
-  float haze = exp(-6.5*(1.-mu));
-  col += sun * haze * (.27*day + .033*night) * (.36+.64*clearAir);
+  float haze = exp(-(6.5+5.*day)*(1.-mu));
+  col += sun * haze * (.072*day + .033*night) * (.36+.64*clearAir);
 
   if (dusk > 0.) {
     // The highland key stays above the ridgeline at sunset. Stage the cool
@@ -27,7 +27,7 @@ vec3 skyRadiance(float h, float mu, vec3 horizon, vec3 zenith, vec3 sun) {
     float rose = exp(-63.*(h-.295)*(h-.295));
     col = mix(col,vec3(.12,.19,.33),back*low*dusk*.8*clearAir);
     col += vec3(.32,.064,.15)*rose*back*dusk*clearAir;
-    col += (vec3(.39,.126,.035)+vec3(1.52,.57,.115)*haze) *
+    col += (vec3(.31,.079,.024)+vec3(1.24,.36,.086)*haze) *
            dusk*exp(-abs(h-.21)*6.)*(.16+.84*clearAir)*(1.-.92*back);
   }
   // A white aureole around the key, with a cooler, narrower lunar counterpart.
@@ -70,5 +70,11 @@ vec3 giant(vec3 sky, vec3 ray, vec3 sun, sampler2D field, float lod) {
             *mix(vec3(1.),vec3(.18,.29,.49),night),.08+.92*lit);
   disc += vec3(.51,.79,1.)*exp(-7.*z)*(.16+.68*lit);
   float fade = smoothstep(.065,.42,ray.y)*smoothstep(-aa,aa,d);
+  // In daylight only a soft crescent survives the blue air. The belts
+  // return at dusk and stay aligned with the stars and lake reflection.
+  float day=max(0.,1.-night-dusk);
+  float crescent=smoothstep(.03,.81,phase)*exp(-7.4*z);
+  vec3 limb=mix(sky,disc,.06)+vec3(1.37,1.58,1.66)*crescent;
+  disc=mix(disc,limb,day);
   return mix(sky,disc,fade*uSkyOptics.z*(.61+.22*night));
 }
