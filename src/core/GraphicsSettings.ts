@@ -74,27 +74,37 @@ export class FramePacer {
   }
 }
 
-/** The camera always follows the CSS aspect ratio. A single drawing-buffer
- * scale also keeps the reflection and composition targets in step. */
+/** The camera follows the CSS aspect ratio. Only the drawing buffer and its
+ * dependent passes use this scale. Never persist a transient Auto choice. */
 export class RenderScale {
   private auto = false;
   private maximum = 1;
   private minimum = .75;
   private ratio = 1;
-  private elapsed = 0;
-  private frames = 0;
+  private load = 1;
+  private pressure = 0;
   private cap = 0;
+
+  get maxDpr() { return this.maximum; }
+
+  /** Forget frames from the previous workload, keeping the current resolution. */
+  resetTiming() {
+    this.load = 1;
+    this.pressure = 0;
+  }
 
   resize(mode: GraphicsSettings['resolution'], width: number, height: number, dpr: number, maxDimension: number): number {
     const w = Math.max(1, width), h = Math.max(1, height);
     const native = Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
     const limit = Math.max(1, maxDimension) / Math.max(w, h);
     this.auto = mode === 'auto';
-    this.elapsed = this.frames = 0;
+    this.resetTiming();
     // WebGLRenderer floors both dimensions. Guard against a requested 720
     // lines becoming 719 through floating point division and multiplication.
     let wanted = native;
-    if (this.auto) wanted = Math.min(native, 1.5, Math.sqrt(2_400_000 / (w*h)));
+    // The 2.4 MP budget is soft on large displays. Only a hard GPU limit
+    // may force Auto below 0.75 (e.g. a window spanning several monitors).
+    if (this.auto) wanted = Math.max(.75, Math.min(native, 1.5, Math.sqrt(2_400_000 / (w*h))));
     if (mode === '720' || mode === '1080') {
       wanted = Number(mode) / h;
       if (wanted*h < Number(mode)) wanted *= 1 + Number.EPSILON;
@@ -110,19 +120,26 @@ export class RenderScale {
     if (!this.auto) return;
     if (this.cap !== cap) {
       this.cap = cap;
-      this.elapsed = this.frames = 0;
+      this.resetTiming();
     }
-    if (!Number.isFinite(dt) || dt <= 0 || dt > .15) return;
-    this.elapsed += dt;
-    if (++this.frames < 90) return;
+    if (!Number.isFinite(dt) || dt <= 0 || dt > .5) return;
     // A deliberate 30 fps limit must not count as GPU pressure. Above 60,
     // keep the same 60 fps quality target even on high-refresh monitors.
     const budget = 1 / Math.min(60, cap || 60);
-    const average = this.elapsed / this.frames;
-    this.elapsed = this.frames = 0;
-    const next = average > budget * 1.26 ? Math.max(this.minimum, this.ratio * .85)
-      : average < budget * 1.05 ? Math.min(this.maximum, this.ratio + .05) : this.ratio;
-    if (Math.abs(next - this.ratio) <= .01) return;
+    // Exponentially weighted frame time, capped so one chunk upload or
+    // shader compilation cannot send the drawing buffer down a tier.
+    this.load += (Math.min(2, dt / budget) - this.load) / 12;
+    // Require sustained pressure. Rate-limit buffer reallocations, restoring
+    // resolution more slowly than we shed it on entering a dense region.
+    const weight = Math.min(dt, .1);
+    if (this.load > 1.2) this.pressure = Math.max(0, this.pressure) + weight;
+    else if (this.load < 1.04) this.pressure = Math.min(0, this.pressure) - weight;
+    else this.pressure = 0;
+    if (this.pressure < .45 && this.pressure > -1.25) return;
+    const next = this.pressure > 0 ? Math.max(this.minimum, this.ratio - .05)
+      : Math.min(this.maximum, this.ratio + .025);
+    this.resetTiming();
+    if (Math.abs(next - this.ratio) < 1e-6) return;
     this.ratio = next;
     return next;
   }

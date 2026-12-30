@@ -331,7 +331,7 @@ export class EnvironmentBackdrop {
     reflectInLake(ridges);
     const swifts = cliffSwifts(this.uniforms);
     this.windbreak = createWindbreak(this.uniforms);
-    scene.add(ridges, shelves, swifts, this.windbreak);
+    if (!scene.userData.openWorld) scene.add(ridges, shelves, swifts, this.windbreak);
     const mist = new THREE.ShaderMaterial({
       uniforms: this.uniforms, vertexShader, fragmentShader: mistFragment,
       side: THREE.BackSide, transparent: true, depthWrite: false,
@@ -351,6 +351,7 @@ export class EnvironmentBackdrop {
     };
     this.shafts = canopyLight(valley.uniforms);
     this.shafts.material.onBeforeRender = valley.onBeforeRender;
+    if (scene.userData.openWorld) return;
     scene.add(this.shafts);
     for (const radius of [151, 85, 64, 45]) {
       const height = radius > 80 ? 72 : 24;

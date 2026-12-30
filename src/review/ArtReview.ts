@@ -1,3 +1,5 @@
+import { toWorld, toLocal, nearestRegion } from '../world/WorldRegistry';
+import { sampleWorldHeight } from '../world/WorldTerrain';
 import type { PerspectiveCamera, WebGLRenderer } from 'three';
 import type { GraphicsSettings } from '../core/GraphicsSettings';
 import type { WeatherCycle, WeatherKind } from '../core/Weather';
@@ -24,6 +26,7 @@ interface Context {
   camera:PerspectiveCamera;
   supportsGi:boolean;
   ready():boolean;
+  chunks(): Record<string,number>;
   waitForProps():Promise<void>;
   waitForVisitor?():Promise<void>|void;
   step(paint:boolean,survey?:()=>void):void;
@@ -312,6 +315,32 @@ export function mountReview(ctx:Context) {
       if(gi){ settings.gi=true; ctx.applyGraphics(); }
       return [canvas.width,canvas.height];
     },
+    // All atlas probes are confined to the local review module. Enter
+    // gameplay through the normal deploy button, then stage a survey in metres.
+    atlas(x:number,z:number,yaw:number,pitch:number,altitude:number,pixels:GraphicsSettings['pixels']) {
+      const frame = player.physics.frame!;
+      if (hud.isTitleVisible()) {
+        hud.vista.active=false;
+        document.querySelector<HTMLButtonElement>('#wa-deploy-btn')!.click();
+      }
+      settings.pixels = pixels;
+      ctx.applyGraphics();
+      const id = nearestRegion({x,z});
+      const local = toLocal(id,{x,y:sampleWorldHeight(x,z)+altitude,z});
+      frame.enter(id,local);
+      player.position.copy(local);
+      player.velocity.set(0,0,0);
+      player.lockedTarget=null;
+      player.locomotion=altitude>1 ? 'riding' : 'grounded';
+      player.yaw=yaw; player.pitch=pitch;
+      player.group.rotation.y=yaw;
+      camera.position.copy(player.position);
+      camera.position.y+=2;
+      pass(18);
+      const metrics=sample();
+      return { ...metrics, region:frame.region, metres:toWorld(frame.region,player.position),
+        chunks:ctx.chunks(), mode:player.locomotion, image:canvas.toDataURL('image/png') };
+    },
     // Read-only telemetry and fixed clock for real keyboard/mouse runs.
     // Kept in Vite review mode, never exposed by a production build.
     advance(ticks:number,paint=false) {
@@ -319,7 +348,9 @@ export function mountReview(ctx:Context) {
       if(paint)sample();
       const deep=ctx.recovery.bridge.deep;
       const point=player.position;
-      return {position:point.toArray(),yaw:player.yaw,pitch:player.pitch,mode:player.locomotion,
+      const frame=player.physics.frame;
+      return {region:frame?.region, metres:frame && toWorld(frame.region,point), chunks:ctx.chunks(),
+        position:point.toArray(),yaw:player.yaw,pitch:player.pitch,mode:player.locomotion,
         current:ctx.recovery.findInteractable(point,true)?.id,load:deep?.scale.load,
         solved:ctx.recovery.state.sample04===true,
         brake:!!ctx.recovery.state.brake04,drain:!!ctx.recovery.state.drain04,
@@ -362,6 +393,7 @@ export function mountReview(ctx:Context) {
         }
         const [x,z,yaw,pitch]=fieldViews[id];
         player.position.set(x,0,z);
+        player.physics.frame?.enter(x>=62?'whitecove':'frostlake',player.position);
         player.velocity.set(0,0,0);
         player.yaw=yaw;
         player.pitch=pitch;

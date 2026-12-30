@@ -1,3 +1,4 @@
+import { sampleWorldHeight } from '../world/WorldTerrain';
 import { RainShelter } from './RainShelter';
 import { inSpillway } from '../east/SpillwayPlan';
 import { Vector3 } from 'three';
@@ -20,9 +21,28 @@ export class FieldClimate {
   shelter = new RainShelter();
   rainAt(p:Vector3) { return this.state.rain && !this.shelter.protectedAt(p) ? this.state.rain : 0; }
 
+  private runoff(point: Vector3) {
+    return (!this.world.frame || this.world.frame.region==='whitecove') && inSpillway(point);
+  }
+  private floor(point: Vector3) {
+    const origin = this.world.frame?.origin;
+    return origin ? sampleWorldHeight(point.x+origin.x,point.z+origin.z) : meadowHeight(point.x,point.z);
+  }
+
   get frostScale() { return 1 + .5*this.state.wet; }
-  frostAt(point: Vector3) { return inSpillway(point) ? 1.5 : this.shelter.protectedAt(point) ? 1 : this.frostScale; }
+  frostAt(point: Vector3) { return this.runoff(point) ? 1.5 : this.shelter.protectedAt(point) ? 1 : this.frostScale; }
   get padScale() { return 1 + .25*this.state.wind; }
+
+  suspendSteam() {
+    const drafts = this.plumes.splice(0);
+    const start = this.clock;
+    return () => {
+      for (const plume of drafts) {
+        plume.time += this.clock - start;
+        this.plumes.push(plume);
+      }
+    };
+  }
 
   reset() { this.shelter = new RainShelter(); this.plumes.length = 0; this.clock = 0; }
   step(dt: number) {
@@ -56,20 +76,20 @@ export class FieldClimate {
   }
 
   canSteam(point: Vector3) {
-    return this.world.isInWater(point) || inSpillway(point) || (!this.shelter.protectedAt(point) && (this.state.wet>.35 || this.state.rain>.45) &&
-      Math.abs(point.y-meadowHeight(point.x,point.z))<=1.45);
+    return this.world.isInWater(point) || this.runoff(point) || (!this.shelter.protectedAt(point) && (this.state.wet>.35 || this.state.rain>.45) &&
+      Math.abs(point.y-this.floor(point))<=1.45);
   }
 
   surface(phase: PhaseId, point: Vector3, radius: number, changed: number) {
     const { rain, wet, wind } = this.state;
     const water = this.world.isInWater(point);
-    const floor = meadowHeight(point.x,point.z);
+    const floor = this.floor(point);
     if (!water && Math.abs(floor-point.y) > 1.45) return;
     if (phase === 'thermal') {
       if (this.canSteam(point)) this.steam(point,Math.min(3.6,radius+1));
       return;
     }
-    const runoff = inSpillway(point);
+    const runoff = this.runoff(point);
     if (!water && !runoff && this.shelter.protectedAt(point)) return;
     const visible = phase === 'bio' ? changed > 0 :
       phase === 'cryo' ? (wet > .25 || runoff) && !water : wind > .3 || rain>.25 || water || runoff;

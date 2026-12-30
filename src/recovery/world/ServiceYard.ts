@@ -497,7 +497,7 @@ export class ServiceYard {
 
   public dispose(): void {
     for (const obstacle of this.obstacles) {
-      if (this.physics.bodies.includes(obstacle)) this.physics.retireBody(obstacle);
+      if (this.physics.owns(obstacle)) this.physics.retireBody(obstacle);
     }
     this.obstacles.length = 0;
     this.root.removeFromParent();

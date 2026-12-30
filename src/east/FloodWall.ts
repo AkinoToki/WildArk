@@ -234,8 +234,8 @@ export function floodWall(group:T.Group, physics:PhysicsWorld, sky:SkyUniforms) 
         }
         #include <opaque_fragment>`);
   };
-  // The lower 2.8 m already belong to the perimeter. Extend only upwards,
-  // away from every legal floor tile, including old slots on the very edge.
-  physics.addStaticBox(new T.Vector3(x,(top+2.8)/2,back+1.59),new T.Vector3(span/2,(top-2.8)/2,1.59),
+  // In the open world the old 2.8 m perimeter no longer fills the base.
+  const bottom=physics.frame ? 0 : 2.8;
+  physics.addStaticBox(new T.Vector3(x,(top+bottom)/2,back+1.59),new T.Vector3(span/2,(top-bottom)/2,1.59),
     new T.Group(),'白汀泄水堤',['ClimbableWall']);
 }

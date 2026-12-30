@@ -5,11 +5,12 @@ const labels = [
   ['07', '地下矿道', 'MINE  /  −7.2 M'],
   ['F', '复合检修台', 'SERVICE'],
   ['F', '调度终端', 'FACTORY'],
+  ['04', '深井入口', 'DEEP QUARRY'],
 ] as const;
 
 let signage: THREE.MeshBasicMaterial | undefined;
 
-// All three signs sample a different row in the same atlas. The non-DOM
+// All signs sample a different row in the same atlas. The non-DOM
 // physics simulation still builds the complete gantry and workbench.
 function signMaterial() {
   if (signage || typeof document === 'undefined') return signage;
@@ -45,7 +46,7 @@ function signMaterial() {
   return signage;
 }
 
-function addSign(group: THREE.Group, row: 0 | 1 | 2, x: number, y: number, z: number, width: number) {
+function addSign(group: THREE.Group, row: 0 | 1 | 2 | 3, x: number, y: number, z: number, width: number) {
   const material = signMaterial();
   if (!material) return;
   const geometry = new THREE.PlaneGeometry(width, width / 6);
@@ -68,7 +69,7 @@ function addHardware(group: THREE.Group, batch: PaintedBatch) {
   group.add(mesh);
 }
 
-export function addPortalFinish(group: THREE.Group): void {
+export function addPortalFinish(group: THREE.Group, quarry = false): void {
   const frame = new PaintedBatch();
   for (const side of [-1, 1]) {
     const x = 53 + side * 3;
@@ -91,7 +92,7 @@ export function addPortalFinish(group: THREE.Group): void {
     }
   }
   frame.add('box', charcoal, 53, 3.62, -3.84, 3.22, .58, .08);
-  addSign(group, 0, 53, 3.62, -3.79, 3.16);
+  addSign(group, quarry ? 3 : 0, 53, 3.62, -3.79, 3.16);
   addHardware(group, frame);
 }
 

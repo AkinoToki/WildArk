@@ -1,3 +1,4 @@
+import { inRegion } from '../../world/WorldFrame';
 import { createHomeTrial, RainOrder, type YardMode } from './StormContract';
 import { pollPlates,vent } from '../sim/ember';
 import { MineNavigator } from './MineRoute';
@@ -167,11 +168,15 @@ export class RecoveryController {
     this.liftClock=-1;
     this.navigator.reset();
     this.state.factory ??= createFactoryState(this.state.rewards.firstIrrigation);
-    this.bridge.mount(this.state, isReset);
-    this.channel.mount(this.state.homestead);
-    this.yard.mount();
-    this.factoryYard.mount(this.state.factory);
-    this.garden.mount();
+    inRegion(this.physics,'outpost07',()=>this.bridge.mount(this.state,isReset));
+    inRegion(this.physics,'frostlake',()=>this.channel.mount(this.state.homestead));
+    this.physics.frame?.bind('frostlake',this.channel.view.bed);
+    inRegion(this.physics,'outpost07',()=>{
+      this.yard.mount();
+      this.factoryYard.mount(this.state.factory!);
+    });
+    inRegion(this.physics,'maplevale',()=>this.garden.mount());
+    this.physics.frame?.bind('maplevale',this.garden.root);
     this.syncGarden(0);
     this.yard.update(this.state, 0, this.clockTime, 0);
     if (isReset) {
@@ -184,11 +189,13 @@ export class RecoveryController {
    * never advances during title, codex, graphics settings, viewing, or document hidden).
    */
   public update(scaledDt: number, rawDt: number, activeGameplay: boolean, physicsAdvanced = false): StepResult[] {
-    if(physicsAdvanced)this.physics.meadow.chimney=!this.inTrial&&this.state.expedition?.beacon?vent:undefined;
+    const region = this.physics.frame?.region;
+    const highland = !region || region==='highlands';
+    if(physicsAdvanced)this.physics.meadow.chimney=highland&&!this.inTrial&&this.state.expedition?.beacon?vent:undefined;
     this.clockTime += Math.max(0, rawDt);
 
     // 1. Always drain real physics fracture receipts on active frames
-    const deep=this.bridge.deep;
+    const deep=!region || region==='quarry04' ? this.bridge.deep : undefined;
     if(activeGameplay && physicsAdvanced && deep){
       const before=mineCount(this.state);
       const sample=deep.scale.step(this.state,scaledDt);
@@ -243,7 +250,7 @@ export class RecoveryController {
           this.dirty = true;
         }
         const res = stepRecovery(this.state, { raining: this.raining, sheltered:this.sheltered });
-        if(physicsAdvanced&&!this.inTrial){
+        if(highland&&physicsAdvanced&&!this.inTrial){
           const signal=pollPlates(this.state,this.physics.meadow,false);
           if(signal){
             this.sink.onLog?.(signal,'thermal');
@@ -389,10 +396,12 @@ export class RecoveryController {
     eligible: boolean
   ): RecoveryInteractable | null {
     if (!eligible) return null;
+    const region = this.physics.frame?.region;
+    if (region && region!=='outpost07' && region!=='quarry04' && region!=='maplevale') return null;
 
     // 1. Ground ore drop has highest local priority inside the cave
     const drop = this.bridge.nearestDrop(this.state, feet, 2.65);
-    if (drop) {
+    if (drop && (!region || region==='outpost07')) {
       const name = ITEM_BY_ID.get(drop.itemId)?.name ?? drop.itemId;
       return {
         kind: 'drop',
@@ -407,7 +416,7 @@ export class RecoveryController {
 
     const yCfg = WORLD_CONFIG.yard;
     const scale=this.bridge.deep?.scale;
-    if(scale && feet.y < -4) {
+    if(scale && (!region || region==='quarry04') && feet.y < -4) {
       if(feet.x>=98){
         const station=mineStop(this.state,this.bridge.deep!.annex.circuit,feet);
         if(station)return station;
@@ -428,6 +437,7 @@ export class RecoveryController {
           return {kind:'deep_mine',id,label,prompt:'F · '+label,detail,distance,position:{x,y,z}};
       }
     }
+    if (region==='quarry04') return null;
     const candidates: RecoveryInteractable[] = [];
     const dist2d = (p: { x: number; y: number; z: number }) =>
       Math.hypot(feet.x - p.x, feet.z - p.z);
@@ -571,9 +581,8 @@ export class RecoveryController {
       });
     }
 
-    if (candidates.length === 0) return null;
-    candidates.sort((a, b) => a.distance - b.distance);
-    return candidates[0];
+    return candidates.sort((a,b)=>a.distance-b.distance)
+      .find(c=>!region || region===(c.kind==='garden'?'maplevale':'outpost07')) ?? null;
   }
 
   /**
@@ -994,8 +1003,8 @@ export class RecoveryController {
     this.dirty = false;
     this.lastPumpedMl = 0;
     this.liftClock=-1;
-    this.bridge.mount(state, false);
-    this.channel.mount(state.homestead);
+    inRegion(this.physics,'outpost07',()=>this.bridge.mount(state,false));
+    inRegion(this.physics,'frostlake',()=>this.channel.mount(state.homestead));
     this.syncGarden(0);
     this.yard.update(state, 0, this.clockTime, 0);
     this.factoryYard.update(state.factory, 0, this.clockTime);

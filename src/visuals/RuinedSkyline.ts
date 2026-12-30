@@ -309,7 +309,7 @@ export function addRuinedSkyline(scene: THREE.Scene, lighting: Record<string, TH
   const skyline = new THREE.Mesh(buildSkylineGeometry(), material);
   landscapeLod(skyline);
   reflectInLake(skyline);
-  scene.add(skyline);
+  if (!scene.userData.openWorld) scene.add(skyline);
   const planes = districts.slice(0, 2).map(([bearing, radius, height]) => {
     const a = THREE.MathUtils.degToRad(bearing);
     return new THREE.Vector4(Math.sin(a), -Math.cos(a), radius, height);

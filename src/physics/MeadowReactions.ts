@@ -121,7 +121,28 @@ export class MeadowReactions {
   x(i: number): number { return i % SIZE - HALF + 0.5; }
   z(i: number): number { return Math.floor(i / SIZE) - HALF + 0.5; }
 
+  /** Keep the shared texture's byte array alive across local-origin changes.
+   * Park just the mutable reaction state, including partially spread fires. */
+  suspend() {
+    const clock = this.clock;
+    const chimney = this.chimney;
+    const arrays = [this.pixels,this.fuel,this.age,this.spreadAt];
+    const buffers = arrays.map(a=>a.slice());
+    const burning = [...this.burning], frost = [...this.frost], growing = [...this.growing];
+    this.reset();
+    return () => {
+      this.clock = clock;
+      this.chimney = chimney;
+      arrays.forEach((a,i)=>a.set(buffers[i]));
+      for (const cell of burning) this.burning.add(cell);
+      for (const [cell,ticks] of frost) this.frost.set(cell,ticks);
+      for (const [cell,ticks] of growing) this.growing.set(cell,ticks);
+      this.revision++;
+    };
+  }
+
   reset(): void {
+    this.chimney = undefined;
     this.burning.clear();
     this.frost.clear();
     this.growing.clear();

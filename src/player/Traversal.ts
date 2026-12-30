@@ -210,6 +210,9 @@ export class Traversal {
       if (feet.y > -36.6) return false;
       return this.recoverMine(feet,velocity);
     }
+    // A streamed riverbed can be below zero. Its real triangles are
+    // authoritative, including when a fall lasts several frames.
+    if (this.physics.frame) return false;
     // Allow genuine gravity/jumps in underground spaces that have a real static floor beneath.
     const undergroundFloor = world.castRayAndGetNormal(
       new RAPIER.Ray({ x: feet.x, y: feet.y + STEP, z: feet.z }, DOWN),

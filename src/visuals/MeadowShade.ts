@@ -89,7 +89,7 @@ export const meadowReactions = `
   }
 `;
 
-const soilReactions = `
+export const soilReactions = `
   vec4 field = meadowAt(meadowXZ);
   // A cooler stroke connects the shadowed roots where the canopy opens up.
   float pressure = length(leanAt(meadowXZ));

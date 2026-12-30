@@ -4,6 +4,7 @@ import { streetWater } from './StreetWater';
 import { reservoirGarden } from './ReservoirGarden';
 import { courtAir } from './CourtAir';
 import { courtWater } from './CourtWater';
+import { courtBlocks } from './CourtBanks';
 import { urbanPass } from './CityPass';
 import { skyUniforms } from '../visuals/SkyField';
 import * as T from 'three';
@@ -28,19 +29,54 @@ import { installFerry } from './Ferry';
 import { installViaduct } from './Viaduct';
 import { concourse } from './Concourse';
 
+// R47 hid these buildings behind the old bounds. Bake the same transformed
+// cubes used by the renderer, keeping the gaps under the viaduct and between
+// the leaning towers open. Ivy, lights and slender antennae remain decorative.
+function openCoast(physics:PhysicsWorld, shore:T.InstancedMesh, ridge?:T.BufferGeometry) {
+  const origin=new T.Vector3(188,-1,86); // inside the reservoir foundation
+  const base=physics.addStaticBox(origin,new T.Vector3(.5,.5,.5),null,'白汀湾 · 沿岸楼群');
+  const points:number[]=[], indices:number[]=[];
+  const matrix=new T.Matrix4(), v=new T.Vector3();
+  function append(g:T.BufferGeometry, transform:T.Matrix4) {
+    const first=points.length/3;
+    const p=g.attributes.position;
+    for(let i=0;i<p.count;i++) {
+      v.fromBufferAttribute(p,i).applyMatrix4(transform).sub(origin);
+      points.push(v.x,v.y,v.z);
+    }
+    const n=g.index?.count ?? p.count;
+    for(let i=0;i<n;i++) indices.push(first+(g.index?.getX(i) ?? i));
+  }
+  const style=shore.geometry.attributes.parcel;
+  for(let i=0;i<shore.count;i++) {
+    if(style.getY(i)>3) continue;
+    shore.getMatrixAt(i,matrix);
+    append(shore.geometry,matrix);
+  }
+  for(const [x,z,w,d,h] of courtBlocks) {
+    append(shore.geometry,matrix.makeScale(w,h+9,d).setPosition(x,(h-9)/2,z));
+    append(shore.geometry,matrix.makeScale(w*.54,2.24,d*.74).setPosition(x+w*.21,h+1.12,z));
+  }
+  if(ridge) append(ridge,matrix.identity());
+  const shape=RAPIER.ColliderDesc.trimesh(new Float32Array(points),new Uint32Array(indices),
+    RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES).setFriction(base.collider.friction());
+  const collider=physics.world.createCollider(shape,base.body);
+  physics.bodyByHandle.set(collider.handle,base);
+}
+
 // Static meshes, including the triangulated cliffs, survive a full arena reset.
 // Save only construction data, never a Rapier handle into the previous world.
 function fixedPlan(bodies:SandboxBody[]) {
-  const plan=bodies.map(({body,mesh,state,collider})=>{
+  const plan=bodies.map(({body,mesh,state,collider,staticShell})=>{
     const extra:RAPIER.Shape[]=[];
     for(let i=1;i<body.numColliders();i++) extra.push(body.collider(i).shape);
     const half=collider.halfExtents();
     return {at:mesh.position.clone(),rotation:mesh.quaternion.clone(),half:new T.Vector3(half.x,half.y,half.z),
-      traits:[...state.traits],label:state.label,extra};
+      traits:[...state.traits],label:state.label,extra,staticShell};
   });
   return (physics:PhysicsWorld)=>{
     for(const item of plan) {
-      const base=physics.addStaticBox(item.at,item.half,new T.Group(),item.label,item.traits,item.rotation);
+      const base=physics.addStaticBox(item.at,item.half,item.staticShell?null:new T.Group(),item.label,item.traits,item.rotation);
       for(const shape of item.extra) {
         const desc=new RAPIER.ColliderDesc(shape).setFriction(base.collider.friction());
         const collider=physics.world.createCollider(desc,base.body);
@@ -98,6 +134,7 @@ export class EastLine {
       this.ridgeBounds.setFromObject(this.ridge);
       group.add(this.ridge);
     }
+    if(physics.frame) openCoast(physics,this.shore,this.ridge.parent ? this.ridge.geometry : undefined);
     this.coastVisible=coastInView(this.shore);
     this.ready=Promise.all([this.station.ready,installFerry(group,loader),
       loader && installViaduct(group,loader)]).then(()=>{});

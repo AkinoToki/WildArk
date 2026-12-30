@@ -92,20 +92,48 @@ describe('drawing buffer budget', () => {
     for (let i=0; i<180; i++) expect(scale.sample(.04,60)).toBeUndefined();
   });
 
-  it('uses 90 valid rendered intervals and avoids oscillation near the adaptation thresholds', () => {
+  it('smooths frame load, rejects isolated stalls and holds the dead band', () => {
     const scale = new RenderScale();
     expect(scale.resize('auto',1280,720,2,4096)).toBe(1.5);
-    for (let i=0; i<89; i++) expect(scale.sample(.03,0)).toBeUndefined();
+    expect(scale.maxDpr).toBe(1.5);
+    for (let i=0; i<300; i++) expect(scale.sample(i%60 ? 1/60 : .14,0)).toBeUndefined();
     for (const invalid of [0,-1,.8,Number.NaN]) expect(scale.sample(invalid,0)).toBeUndefined();
-    expect(scale.sample(.03,0)).toBeCloseTo(1.275);
+    const changes = Array.from({length:24},()=>scale.sample(.03,0)).filter(v=>v!==undefined);
+    expect(changes).toEqual([1.45]);
     for (let i=0; i<180; i++) expect(scale.sample(.019,0)).toBeUndefined();
-    for (let i=0; i<89; i++) scale.sample(.015,0);
-    expect(scale.sample(.015,0)).toBeCloseTo(1.325);
-    let ratio = 1;
-    for (let i=0; i<900; i++) ratio = scale.sample(.04,0) ?? ratio;
-    expect(ratio).toBeCloseTo(.75);
-    expect(scale.resize('auto',3840,2160,2,8192)).toBeCloseTo(Math.sqrt(2_400_000/(3840*2160)));
+    const recovery = Array.from({length:120},()=>scale.sample(.015,0)).filter(v=>v!==undefined);
+    expect(recovery).toHaveLength(1);
+    expect(recovery[0]).toBeCloseTo(1.475);
+  });
+
+  it('rate-limits Auto in both directions and stays within [0.75, maxDpr]', () => {
+    const scale = new RenderScale();
+    let ratio = scale.resize('auto',1920,1080,2,8192);
+    expect(scale.maxDpr).toBeCloseTo(Math.sqrt(2_400_000/(1920*1080)));
+    for (const dt of [.04,1/60]) {
+      let elapsed = 0;
+      for (let i=0; i<1400; i++) {
+        elapsed += dt;
+        const next = scale.sample(dt,60);
+        if (next === undefined) continue;
+        expect(next).toBeGreaterThanOrEqual(.75);
+        expect(next).toBeLessThanOrEqual(scale.maxDpr);
+        expect(elapsed).toBeGreaterThanOrEqual(dt===.04 ? .45 : 1.24);
+        expect(Math.sign(next-ratio)).toBe(dt===.04 ? -1 : 1);
+        expect(Math.abs(next-ratio)).toBeLessThanOrEqual(.050001);
+        ratio = next;
+        elapsed = 0;
+      }
+      expect(ratio).toBe(dt===.04 ? .75 : scale.maxDpr);
+    }
+  });
+
+  it('keeps the Auto floor on 4K displays, subject only to the hardware limit', () => {
+    const scale = new RenderScale();
+    expect(scale.resize('auto',3840,2160,2,8192)).toBe(.75);
     for (let i=0; i<180; i++) expect(scale.sample(.04,0)).toBeUndefined();
+    expect(scale.resize('auto',7680,2160,2,4096)).toBeCloseTo(4096/7680);
+    for (let i=0; i<180; i++) expect(scale.sample(.015,0)).toBeUndefined();
   });
 
   it('ignores intentional cap delays across mixed display rates and resets partial windows on mode changes', () => {
@@ -122,10 +150,15 @@ describe('drawing buffer budget', () => {
       }
       last = 0;
     }
-    for (let i=0; i<89; i++) scale.sample(.05,60);
-    expect(scale.sample(.05,30)).toBeUndefined();
+    for (let i=0; i<10; i++) expect(scale.sample(.05,60)).toBeUndefined();
+    for (let i=0; i<10; i++) expect(scale.sample(.05,30)).toBeUndefined();
+    scale.resetTiming();
+    for (let i=0; i<10; i++) expect(scale.sample(.05,30)).toBeUndefined();
     scale.resize('auto',800,600,1,4096);
-    for (let i=0; i<89; i++) expect(scale.sample(.05,30)).toBeUndefined();
-    expect(scale.sample(.05,30)).toBeCloseTo(.85);
+    for (let i=0; i<10; i++) expect(scale.sample(.05,30)).toBeUndefined();
+    const changes = Array.from({length:10},()=>scale.sample(.05,30)).filter(v=>v!==undefined);
+    expect(changes).toEqual([.95]);
+    scale.resize('native',800,600,1,4096);
+    for (let i=0; i<180; i++) expect(scale.sample(.05,30)).toBeUndefined();
   });
 });

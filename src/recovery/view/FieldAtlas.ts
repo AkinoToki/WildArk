@@ -1,3 +1,6 @@
+import { ROAD_LINKS, riverX } from '../../world/WorldTerrain';
+import { REGIONS, getRegion, projectPoint, siteRegion, toWorld, type RegionId } from '../../world/WorldRegistry';
+import { localSites, tileRegions } from '../world/RegionalSites';
 import { entrances } from '../sim/floorPlan';
 import { enclosed, studioDoor, templates } from '../sim/studio';
 import { campPorts, builtTiles } from '../sim/architecture';
@@ -6,10 +9,11 @@ import { stations, describe, flat, within, type HomesteadState } from '../sim/ho
 import type { Vec3Like } from '../sim/types';
 
 export const yard = { name: '07 检修院', x: 53.48, y: 0, z: 1.32 };
-export type Destination = Vec3Like & { name: string; key: string };
+export type Destination = Vec3Like & { name: string; key: string; regionId?: RegionId };
 export function destinations(h: HomesteadState): Destination[] {
   const result: Destination[] = [{ ...yard, key: 'yard' }, ...stations.map((s) => ({ ...s, key: s.id }))];
-  for (const port of campPorts(h)) result.push({ ...port.at, key: 'shelter' + port.id, name: port.name });
+  const owners = tileRegions(h.tiles ?? []);
+  for (const port of campPorts(h)) result.push({ ...port.at, regionId: owners.get(port.id - 100), key: 'shelter' + port.id, name: port.name });
   for (const p of h.pieces)
     if (p.at && p.kind === 'lantern') {
       result.push({ ...p.at, name: '风灯 ' + p.id, key: p.kind + p.id });
@@ -21,6 +25,7 @@ export function destinations(h: HomesteadState): Destination[] {
       for (const [i, design] of entrances(home.design).entries())
         result.push({
           ...studioDoor({ design, at: home.at }),
+          regionId: siteRegion(home.at),
           name: templates[home.design.kind] + ' ' + home.id + (i ? ' · 副门 ' + i : ''),
           key: 'studio:' + home.id + (i ? ':' + i : ''),
         });
@@ -76,14 +81,79 @@ function mapArt() {
 }
 const art = mapArt();
 
-export function atlas(h: HomesteadState, feet: Vec3Like, pin: string, overlays='') {
+// A second projection keeps the original survey available to isolated R47 scenes.
+export function surveyPoint(p: {x:number; z:number}, owner: RegionId) {
+  const w = toWorld(owner,p);
+  return { x: 366 + w.x * .4, y: 250 + w.z * .4 };
+}
+
+// The map and the terrain read the same roads and stream centreline.
+const roads = ROAD_LINKS.map(pair => 'M'+pair.map(id=>{
+  const [x,,z] = getRegion(id).anchor;
+  return [366+.4*x,250+.4*z].join(' ');
+}).join('L')).join('');
+const river = 'M'+Array.from({length:121},(_,i)=>
+  [(366+.4*riverX(-600+i*10)).toFixed(1),10+4*i].join(' ')).join('L');
+
+// Aim a sector marker at an accessible approach, not an underground target
+// or the island centre. Coordinates below are local metres in each district.
+const entrancesByRegion: Record<RegionId,[number,number]> = {
+  frostlake:[-22.6,16.7],outpost07:[53.48,1.32],maplevale:[54.6,16.1],
+  highlands:[0,0],quarry04:[53,-3],singularity:[-18,24],whitecove:[107.75,26.2],
+};
+export const sectorPins: Destination[] = REGIONS.map(({id,nameZh})=>{
+  const [x,z]=entrancesByRegion[id];
+  return {x,y:0,z,regionId:id,name:nameZh,key:'sector-'+id};
+});
+
+function worldMap(h: HomesteadState, feet: Vec3Like, region: RegionId, points: Destination[], pin: string, overlays: string) {
+  const hero = surveyPoint(feet, region);
+  const zones = REGIONS.map(s => {
+    const x = 366 + s.anchor[0] * .4, y = 250 + s.anchor[2] * .4;
+    const active = region === s.id;
+    const labelY = y < 250 ? y - s.boundsRadius*.4 - 8 : y + s.boundsRadius*.4 + 18;
+    const marked=pin==='sector-'+s.id;
+    return `<g data-pin="sector-${s.id}"><title>标记${s.nameZh}</title>
+      <circle cx="${x}" cy="${y}" r="${s.boundsRadius*.4}" fill="${active?'#4a6c60':'#39544d'}" fill-opacity=".86" stroke="${marked?'#ffea58':'#789686'}" stroke-width="${marked?3:1}"/>
+      <text x="${x}" y="${labelY}" text-anchor="middle" fill="${active?'#ffea58':'#e6f0eb'}" font-size="12" stroke="#142b2d" stroke-width="3" paint-order="stroke">${s.code.slice(-2)}　${s.nameZh}</text></g>`;
+  }).join('');
+  const pieces = h.pieces.map(({at}) => {
+    if (!at) return '';
+    const {x,y} = surveyPoint(at,siteRegion(at));
+    return `<circle cx="${x}" cy="${y}" r="1.7" fill="#f1cc8c"/>`;
+  }).join('');
+  const pins = points.map(p => {
+    const {x,y} = surveyPoint(p,p.regionId ?? siteRegion(p));
+    const active = p.key === pin;
+    return `<g data-pin="${p.key}" transform="translate(${x} ${y})"><title>${p.name}</title>
+      <circle r="${active?6:4}" fill="${active?'#ffee12':'#68e8cf'}" stroke="#10242b"/>
+      ${active?`<text y="-10" font-size="12" text-anchor="middle" fill="white">${p.name}</text>`:''}</g>`;
+  }).join('');
+  return `<svg class="wa-atlas" role="img" aria-label="七区地图，黄色圆点为当前位置" viewBox="0 0 732 500">
+    <defs><pattern id="wa-grid" x="86" y="10" width="80" height="80" patternUnits="userSpaceOnUse">
+      <path d="M0 80V0H80" fill="none" stroke="#65807a" opacity=".5"/></pattern></defs>
+    <rect width="732" height="500" fill="#20383a"/>
+    <rect x="86" y="10" width="560" height="480" fill="url(#wa-grid)" stroke="#59716b"/>
+    <text x="20" y="28" fill="#bbd1c3">N ↑</text>
+    <path d="M643 477h80" stroke="#afc3b4" stroke-width="3"/><text x="661" y="466" fill="#bbd1c3">200 m</text>
+    <path d="${river}" fill="none" stroke="#478fa4" stroke-width="4" opacity=".84"/>
+    <path d="${roads}" fill="none" stroke="#d7ccab" stroke-width="2" opacity=".72"/>
+    <text x="20" y="487" fill="#bad2ca" font-size="12">点击区名标记路线</text>
+    ${zones}${pieces}${overlays}${pins}
+    <g pointer-events="none" transform="translate(${hero.x} ${hero.y})">
+      <circle r="9" fill="none" stroke="#ffea58"/><circle r="4.8" fill="#ffec18" stroke="#1b262a"/>
+    </g></svg>`;
+}
+
+export function atlas(h: HomesteadState, feet: Vec3Like, pin: string, overlays='', region?: RegionId) {
   const points = destinations(h);
-  const from = campPorts(h).find((p) => within(feet, p.at, 2.75));
-  const habitat = nearestSuccession(h, feet);
+  const local = localSites(h, region);
+  const from = campPorts(local).find((p) => within(feet, p.at, 2.75));
+  const habitat = nearestSuccession(local, feet);
   const camps = points.slice(4);
   const way = (p: Destination) =>
-    `<button data-pin="${p.key}" aria-pressed="${p.key === pin}">${p.key === pin ? '取消标记' : '标记'} · ${Math.round(flat(p, feet))} m</button>`;
-  const map = `<svg class="wa-atlas" role="img" aria-label="高原、检修院和东线地图，黄色圆点为当前位置" viewBox="0 0 732 300">
+    `<button data-pin="${p.key}" aria-pressed="${p.key === pin}">${p.key === pin ? '取消标记' : '标记'} · ${Math.round(flat(projectPoint(p,p.regionId ?? siteRegion(p),region), feet))} m</button>`;
+  const map = region ? worldMap(h, feet, region, points, pin, overlays) : `<svg class="wa-atlas" role="img" aria-label="高原、检修院和东线地图，黄色圆点为当前位置" viewBox="0 0 732 300">
     ${art}
     ${overlays}
     <g fill="#a7dd74" fill-opacity=".22" stroke="#baea8e" stroke-dasharray="3 2">${successionSites(h)

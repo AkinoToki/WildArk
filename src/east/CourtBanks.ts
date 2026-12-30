@@ -1,12 +1,16 @@
 import {SurfacePaint as Paint} from '../visuals/Weathering';
 import {CanyonBatch,rot} from './CanyonBatch';
 
+export const courtBlocks = [
+  [97.5,62,16,16,73],[110,64,7,10,43],[119,70,10,9,73],[135,58,9,10,55],[145,60,12,14,83],
+] as const;
+
 // The back of the aqueduct sits beyond the southern retaining wall.
 // Carry the roof water supply back into the old utility district. These
 // narrow buildings interrupt the gap without closing the bay sightline.
 export function courtBanks(shell:CanyonBatch,details:CanyonBatch,plain:boolean) {
   const steel=0x33404a, stone=0x748085;
-  for(const [x,z,w,d,h] of [[97.5,62,16,16,73],[110,64,7,10,43],[119,70,10,9,73],[135,58,9,10,55],[145,60,12,14,83]]){
+  for(const [x,z,w,d,h] of courtBlocks){
     const front=z-d/2;
     shell.box([x,(h-9)/2,z],[w,h+9,d],plain?0xcdd1d1:steel,rot(),Paint.Steel);
     shell.box([x+w*.21,h+1.12,z],[w*.54,2.24,d*.74],stone);

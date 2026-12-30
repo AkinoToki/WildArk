@@ -137,7 +137,7 @@ export class GardenYard {
     if (this.root.parent !== this.physics.scene) this.physics.scene.add(this.root);
     // The controller can remount either side of a complete physics reset.
     for (const body of this.colliders) {
-      if (this.physics.bodies.includes(body)) this.physics.retireBody(body);
+      if (this.physics.owns(body)) this.physics.retireBody(body);
     }
     this.colliders.length = 0;
     this.collision(BED_X, .098, BED_Z, 1.62, .098, .94, '复苏苗圃 · 苗床');

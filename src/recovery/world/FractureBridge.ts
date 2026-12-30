@@ -1,3 +1,4 @@
+import { inRegion } from '../../world/WorldFrame';
 import { buildDeepMine } from './DeepMine';
 import * as THREE from 'three';
 import type { StimulusPayload } from '../../arts/types';
@@ -41,12 +42,14 @@ export class FractureBridge {
   private readonly pendingReceipts: FractureReceipt[] = [];
   deep?:ReturnType<typeof buildDeepMine>;
   private cave?: CaveBuildResult;
+  private quarry?: CaveBuildResult;
   private mountedWorld?: PhysicsWorld['world'];
   private receiptSeq = 1;
 
   constructor(private readonly physics: PhysicsWorld, private readonly channel?: ShoreChannel) {
     this.dropRoot.name = 'recovery_pending_drops';
     this.physics.scene.add(this.dropRoot);
+    this.physics.frame?.bind('outpost07',this.dropRoot);
   }
 
   /**
@@ -100,16 +103,24 @@ export class FractureBridge {
     // then belong to a freed Rapier world, even though this isn't a reset.
     if (isReset || this.mountedWorld !== this.physics.world) {
       this.mountedWorld = this.physics.world;
+      this.quarry?.dispose();
+      this.quarry=undefined;
       this.cave?.dispose();
       this.cave = undefined;
       this.deep?.dispose();
       this.deep=undefined;
     }
-    this.cave ??= buildShortMineCave(this.physics);
-    this.deep ??= buildDeepMine(this.physics,this.cave.waterTime);
-    this.deep.scale.restore(state);
-    this.deep.annex.circuit.restore(state);
-    this.deep.annex.show(state);
+    // Only 07 owns ore, drops and receipts. The 04 ramp is a separate
+    // entrance shell, with no duplicate resources or simulation ticks.
+    this.cave ??= buildShortMineCave(this.physics, this.physics.frame ? 'service' : 'linked');
+    inRegion(this.physics,'quarry04',()=>{
+      if (this.physics.frame) this.quarry ??= buildShortMineCave(this.physics,'quarry');
+      const deep = this.deep ??= buildDeepMine(this.physics,(this.quarry ?? this.cave!).waterTime);
+      // restore() replaces the sled. It must inherit the 04 owner too.
+      deep.scale.restore(state);
+      deep.annex.circuit.restore(state);
+      deep.annex.show(state);
+    });
 
     // Remap any legacy surface cave_* anchors from earlier S1 saves onto the underground grotto floor
     const legacyAnchorMap: Record<string, string> = {
@@ -140,7 +151,7 @@ export class FractureBridge {
     const entry = this.activeOreBodies.get(veinId);
     if (!entry) return;
     this.bodyToVein.delete(entry.body);
-    if (this.physics.bodies.includes(entry.body)) this.physics.retireBody(entry.body);
+    if (this.physics.owns(entry.body)) this.physics.retireBody(entry.body);
     this.activeOreBodies.delete(veinId);
   }
 
@@ -242,10 +253,13 @@ export class FractureBridge {
     // Use the scene clock once per frame, including in panoramas. Both
     // reaches and every reflection pass must see the same wave phase.
     this.cave.waterTime.value = seconds;
+    if (this.quarry) this.quarry.waterTime.value = seconds;
     this.deep?.focus(view);
     const { x, z } = WORLD_CONFIG.yard.cavePortal;
     const range = 32 + Math.max(0,view.y)*2.5;
-    this.cave.shaft.visible = Math.abs(view.x-x) <= range && Math.abs(view.z-z+13) <= range + 9;
+    const visible = Math.abs(view.x-x) <= range && Math.abs(view.z-z+13) <= range + 9;
+    this.cave.shaft.visible = visible;
+    if (this.quarry) this.quarry.shaft.visible = visible;
   }
 
   public getCaveObjects(): CaveBuildResult | undefined {
@@ -272,6 +286,8 @@ export class FractureBridge {
 
   public dispose(): void {
     this.clearLedgerObjects();
+    this.quarry?.dispose();
+    this.quarry=undefined;
     this.cave?.dispose();
     this.cave = undefined;
     this.deep?.dispose();

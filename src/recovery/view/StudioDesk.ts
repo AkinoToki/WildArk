@@ -337,6 +337,7 @@ export class StudioDesk {
     return [...(this.h.studios ?? []), ...kitRooms(this.h)];
   }
   private visit(s: StudioHouse, edit = false) {
+    if (edit && !this.scene.here(s.at)) return this.notify('请先抵达住宅所在区域');
     this.yard = undefined;
     this.overlay();
     this.original ??= this.draft;
@@ -728,9 +729,9 @@ export class StudioDesk {
                 const id = s.id,
                   legacy = id >= 1000;
                 const near =
-                  flat(this.feet, s.at) <= reach(this.h) &&
+                  this.scene.here(s.at) && flat(this.feet, s.at) <= reach(this.h) &&
                   (inHome(s, this.feet) || Math.abs(this.feet.y - s.at.y) <= (legacy ? 4 : 2));
-                return `<div class="st-home"><img src="${this.stage.thumb(s.design)}" alt=""><div><b>${studioName(s)}</b><small>${flat(this.feet, s.at).toFixed(1)} m　${legacy ? '房屋拼装' : describe(studioCost(s.design))}</small></div>
+                return `<div class="st-home"><img src="${this.stage.thumb(s.design)}" alt=""><div><b>${studioName(s)}</b><small>${flat(this.feet, this.scene.localPoint(s.at)).toFixed(1)} m　${legacy ? '房屋拼装' : describe(studioCost(s.design))}</small></div>
         <div class="st-row">${legacy ? '' : btn('copy:' + id, '套用') + btn('share:' + id, '分享')}${enclosed(s.design) ? btn('visit:' + id, '入室', true, !near) : ''}
         ${legacy ? '' : btn('remove:' + id, this.confirmId === id ? '确认拆除' : '拆除', undefined, !near)}</div></div>`;
               })
@@ -861,6 +862,7 @@ export class StudioDesk {
       }
       case 'remove': {
         const building = s();
+        if (building && !this.scene.here(building.at)) return this.notify('请先抵达住宅所在区域');
         if (building && building.design.floors === 2 && inHome(building, this.feet))
           return this.notify('请先走出二层建筑再拆除');
         if (this.confirmId !== i) {

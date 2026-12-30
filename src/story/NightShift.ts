@@ -7,6 +7,7 @@ import {SecondShift,type CrewHooks} from './SecondShift';
 import type { PlayerController } from '../player/PlayerController';
 import type { RecoveryController } from '../recovery/world/RecoveryController';
 import { StreetEscort,escortPost,type EscortOutcome } from '../escort/StreetEscort';
+import { projectPoint } from '../world/WorldRegistry';
 import { routeReading } from '../ui/FieldRoute';
 import { remember,type Keepsake } from './LastRun';
 import type { Study } from './Study';
@@ -148,8 +149,12 @@ export class NightShift{
       '暖窗已亮。沿铁轨向西约九米，找到候车牌，落地按 F。'+(this.record?.detail?'上次选的饭盒或车把线索、岗位安排都保留了。':'')
     ],[['追踪候车牌',()=>this.track('post')],['重听广播',()=>this.prologue()]]);
   }
+  private get inTown() {
+    const region = this.player.physics?.frame?.region;
+    return !region || region === 'whitecove';
+  }
   private atPost(){
-    return this.hooks.eligible() && this.lit && !this.complete && !this.world.inTrial && this.driver.near(this.player.position);
+    return this.inTown && this.hooks.eligible() && this.lit && !this.complete && !this.world.inTrial && this.driver.near(this.player.position);
   }
   private atSign(){
     if(this.record?.detail)return this.plan(this.record.detail);
@@ -237,7 +242,7 @@ export class NightShift{
     const wasWaiting=h?.waiting,wasFlank=h?.flank,charge=h?.charge;
     const r=this.s.secondRun;
     const parked=this.s.roster?.lamps||(r&&r.stage!=='ready'?r.lamps:this.record?.lamps);
-    const end=this.driver.update(dt,this.player,!formal || !this.lit ? 'hidden':this.complete?'complete':'ready',parked,this.complete&&(this.second.ready||this.rota.unlocked));
+    const end=this.driver.update(dt,this.player,!formal || !this.inTown || !this.lit ? 'hidden':this.complete?'complete':'ready',parked,this.complete&&(this.second.ready||this.rota.unlocked));
     if(h){
       if(h.plan&&h.shattered&&this.s.roster?.route==='crate')this.rota.broke();
       if(end){
@@ -266,6 +271,7 @@ export class NightShift{
     this.lastCue=cue;
   }
   claimsF(){
+    if (!this.inTown) return false;
     if(this.rota.canAnswer())return true;
     if(this.rota.unlocked&&!this.active)return !!this.rota.marketStop||this.rota.atPost;
     return this.complete?this.second.canInteract():!this.active&&this.atPost();}
@@ -279,7 +285,7 @@ export class NightShift{
     const meal=!running && !near && this.pinned && canServe(this.s)
       ? bowls(counter(this.s))&&!this.s.homestead?.neighbors?.fed ? bench : stall : undefined;
     const target=market||meal|| (tail?h.meeting:running?this.driver.cart:escortPost);
-    const {distance,direction}=routeReading(this.player.position,target,yaw);
+    const {distance,direction}=routeReading(this.player.position,projectPoint(target,'whitecove',this.player.physics?.frame?.region),yaw);
     const s=this.driver.status;
     const text=meal?['暖窗开市','留碗 '+bowls(counter(this.s)),(meal===bench?'长椅用餐':'共用早餐摊')+' · '+direction+' '+distance+' m','到达后按 F · J 改道']:market?['暖窗开市','留碗 '+bowls(counter(this.s)),market===stall?'F　共用早餐摊':'F　长椅用餐','开锅 · 分餐 · 补粮']:h ? [
       (h.plan?.last?'收工班 ':h.plan?'轮班 ':'次班 ')+s.wave+'/3','◆'.repeat(s.lamps)+'◇'.repeat(3-s.lamps),

@@ -3,6 +3,8 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import type { ImpactEvent } from '../core/ImpactEvent';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import { meadowHeight } from '../physics/MeadowReactions';
+import type { RegionId } from '../world/WorldRegistry';
+import { inShaft, terrainInterval, sampleWorldHeight } from '../world/WorldTerrain';
 import { vfxMasks } from './VfxMasks';
 import fragmentShader from './GroundDecals.glsl?raw';
 
@@ -17,7 +19,8 @@ const corners = [0, 2, 1, 2, 3, 1];
 class Print {
   readonly center = new THREE.Vector3();
   readonly tilt = new THREE.Quaternion();
-  meadow = false;
+  surface: 'meadow' | 'plateau' | 'deck' = 'deck';
+  region?: RegionId;
   left = 0; right = 0; near = 0; far = 0;
   radius = 0; born = 0; style = 0;
 }
@@ -35,17 +38,19 @@ export class GroundDecals {
   private readonly normal = new THREE.Vector3();
   private readonly rotation = new THREE.Quaternion();
   private world: RAPIER.World;
+  private region?: RegionId;
+  private readonly water = { value: 0 };
   private count = 0;
   private limit = capacity;
   private dirty = false;
 
   constructor(private readonly physics: PhysicsWorld) {
     this.world = physics.world;
-    const { minX, minZ, maxX, maxZ, surfaceY } = physics.waterBounds;
+    const { minX, minZ, maxX, maxZ } = physics.waterBounds;
     const mat = new THREE.ShaderMaterial({
       transparent:true, depthWrite:false, polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-5,
       uniforms: { ...vfxMasks, uTime:this.clock, uLake:{value:new THREE.Vector4(minX,minZ,maxX,maxZ)},
-        uWater:{value:surfaceY} },
+        uWater:this.water },
       vertexShader: `
         attribute vec3 stamp;
         varying vec3 worldPoint, mark;
@@ -76,6 +81,8 @@ export class GroundDecals {
 
   reset() {
     this.world = this.physics.world;
+    this.region = undefined;
+    this.water.value = this.physics.waterBounds.surfaceY;
     this.count = this.clock.value = 0;
     this.mesh.visible = this.dirty = false;
     this.geometry.setDrawRange(0,0);
@@ -117,9 +124,10 @@ export class GroundDecals {
     // HighlandTerrain registers the flat box and the verge mesh on one body.
     const meadow = owner && owner.body.numColliders() === 2 &&
       owner.body.collider(1).shapeType() === RAPIER.ShapeType.TriMesh;
+    const plateau = owner?.streamedTerrain && owner.collider.handle===col.handle;
     // Only the actual top face is represented by a box footprint. Never
     // paint a rolled wall or the underside using the deck's XZ extents.
-    if (!meadow) {
+    if (!meadow && !plateau) {
       if (col.shapeType() !== RAPIER.ShapeType.Cuboid) return;
       this.rotation.copy(col.rotation()).invert();
       if (this.normal.copy(hit.normal).applyQuaternion(this.rotation).y < .99) return;
@@ -127,11 +135,22 @@ export class GroundDecals {
     if (this.count === this.limit) this.remove(0);
     const m = this.pool[this.count++];
     m.center.copy(center);
-    m.meadow = !!meadow;
+    m.surface = plateau ? 'plateau' : meadow ? 'meadow' : 'deck';
+    m.region = this.physics.frame?.region;
     m.style = style;
     m.born = this.clock.value;
     const r = m.radius = Math.min(maxRadius,size);
-    if (meadow) {
+    if (plateau) {
+      // Store these in global metres so a print across a region boundary
+      // follows the terrain when the next frame rebases the camera.
+      const offset=this.physics.frame?.origin;
+      m.center.x += offset?.x ?? 0;
+      m.center.z += offset?.z ?? 0;
+      m.left = Math.max(-700,terrainInterval(m.center.x-r,'x')[0]);
+      m.near = Math.max(-600,terrainInterval(m.center.z-r,'z')[0]);
+      m.right = Math.min(700,m.center.x+r);
+      m.far = Math.min(600,m.center.z+r);
+    } else if (meadow) {
       m.left = Math.max(-50,Math.floor((p.x-r)/2)*2);
       m.near = Math.max(-50,Math.floor((p.z-r)/2)*2);
       m.right = Math.min(50,p.x+r);
@@ -150,6 +169,12 @@ export class GroundDecals {
 
   update(dt: number) {
     if (this.world !== this.physics.world) this.reset();
+    const frame=this.physics.frame;
+    if (this.region!==frame?.region) {
+      this.region=frame?.region;
+      this.water.value=this.region && this.region!=='frostlake' ? -1e4 : this.physics.waterBounds.surfaceY;
+      this.dirty=true;
+    }
     this.clock.value += dt;
     for (let i=this.count-1; i>=0; i--) {
       const m = this.pool[i];
@@ -161,21 +186,29 @@ export class GroundDecals {
     let k = 0;
     for (let i=0; i<this.count; i++) {
       const m = this.pool[i];
-      // Reproduce the terrain triangles exactly, including their diagonal.
-      const dx = m.meadow ? 2 : m.right-m.left, dz = m.meadow ? 2 : m.far-m.near;
-      const cols = m.meadow ? Math.ceil((m.right-m.left)/2) : 1;
-      const rows = m.meadow ? Math.ceil((m.far-m.near)/2) : 1;
-      for (let x=0; x<cols; x++) for (let z=0; z<rows; z++) {
-        for (const c of corners) {
-          let u = m.left+(x+(c&1))*dx, v = m.near+(z+(c>>1))*dz;
-          if (m.meadow) {
-            p.set(u,meadowHeight(u,v),v);
-            u -= m.center.x;
-            v -= m.center.z;
-          } else p.set(u,0,v).applyQuaternion(m.tilt).add(m.center);
-          data[k++]=p.x; data[k++]=p.y+.014; data[k++]=p.z;
-          data[k++]=u/m.radius; data[k++]=v/m.radius;
-          data[k++]=m.style; data[k++]=m.born; data[k++]=duration[m.style];
+      const terrain = m.surface==='plateau';
+      if (!terrain && m.region!==this.region) continue;
+      // Reproduce each cell with its real pitch and diagonal. Skip the
+      // shaft cells even if just the edge of the brush reaches the lip.
+      let dx:number, dz:number;
+      for (let x=m.left; x<m.right; x=m.surface==='deck' ? m.right : x+dx) {
+        dx=terrain ? terrainInterval(x,'x')[1] : m.surface==='meadow' ? 2 : m.right-m.left;
+        for (let z=m.near; z<m.far; z=m.surface==='deck' ? m.far : z+dz) {
+          dz=terrain ? terrainInterval(z,'z')[1] : m.surface==='meadow' ? 2 : m.far-m.near;
+          if (terrain && inShaft(x+dx*.5,z+dz*.5)) continue;
+          for (const c of corners) {
+            let u=x+(c&1)*dx, v=z+(c>>1)*dz;
+            if (m.surface==='deck') p.set(u,0,v).applyQuaternion(m.tilt).add(m.center);
+            else {
+              if (terrain) p.set(u-(frame?.origin.x??0),sampleWorldHeight(u,v),v-(frame?.origin.z??0));
+              else p.set(u,meadowHeight(u,v),v);
+              u -= m.center.x;
+              v -= m.center.z;
+            }
+            data[k++]=p.x; data[k++]=p.y+.014; data[k++]=p.z;
+            data[k++]=u/m.radius; data[k++]=v/m.radius;
+            data[k++]=m.style; data[k++]=m.born; data[k++]=duration[m.style];
+          }
         }
       }
     }

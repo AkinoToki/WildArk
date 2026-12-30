@@ -167,7 +167,9 @@ export class FactoryYard {
     const grid = new THREE.GridHelper(WIDTH, WIDTH, 0x94a3b8, 0x475569);
     grid.position.set(origin.x + WIDTH / 2, FLOOR, origin.z + HEIGHT / 2);
     grid.scale.z = HEIGHT / WIDTH;
-    this.root.add(grid);
+    // The editor already supplies an explicit construction grid.
+    // Avoid a second set of sub-pixel lines at ground level.
+    if (!this.physics.frame) this.root.add(grid);
 
     // Yellow hazard border bars on North & South
     for (const dz of [0, HEIGHT]) {

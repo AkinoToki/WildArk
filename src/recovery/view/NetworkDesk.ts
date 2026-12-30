@@ -33,6 +33,8 @@ import {
 import { hasGear } from '../sim/gear';
 import { describe, flat, goods, recipes, stations, supplies, type Cargo, type Supply } from '../sim/homestead';
 import { TICK_MS, type RecoverySnapshot, type Vec3Like } from '../sim/types';
+import type { RegionId } from '../../world/WorldRegistry';
+import { portFeet } from '../world/RegionalSites';
 import { loadoutArt } from './LoadoutArt';
 import { renderNetworkMap } from './NetworkMap';
 import './networkDesk.css';
@@ -46,6 +48,7 @@ interface NetworkView {
   ports: NetworkPort[];
   routes: SupplyRoute[];
   closest: NetworkPort;
+  atPort: ReturnType<typeof portFeet>;
 }
 
 const icon = (path: string) =>
@@ -146,7 +149,7 @@ function buildHint(v: NetworkView, port: NetworkPort) {
 }
 
 function stockPage(v: NetworkView, port: NetworkPort, item: Supply, amount: number) {
-  const near = accessPort(port, v.feet);
+  const near = accessPort(port, v.atPort(port));
   const out = port.kind === 'output';
   const mill = port.kind === 'mill';
   const request = v.routes.find((r) => r.auto && r.to === port.id && r.item === item);
@@ -172,8 +175,8 @@ function stockPage(v: NetworkView, port: NetworkPort, item: Supply, amount: numb
       ${portMenu(v, 'port', port.id)}
       ${
         near || out
-          ? `<button data-net="pin" title="导航至${port.name}">${pin} ${distance(port, v.feet)} m</button>`
-          : `<span>${distance(port, v.feet)} m</span>`
+          ? `<button data-net="pin" title="导航至${port.name}">${pin} ${distance(port, v.atPort(port))} m</button>`
+          : `<span>${distance(port, v.atPort(port))} m</span>`
       }
     </div>
     <div class="nw-status">
@@ -543,20 +546,21 @@ export class NetworkDesk {
     this.root = undefined;
   }
 
-  render(panel: HTMLElement, s: RecoverySnapshot, feet: Vec3Like, trial: boolean | 'lines' | 'rescue' = false): void {
+  render(panel: HTMLElement, s: RecoverySnapshot, feet: Vec3Like, trial: boolean | 'lines' | 'rescue' = false, region?: RegionId): void {
     const ports = distributionPorts(s);
     if (!ports.length) {
       panel.textContent = '请先进入营地再规划物流。';
       return;
     }
     const routes = s.homestead?.distribution?.routes ?? [];
+    const atPort = portFeet(s.homestead!, feet, region);
     const closest = ports
       .filter((p) => p.kind === 'store')
       .sort(
-        (a, b) => Number(accessPort(b, feet)) - Number(accessPort(a, feet)) || flat(a.at, feet) - flat(b.at, feet),
+        (a, b) => Number(accessPort(b, atPort(b))) - Number(accessPort(a, atPort(a))) || flat(a.at, atPort(a)) - flat(b.at, atPort(b)),
       )[0];
     if (!this.followed(s)) this.tracking = undefined;
-    this.view = { s, feet, ports, routes, closest };
+    this.view = { s, feet, ports, routes, closest, atPort };
     this.selectPort(this.port);
     if (!this.page) {
       this.page = routes.length ? 'plan' : 'storage';
@@ -952,7 +956,7 @@ export class NetworkDesk {
         break;
       case 'deposit':
       case 'withdraw':
-        return this.result(moveStock(v.s, v.feet, this.port.id, this.item, this.quantity, action === 'deposit'));
+        return this.result(moveStock(v.s, v.atPort(this.port), this.port.id, this.item, this.quantity, action === 'deposit'));
       case 'relieve': {
         const route = v.routes.find((r) => r.id === id);
         const diagnosis = route && routeDiagnosis(v.s, route);

@@ -1,5 +1,7 @@
 import { trailGuide, WhaleTrail } from '../east/WhaleTrail';
-import { eastGuide, Letters } from '../east/Letters';
+import { landmarkRegion } from './Compass';
+import { projectPoint, type RegionId } from '../world/WorldRegistry';
+import { eastGuide, eastStart, Letters } from '../east/Letters';
 import { beacons, type HighlandTrials } from '../sandbox/HighlandTrials';
 import { stations, type LakeTrial } from '../sandbox/LakeTrial';
 import { LAKE } from '../sandbox/LakePlan';
@@ -18,6 +20,7 @@ export const stops = {
 export type Stop = keyof typeof stops;
 export type Tracking = Stop | 'auto' | 'free';
 export interface RouteState {
+  regionId?: RegionId;
   activeStop?:Stop;
   trials: Pick<HighlandTrials,'rift'|'lake'|'tower'|'rotorStopped'|'wallBroken'|'riftReady'|'guardsLeft'|'atConsole'|'onRoof'>;
   lake: Pick<LakeTrial,'solutions'|'nearLake'|'atConsole'|'count'>;
@@ -55,6 +58,20 @@ function nearestRelay(state: RouteState['lake'], feet:Point) {
 
 /** Read only. The trial, physics and encounter decide completion independently of the route. */
 export function waypoint(stop:Stop, state:RouteState, feet:Point): Waypoint {
+  const result = localWaypoint(stop, state, feet);
+  const current = state.regionId;
+  if (!current || result.local || (result.done && result.point === feet)) return result;
+  const owner = stop === 'garden' && !state.recovery?.done ? 'outpost07'
+    : stop === 'recovery' && result.code === '04' ? 'quarry04'
+    : landmarkRegion(stop, result.point);
+  if (!owner || current === owner) return result;
+  if (stop === 'east' || stop === 'passage') {
+    return { ...result, point: projectPoint(eastStart, owner, current), tip: '先前往白汀湾旧城南路' };
+  }
+  return { ...result, point: projectPoint(result.point, owner, current) };
+}
+
+function localWaypoint(stop:Stop, state:RouteState, feet:Point): Waypoint {
   const {trials:t, lake} = state;
   const [code,name] = stops[stop];
   const target = (point:Point,tip:string,done=false,tag:string=code) => ({stop,point,tip,done,code:tag,name});
@@ -86,12 +103,12 @@ export function waypoint(stop:Stop, state:RouteState, feet:Point): Waypoint {
     case 'recovery': {
       const rec = state.recovery;
       if (!rec) return target({ x: 52.8, y: 0, z: 5.8 }, '前往 07 号站检修院与短矿硐');
-      if(feet.x>60 && feet.y< -3) return {...target(rec.point,rec.tip,rec.done,'04'),name:rec.stageLabel};
+      if((!state.regionId || state.regionId==='quarry04') && feet.x>60 && feet.y< -3) return {...target(rec.point,rec.tip,rec.done,'04'),name:rec.stageLabel};
       return target(rec.point, rec.tip, rec.done);
     }
     case 'lake': {
       if (t.lake) return target(LAKE.hub,'南岸栈桥已连通',true);
-      const relay = nearestRelay(lake,feet);
+      const relay = nearestRelay(lake,state.regionId ? projectPoint(feet,state.regionId,'frostlake') : feet);
       return relay ? target(relay,lake.nearLake ? relay.hint : '前往南岸，试着冻住浮环内的水')
         : target(LAKE.hub,lake.atConsole ? '按 F 启动湖心信标' : '前往湖心信标旁落地');
     }
@@ -130,7 +147,7 @@ export function chooseRoute(mode:Tracking, region: Stop | null, state:RouteState
     const pinned = waypoint(mode,state,feet);
     if (!pinned.done) return pinned;
   }
-  if (feet.x>45 && state.east && !state.east.complete) return waypoint('east',state,feet);
+  if ((!state.regionId || state.regionId==='whitecove') && feet.x>45 && state.east && !state.east.complete) return waypoint('east',state,feet);
   if (region) {
     const local = waypoint(region,state,feet);
     if (!local.done) return local;

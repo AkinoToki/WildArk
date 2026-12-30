@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
-import type { PhysicsWorld } from '../physics/PhysicsWorld';
+import type { PhysicsWorld, SandboxBody } from '../physics/PhysicsWorld';
 import type { ProceduralMaterialSet } from '../visuals/ProceduralMaterials';
 import { weatherSurface, SurfacePaint } from '../visuals/Weathering';
 import { fieldWeather } from '../visuals/WeatherGround';
@@ -111,11 +111,13 @@ class Facets {
 
 // Weld the repeated vertices of the painted triangles. The ramps and the exposed
 // climbing faces share their edge with the walkable crown, even at a switchback.
-function attachTerrain(physics:PhysicsWorld, batch:Facets) {
+function attachTerrain(physics:PhysicsWorld, batch:Facets, foundation?:SandboxBody) {
   const vertices:number[]=[], indices:number[]=[];
   const ids=new Map<string,number>();
   const origin=new THREE.Vector3(170,-1,-24);
   for (let i=0;i<batch.pos.length;i+=3) {
+    // Suspended shards bob in the vertex shader and cannot provide a floor.
+    if (batch.phases[i/3]) continue;
     const [x,y,z]=batch.pos.slice(i,i+3);
     const key=[x,y,z].join(',');
     let id=ids.get(key);
@@ -126,11 +128,12 @@ function attachTerrain(physics:PhysicsWorld, batch:Facets) {
     }
     indices.push(id);
   }
-  const base=physics.addStaticBox(origin,new THREE.Vector3(.5,.5,.5),new THREE.Group(),'逐云台地',['ClimbableWall']);
+  const base=foundation ?? physics.addStaticBox(origin,new THREE.Vector3(.5,.5,.5),new THREE.Group(),'逐云台地',['ClimbableWall']);
   const desc=RAPIER.ColliderDesc.trimesh(new Float32Array(vertices),new Uint32Array(indices),
     RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES).setFriction(base.collider.friction());
   const surface=physics.world.createCollider(desc,base.body);
   physics.bodyByHandle.set(surface.handle,base);
+  return base;
 }
 
 // Leave the walkable faces welded. Split a few exposed shoulders into
@@ -274,7 +277,7 @@ export function buildCloudSteps(group:THREE.Group,physics:PhysicsWorld,_mats:Pro
   shelf(land,153,10,-41,4,5,12,-1.2);
   shelf(land,146,5,-34,4,2,6,.6);
   shelf(land,175,7,-44,9,3,9,-.6);
-  attachTerrain(physics,land);
+  const foundation=attachTerrain(physics,land);
   const terrainEnd=land.pos.length;
   for(const [a,b,foot] of skirts)flake(land,a,b,foot,false,cuts);
   land.finish(group,'逐云台地 · 草甸与悬崖');
@@ -342,6 +345,7 @@ export function buildCloudSteps(group:THREE.Group,physics:PhysicsWorld,_mats:Pro
   arch(172,20,-57,15,-.18,.19);
   arch(172,20,-77,8,.12,-.25);
   arch(211,21,-22,23,.34,-1.24);
+  if(physics.frame) attachTerrain(physics,sky,foundation);
   sky.finish(group,'逐云台地 · 断环群峰').castShadow=false;
   return makeCloudAir(group,rand);
 }

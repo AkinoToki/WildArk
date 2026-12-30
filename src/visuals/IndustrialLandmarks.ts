@@ -93,7 +93,7 @@ export class IndustrialLandmarks {
   private readonly glass: THREE.MeshStandardMaterial;
   private readonly lens = new THREE.MeshStandardMaterial({ color: 0xfa3553, emissive: 0xff1e42 });
   private readonly casingPalette = new Map<THREE.MeshStandardMaterial, THREE.Color>();
-  private readonly reticle = new THREE.Group();
+  readonly reticle = new THREE.Group();
   private lastHp = Infinity;
   private impact = 0;
 

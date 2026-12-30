@@ -52,7 +52,7 @@ export class ShoreChannel {
 
   mount(h?: HomesteadState) {
     for (const body of [this.gate,this.weight]) {
-      if (body && this.physics.bodies.includes(body)) this.physics.retireBody(body);
+      if (body && this.physics.owns(body)) this.physics.retireBody(body);
     }
     this.pending = this.gate = this.weight = undefined;
     this.site = mouths.find(m => vacant(h,m,half.x,half.z)) ?? mouths[mouths.length-1];

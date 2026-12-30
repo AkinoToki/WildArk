@@ -44,6 +44,11 @@ export class AstraHud {
   }
 
   update(encounter: AstraEncounter, player: PlayerController, time: number, direct: boolean, unlocked = false, asAstra = false) {
+    if (player.physics.frame && player.physics.frame.region!=='singularity') {
+      this.anchor.visible=false;
+      this.tip.hidden=true;
+      return;
+    }
     const available = !encounter.unit && !encounter.pending;
     const retry = canRetryAstra(encounter, player, direct);
     this.showAnchor(available || !!encounter.unit?.state.destroyed, time);

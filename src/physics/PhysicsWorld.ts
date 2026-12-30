@@ -1,3 +1,4 @@
+import { LAKE_BOUNDS } from '../sandbox/LakePlan';
 import { VineCord } from '../visuals/VineCord';
 import { VineLadderView } from '../visuals/VineLadder';
 import { FieldPlates } from '../visuals/FieldPlates';
@@ -5,6 +6,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import chemistryRulesData from '../../data/chemistry_rules.json';
 import { hitsShield } from '../combat/EnemyAI';
+import { tintZone06Mesh } from '../combat/Zone06EnemyVisualRegistry';
 import { calculateImpactDamage, canCombatUnitAct, resolveStimulus } from '../arts/ChemistryEngine';
 import type { PhaseId, SandboxEntityState, StimulusPayload, WorldTrait } from '../arts/types';
 import { createArcPulse, releaseArcPulse, updateArcPulse } from '../visuals/ArcPulse';
@@ -28,6 +30,8 @@ export interface SandboxBody {
   isDynamic: boolean;
   /** An inert, fixed collider drawn by its parent batch. */
   staticShell?: boolean;
+  /** Primary collider is the streamed height field. Other parts are tree trunks. */
+  streamedTerrain?: boolean;
   /** Walk up to a counter for F. Jumping onto its wall still permits climbing. */
   noGroundGrab?: boolean;
   baseColor: THREE.Color;
@@ -125,6 +129,11 @@ export interface SandboxEventCallbacks {
 }
 
 export class PhysicsWorld {
+  public frame?: import('../world/WorldFrame').WorldFrame;
+
+  /** Includes parked actors, without exposing them to the local combat loop. */
+  owns(sb: SandboxBody) { return this.bodyByHandle.get(sb.collider.handle) === sb || this.bodies.includes(sb); }
+
   public world!: RAPIER.World;
   public readonly scene: THREE.Scene;
   public readonly callbacks: SandboxEventCallbacks;
@@ -145,7 +154,7 @@ export class PhysicsWorld {
   public particleLimit = 640;
   private readonly spareParticles: ParticleBurst[] = [];
 
-  public readonly waterBounds = { minX: -40, maxX: -12, minZ: -18, maxZ: 14, surfaceY: 0.15 };
+  public readonly waterBounds = { ...LAKE_BOUNDS };
   public readonly meadow: MeadowReactions;
   public readonly climate: FieldClimate;
   /** Only a live gravity well supplies this optional quick-cast interaction. */
@@ -172,6 +181,7 @@ export class PhysicsWorld {
   }
 
   public clearDynamicWorld(): void {
+    this.frame?.beforeReset();
     this.planGroundBrace = undefined;
     for (const b of this.bodies) {
       this.scene.remove(b.mesh);
@@ -301,6 +311,19 @@ export class PhysicsWorld {
     return this.registerBody(body, collider, mesh, label, traits, true, mass, weightTier);
   }
 
+  /** ChunkStreamer owns these inert surfaces. Resolve casts against them, but
+   * never tick them as chemistry actors or serialize them as area objects. */
+  public addTerrain(pos: THREE.Vector3, shape: RAPIER.ColliderDesc): SandboxBody {
+    const body = this.world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(pos.x, pos.y, pos.z));
+    const collider = this.world.createCollider(
+      shape.setFriction(RULES.sandbox.defaultFriction).setRestitution(.08), body);
+    const proxy = new THREE.Group();
+    proxy.position.copy(pos);
+    const surface = this.registerBody(body, collider, proxy, '白汀高原地表', [], false, 0, 5, false, false);
+    surface.streamedTerrain = true;
+    return surface;
+  }
+
   private registerBody(
     body: RAPIER.RigidBody,
     collider: RAPIER.Collider,
@@ -310,7 +333,8 @@ export class PhysicsWorld {
     isDynamic: boolean,
     mass: number,
     weightTier: number,
-    simulate = true
+    simulate = true,
+    track = true
   ): SandboxBody {
     const id = `sb_${this.nextId++}`;
     let baseColor = new THREE.Color('#cbd5e1');
@@ -353,7 +377,7 @@ export class PhysicsWorld {
       },
     };
     if (!simulate) sb.staticShell=true;
-    this.bodies.push(sb);
+    if (track) { this.bodies.push(sb); this.frame?.register(sb); }
     this.bodyByHandle.set(collider.handle, sb);
     return sb;
   }
@@ -382,6 +406,7 @@ export class PhysicsWorld {
   }
 
   public isInWater(pos: THREE.Vector3): boolean {
+    if (this.frame && this.frame.region !== 'frostlake') return false;
     const w = this.waterBounds;
     return pos.y >= w.surfaceY - 2.2 && pos.x >= w.minX && pos.x <= w.maxX && pos.z >= w.minZ && pos.z <= w.maxZ && pos.y <= w.surfaceY + 0.35;
   }
@@ -889,7 +914,10 @@ export class PhysicsWorld {
     this.scene.remove(sb.mesh);
     if (sb.stasisArrow) this.scene.remove(sb.stasisArrow);
     if (sb.stasisCage) this.scene.remove(sb.stasisCage);
-    this.bodyByHandle.delete(sb.collider.handle);
+    this.frame?.forget(sb);
+    for (let i = 0; i < sb.body.numColliders(); ++i) {
+      this.bodyByHandle.delete(sb.body.collider(i).handle);
+    }
     try {
       this.world.removeRigidBody(sb.body);
     } catch {
@@ -924,9 +952,10 @@ export class PhysicsWorld {
     return new THREE.Vector3(t.x, t.y, t.z);
   }
 
-  private setMeshColor(obj: THREE.Object3D, hex: number): void {
+  private setMeshColor(obj: THREE.Object3D, hex: number, restore = false): void {
     obj.traverse((child) => {
-      if (child instanceof THREE.Mesh && child.material instanceof THREE.MeshStandardMaterial) {
+      if (!(child instanceof THREE.Mesh) || tintZone06Mesh(child, restore ? undefined : hex)) return;
+      if (child.material instanceof THREE.MeshStandardMaterial) {
         child.material.color.setHex(hex);
       }
     });
@@ -1059,7 +1088,7 @@ export class PhysicsWorld {
         // danger markings legible behind the green instead of flooding them.
         this.setMeshColor(sb.mesh, sb.state.traits.has('CombatUnit') ? 0xb6e3cf : 0x34d399);
       } else if (!sb.state.volatileArmed && !sb.state.isScorched && sb.state.traits.has('CombatUnit')) {
-        this.setMeshColor(sb.mesh, sb.baseColor.getHex());
+        this.setMeshColor(sb.mesh, sb.baseColor.getHex(), true);
       }
 
       if (sb.isDynamic && !sb.state.isStasis) {

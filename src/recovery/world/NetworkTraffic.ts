@@ -1,3 +1,5 @@
+import { projectPoint, siteRegion } from '../../world/WorldRegistry';
+import { flightOrigin, flightPort, tileRegions } from './RegionalSites';
 import * as T from 'three';
 import type { PhysicsWorld } from '../../physics/PhysicsWorld';
 import { cargoPaint, Finish, PaintedParts } from '../../visuals/CargoCase';
@@ -172,7 +174,7 @@ export class NetworkTraffic {
   private revision = -1;
   private time = 0;
 
-  constructor(physics: PhysicsWorld) {
+  constructor(private readonly physics: PhysicsWorld) {
     this.root.name = 'network_traffic';
     this.root.visible = false;
     physics.scene.add(this.root);
@@ -195,11 +197,20 @@ export class NetworkTraffic {
       this.root.visible = false;
       return;
     }
+    const region = this.physics.frame?.region;
+    if (region) {
+      flightOrigin(this.root,region);
+      feet = projectPoint(feet,region,'whitecove');
+    }
     // The factory graph is only needed during flights. All couriers share one
     // port lookup between simulation ticks, including while menus are open.
     if (active && (!this.ports.size || this.tick !== s.header.tick || this.revision !== s.header.revision)) {
       this.ports.clear();
-      for (const port of distributionPorts(s)) this.ports.set(port.id, port);
+      const tiles = region && tileRegions(h.tiles ?? []);
+      for (const port of distributionPorts(s)) {
+        if (tiles) port.at = flightPort(port, tiles);
+        this.ports.set(port.id, port);
+      }
       this.tick = s.header.tick;
       this.revision = s.header.revision;
     }
@@ -213,8 +224,11 @@ export class NetworkTraffic {
       if (!route.flight || fleet.hull.count >= convoyLimit) continue;
       const a = this.ports.get(route.from), b = this.ports.get(route.to);
       if (!a || !b) continue;
-      this.fly(fleet, route, route.flight, a.at, b.at, dt);
-      if (route === followed) this.trace(route, route.flight, a.at, b.at);
+      const path = region && route.via.length ? {
+        ...route, via: route.via.map(p => projectPoint({...p,y:0},siteRegion(p),'whitecove')),
+      } : route;
+      this.fly(fleet, path, route.flight, a.at, b.at, dt);
+      if (route === followed) this.trace(path, route.flight, a.at, b.at);
       this.signals.set(a, (this.signals.get(a) ?? 0) | sending);
       this.signals.set(b, (this.signals.get(b) ?? 0) | receiving);
     }
@@ -229,10 +243,12 @@ export class NetworkTraffic {
     for (const { kind, at, id } of h.pieces) {
       if (kind !== 'warehouse' || !at) continue;
       const stock = net.stores['store:' + id];
-      if (!stock || Math.hypot(at.x - feet.x, at.z - feet.z) > 60) continue;
+      if (!stock) continue;
+      const position = region ? projectPoint(at,siteRegion(at),'whitecove') : at;
+      if (Math.hypot(position.x - feet.x, position.z - feet.z) > 60) continue;
       const item = supplies.reduce((a, b) => (stock[a] ?? 0) >= (stock[b] ?? 0) ? a : b);
       if (!stock[item]) continue;
-      this.part.position.copy(at);
+      this.part.position.copy(position);
       this.part.position.y += warehouseDeck;
       this.part.rotation.set(0, at.turn * Math.PI / 2, 0);
       this.part.scale.setScalar(1);

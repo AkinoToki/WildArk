@@ -68,11 +68,12 @@ export class HighlandHud {
       return;
     }
     const feet = player.position;
-    const hint = highlandHint(trials,feet);
-    const region = state.lake.nearLake && !trials.lake ? 'lake' :
+    const hint = !state.regionId || state.regionId === 'highlands' ? highlandHint(trials,feet) : null;
+    const atLake = !state.regionId || state.regionId === 'frostlake';
+    const region = atLake && state.lake.nearLake && !trials.lake ? 'lake' :
       hint?.zone==='Z-01' ? 'golf' : hint ? 'tower' : null;
     // Armed consoles always take priority, even while exploring without a pin.
-    const mode = hint?.activate || (state.lake.atConsole && state.lake.count===3 && !trials.lake)
+    const mode = hint?.activate || (atLake && state.lake.atConsole && state.lake.count===3 && !trials.lake)
       ? 'auto' : tracking;
     const route = chooseRoute(mode,region,state,feet);
     this.activeStop=route?.stop;

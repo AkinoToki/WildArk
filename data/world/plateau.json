@@ -1,0 +1,16 @@
+{
+  "terraceMetres": 3.6,
+  "baseMetres": 10,
+  "folds": [
+    { "amplitude": 4.2, "x": 0.020, "z": 0.012, "phase": 0 },
+    { "amplitude": 3.4, "x": -0.011, "z": 0.022, "phase": 1.57 },
+    { "amplitude": 1.5, "x": 0.029, "z": 0.021, "phase": 0 }
+  ],
+  "palette": {
+    "meadow": "#88a477",
+    "crest": "#a5b283",
+    "rock": "#858e90",
+    "gravel": "#bcb69b",
+    "road": "#bdb891"
+  }
+}

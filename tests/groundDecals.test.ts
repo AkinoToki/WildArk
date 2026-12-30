@@ -6,6 +6,10 @@ import { buildMeadow, meadowHeight } from '../src/visuals/HighlandTerrain';
 import type { ProceduralMaterialSet } from '../src/visuals/ProceduralMaterials';
 import { vfxMasks } from '../src/visuals/VfxMasks';
 import type { ImpactEvent } from '../src/core/ImpactEvent';
+import { ChunkStreamer } from '../src/world/ChunkStreamer';
+import { WorldFrame } from '../src/world/WorldFrame';
+import { toLocal, toWorld } from '../src/world/WorldRegistry';
+import { worldHeight } from '../src/world/WorldTerrain';
 
 const V = THREE.Vector3;
 let physics: PhysicsWorld;
@@ -70,6 +74,37 @@ describe('ground traces', () => {
       expect(mid.y).toBeCloseTo(meadowHeight(mid.x,mid.z)+.014,5);
     }
   });
+
+  it('keeps streamed marks on the same triangles after a rebase and clips at the open shaft', () => {
+    const chunks=new ChunkStreamer(physics.scene,physics);
+    const frame=new WorldFrame(physics,(p,o)=>chunks.update(p,o));
+    try {
+      const ridge=new V(-6,meadowHeight(-6,-2),-2);
+      const global=toWorld('highlands',ridge);
+      frame.enter('highlands',ridge);
+      decals.star(ridge,3);
+      for (const id of ['highlands','frostlake'] as const) {
+        frame.enter(id,toLocal(id,global));
+        decals.update(.1);
+        const { position, uv }=mesh.geometry.attributes;
+        expect(mesh.geometry.drawRange.count).toBeGreaterThan(6);
+        for(let i=0;i<mesh.geometry.drawRange.count;i++) {
+          const v=toWorld(id,new V().fromBufferAttribute(position,i));
+          expect(v.y).toBeCloseTo(worldHeight(v.x,v.z)+.014,5);
+          expect(v.x-global.x).toBeCloseTo(uv.getX(i)*3,5);
+          expect(v.z-global.z).toBeCloseTo(uv.getY(i)*3,5);
+        }
+      }
+      decals.reset();
+      const lip=new V(49.99,0,-10);
+      frame.enter('quarry04',lip);
+      decals.emit(cast(lip));
+      decals.update(.1);
+      const {position}=mesh.geometry.attributes;
+      expect(mesh.geometry.drawRange.count).toBeGreaterThan(0);
+      for(let i=0;i<mesh.geometry.drawRange.count;i++) expect(position.getX(i)).toBeLessThanOrEqual(50);
+    } finally { chunks.dispose(); }
+  }, 30000);
 
   it('skips empty space, water, walls, airborne hits, soft landings and unrelated events', () => {
     floor();

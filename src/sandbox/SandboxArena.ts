@@ -1,4 +1,6 @@
+import { inRegion } from '../world/WorldFrame';
 import { ActionTimeline, track } from '../combat/ActionTimeline';
+import { Zone06EnemyVisualRegistry } from '../combat/Zone06EnemyVisualRegistry';
 import { LAKE } from './LakePlan';
 import { buildSpurWalls } from './SpurWalls';
 import { buildBrittleWall, buildRangeStone } from '../visuals/RangeStone';
@@ -54,6 +56,7 @@ export class SandboxArena {
 
   private turretPos = new THREE.Vector3(-26, 2.2, 26);
   private turretBody?: SandboxBody;
+  private readonly turretMesh: THREE.Group;
   private readonly industry: IndustrialLandmarks;
   private readonly lakeBank: THREE.Group;
   private readonly landingPad: THREE.Group;
@@ -73,6 +76,8 @@ export class SandboxArena {
     this.bowling = new BowlingTrial(physics);
     this.mats = mats;
     this.industry = new IndustrialLandmarks(mats);
+    this.turretMesh = Zone06EnemyVisualRegistry.forWorld(physics)
+      .mount('keystone_prism', this.industry.turret, this.industry.reticle);
     this.landingPad = buildLandingPad(mats);
     this.lineLights = buildLineLights(mats.nightWindowWarm);
     this.lakeBank = buildLakeBank(physics.waterBounds);
@@ -90,16 +95,26 @@ export class SandboxArena {
     this.turretBody = undefined;
     this.turretClock.clearWindows();
 
-    this.buildBaseMeadowAndWindingRoad();
-    this.buildZone1GolfAndBlast();
-    this.buildZone2FrostLakeIsland();
-    this.buildZone3IceBowlingSlope();
-    this.buildZone4OutpostTowerAndWindmill();
-    this.buildZone5CombatAndTurret();
-    this.buildSkyAerieAndSpNodes();
-    buildClimbingRuins(this.physics, this.mats);
-    buildCrossing(this.physics);
-    buildSpurWalls(this.physics);
+    const frame = this.physics.frame;
+    if (frame) {
+      // ChunkStreamer owns both surface triangles and both shaft openings.
+      this.decorGroup.add(this.landingPad, this.lakeBank, this.lineLights, this.fieldMarkings);
+      frame.bind('frostlake',this.landingPad,this.lakeBank,this.lineLights);
+      frame.bind('highlands',this.fieldMarkings);
+    } else this.buildBaseMeadowAndWindingRoad();
+    inRegion(this.physics,'highlands',()=>this.buildZone1GolfAndBlast());
+    inRegion(this.physics,'frostlake',()=>this.buildZone2FrostLakeIsland());
+    inRegion(this.physics,'highlands',()=>{
+      this.buildZone3IceBowlingSlope();
+      this.buildZone4OutpostTowerAndWindmill();
+    });
+    inRegion(this.physics,'singularity',()=>this.buildZone5CombatAndTurret());
+    inRegion(this.physics,'highlands',()=>this.buildSkyAerieAndSpNodes());
+    inRegion(this.physics,'singularity',()=>buildClimbingRuins(this.physics, this.mats));
+    inRegion(this.physics,'frostlake',()=>{
+      buildCrossing(this.physics);
+      buildSpurWalls(this.physics);
+    });
   }
 
   private addCraftedBox(
@@ -363,7 +378,7 @@ export class SandboxArena {
     this.turretBody = this.physics.addStaticBox(
       new THREE.Vector3(this.turretPos.x, 1.1, this.turretPos.z),
       new THREE.Vector3(1.1, 1.1, 1.1),
-      this.industry.turret,
+      this.turretMesh,
       '失控法术炮台',
       ['CombatUnit', 'Conductive']
     );
@@ -388,6 +403,7 @@ export class SandboxArena {
     core.position.copy(this.resonanceCorePos);
     this.decorGroup.add(core);
     this.resonanceCoreMesh = core;
+    this.physics.frame?.bind('highlands',core);
 
     // 4 Glowing Originium SP Refill Nodes
     for (const [rx, ry, rz] of [
@@ -399,6 +415,7 @@ export class SandboxArena {
       const m = buildSpNode();
       m.position.set(rx, ry, rz);
       this.decorGroup.add(m);
+      this.physics.frame?.bind(rz>0 ? 'frostlake' : 'highlands',m);
       this.spNodes.push({ pos: new THREE.Vector3(rx, ry, rz), mesh: m });
     }
   }
@@ -471,12 +488,13 @@ export class SandboxArena {
   ): void {
     for (const node of this.spNodes) {
       node.mesh.rotation.y += 1.8 * dt;
+      if (this.physics.frame && this.physics.frame.region !== (node.pos.z>0?'frostlake':'highlands')) continue;
       if (node.pos.distanceTo(playerPos) < 2.2) {
         onTouchSpNode();
       }
     }
 
-    if (this.resonanceCoreMesh && this.resonanceCoreMesh.visible) {
+    if ((!this.physics.frame || this.physics.frame.region==='highlands') && this.resonanceCoreMesh?.visible) {
       this.resonanceCoreMesh.rotation.y += 1.4 * dt;
       this.resonanceCoreMesh.rotation.x += 0.8 * dt;
       if (this.resonanceCorePos.distanceTo(playerPos) < 2.6) {
@@ -487,7 +505,7 @@ export class SandboxArena {
 
     // FIX: Strictly gate turret firing on canCombatUnitAct(turretBody.state) so
     // destroyed, zero-HP, frozen, stasis, bound, or jammed turrets NEVER keep attacking!
-    const turretActive = !holdTurret && canCombatUnitAct(this.turretBody?.state);
+    const turretActive = (!this.physics.frame || this.physics.frame.region==='singularity') && !holdTurret && canCombatUnitAct(this.turretBody?.state);
     this.industry.updateTurret(dt, this.turretBody?.state.hp ?? 0, turretActive, turretActive ? this.turretClock.progress : 0);
     if (!turretActive) {
       this.turretClock.clearWindows();

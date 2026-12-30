@@ -129,9 +129,9 @@ export class PlayerLocomotion {
     }
 
     // R-Key Anti-Gravity Arts Skimmer flight
-    // Keep the highland ceiling. On the way back from tall roofs, descend
-    // through the capsule sweep instead of snapping through the roof below.
-    const ceiling=FLIGHT_CEILING+36*THREE.MathUtils.smoothstep(player.position.x,EAST_SEAM,102);
+    // The world ceiling must not jump at a floating-origin change.
+    // Outside the atlas the R47 range retains its original east gradient.
+    const ceiling=FLIGHT_CEILING+36*(player.physics.frame ? 1 : THREE.MathUtils.smoothstep(player.position.x,EAST_SEAM,102));
     const ascending = player.locomotion === 'riding' && input.jumpHeld && !input.descendHeld && player.position.y < ceiling;
     const lift = player.flight.advance(dt, ascending, inUpdraft, player.physics.climate.state.wind);
     if (player.locomotion === 'riding') {
@@ -319,6 +319,8 @@ export class PlayerLocomotion {
 
   private clampArenaBounds(): void {
     const { position } = this.player;
+    const frame = this.player.physics.frame;
+    if (frame) return frame.clamp(position);
     position.x = Math.max(-47, Math.min(EAST_WALL-1, position.x));
     if (position.z>47) position.z = Math.min(southLimit(position.x,position.y),position.z);
     else position.z = Math.max(-47,position.z);

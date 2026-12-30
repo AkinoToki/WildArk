@@ -1,4 +1,5 @@
 import type { GraphicsSettings } from './GraphicsSettings';
+import { LookEase } from './LookEase';
 
 // Let the two fingers lift a few frames apart without changing the spell.
 const AIM_RELEASE_GRACE_MS = 90;
@@ -71,8 +72,7 @@ export class InputManager {
   private rmbHeld = false;
   private aimedRelease = false;
   private pairedUntil = -Infinity;
-  private mouseDX = 0;
-  private mouseDY = 0;
+  private readonly look = new LookEase();
   private tabMotion?: InputSnapshot['tabMotion'];
   private mmbPressed = false;
   private pointerLocked = false;
@@ -148,7 +148,8 @@ export class InputManager {
     this.tabMotion = undefined;
     this.lmbHeld = this.lmbPressed = this.lmbReleased = this.aimedRelease = false;
     this.rmbHeld = this.mmbPressed = false;
-    this.mouseDX = this.mouseDY = this.lmbHoldTime = 0;
+    this.look.clear();
+    this.lmbHoldTime = 0;
     this.pairedUntil = -Infinity;
   }
 
@@ -168,6 +169,7 @@ export class InputManager {
       }
       if (e.code === 'Tab') {
         if (e.repeat || this.keysDown.has('Tab')) return;
+        this.look.clear();
         if (this.pointerLocked || this.settings.pointer === 'free') this.tabMotion = { x: 0, y: 0 };
       }
       if (!this.keysDown.has(e.code)) {
@@ -177,6 +179,7 @@ export class InputManager {
       this.keysDown.add(e.code);
 
       if (e.code === 'Escape') {
+        this.look.clear();
         this.cancelWheel();
         this.cancelAstraInput();
         this.onEscapePressed?.();
@@ -199,7 +202,7 @@ export class InputManager {
         this.clearMouse();
       }
       this.lockChangedAt = performance.now();
-      this.mouseDX = this.mouseDY = 0;
+      this.look.clear();
       this.onPointerLockChange?.(this.pointerLocked);
     });
 
@@ -220,8 +223,7 @@ export class InputManager {
           }
           return;
         }
-        this.mouseDX += e.movementX;
-        this.mouseDY += e.movementY;
+        this.look.move(e.movementX, e.movementY);
       }
     });
 
@@ -291,8 +293,8 @@ export class InputManager {
       lmbPressed: this.lmbPressed,
       lmbReleased: this.lmbReleased,
       lmbHoldDuration: this.lmbHoldTime,
-      mouseDX: this.mouseDX,
-      mouseDY: this.mouseDY,
+      mouseDX: 0,
+      mouseDY: 0,
       tabHeld: this.keysDown.has('Tab'),
       tabMotion: this.tabMotion && { ...this.tabMotion },
       lockOnPressed: this.keysPressed.has('KeyQ') || this.mmbPressed,
@@ -339,8 +341,7 @@ export class InputManager {
     this.lmbPressed = false;
     this.lmbReleased = false;
     this.mmbPressed = false;
-    this.mouseDX = 0;
-    this.mouseDY = 0;
+    this.look.sample(dt, snap);
 
     return snap;
   }

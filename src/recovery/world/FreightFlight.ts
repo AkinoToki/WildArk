@@ -1,3 +1,5 @@
+import { projectPoint } from '../../world/WorldRegistry';
+import { flightOrigin, flightPort, tileRegions } from './RegionalSites';
 import * as T from 'three';
 import type { PhysicsWorld } from '../../physics/PhysicsWorld';
 import { cargoPaint, Finish, PaintedParts } from '../../visuals/CargoCase';
@@ -203,7 +205,7 @@ export class FreightFlight {
   private trips: FreightTrip[] = [];
   private time = 0;
 
-  constructor(physics: PhysicsWorld) {
+  constructor(private readonly physics: PhysicsWorld) {
     this.root.name = 'recovery_freight';
     this.root.visible = false;
     physics.scene.add(this.root);
@@ -226,6 +228,11 @@ export class FreightFlight {
       return;
     }
 
+    const region = this.physics.frame?.region;
+    if (region) {
+      flightOrigin(this.root,region);
+      if (focus) focus = projectPoint(focus,region,'whitecove');
+    }
     // Reuse the route snapshot between order changes.
     if (orders.length !== this.trips.length || orders.some((o, i) => {
       const t = this.trips[i];
@@ -234,7 +241,13 @@ export class FreightFlight {
     })) {
       this.trips = freightTrips(h);
       this.pickups.clear();
+      const tiles = region && tileRegions(h.tiles ?? []);
       for (const trip of this.trips) {
+        if (tiles) {
+          trip.origin = { ...trip.origin, at: flightPort(trip.origin, tiles) };
+          trip.destination = { ...trip.destination, at: flightPort(trip.destination, tiles) };
+          trip.position = freightPosition(trip.origin,trip.destination,trip.progress);
+        }
         if (!trip.deliveries) continue;
         const id = trip.origin.id;
         const spot = this.pickups.get(id) ?? pickupSpot(h, trip.origin);

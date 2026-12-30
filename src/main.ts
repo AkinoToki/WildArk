@@ -1,3 +1,9 @@
+import { WorldFrame } from './world/WorldFrame';
+import { FrameWorkBudget } from './core/FrameWorkBudget';
+import { ChunkStreamer } from './world/ChunkStreamer';
+import { Landmarks } from './world/Landmarks';
+import { type RegionId } from './world/WorldRegistry';
+import { projectLandmark } from './ui/Compass';
 import { NightShift } from './story/NightShift';
 import { PrtsTerminal } from './ui/PrtsTerminal';
 import { OverworldMemory } from './sandbox/OverworldMemory';
@@ -139,7 +145,8 @@ async function bootstrap(): Promise<void> {
   app.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 320);
+  scene.userData.openWorld = true;
+  const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 2400);
 
   let stack: StackPass | undefined;
   let bloom: HighlightBloom | undefined;
@@ -151,8 +158,12 @@ async function bootstrap(): Promise<void> {
   let renderStep = true;
   function draw(dt: number, view = camera, speed = 0): void {
     if (reviewing && !renderStep) return;
-    const next = scale.sample(dt,settings.fps);
-    if (next !== undefined) renderer.setPixelRatio(next);
+    // Review uses a fixed clock. Paused menus and the on-demand editor
+    // redraws don't measure the actual cost of continuous gameplay.
+    if (!reviewing && !graphics.open && !fieldDesk.active && !recoveryHud.editor.active) {
+      const next = scale.sample(dt,settings.fps);
+      if (next !== undefined) renderer.setPixelRatio(next);
+    }
     atmosphere.focusShadows(view.position.x);
     // The small shore objects are occluded from the low eastern streets.
     // Keep the aerial view, physics and any transported boulder intact.
@@ -175,13 +186,17 @@ async function bootstrap(): Promise<void> {
     plants.focusView(view.position);
     east?.streetWater.update(dt,player.group.visible ? player.group.position : null,!hud.isTitleVisible());
     rainField.update(dt,view,weather.state,highEffects,camps?.cutawayFloor);
-    falls.update(dt,view,weather.state);
-    const covered = recovery?.bridge.getCaveObjects() && aperture.enclosed(view);
+    const grassy = at('frostlake') || at('highlands');
+    foliage.group.visible = plants.group.visible = grassy;
+    if (!grassy) grassFire.mesh.visible = false;
+    worldFrame.beforeDraw(arena.decorGroup.children);
+    const covered = (at('quarry04') || at('outpost07')) && recovery?.bridge.getCaveObjects() && aperture.enclosed(view);
     if (covered) aperture.hide(view.position.x>70 && view.position.y< -3);
     try {
       if(settings.pixels!=='off'){
         if (bloom) water.reflection.capture(renderer,scene,view);
-        (stack??=new StackPass(supportsGi)).render(renderer,scene,view,player.group,settings.pixels==='bold');
+        (stack??=new StackPass(supportsGi)).render(renderer,scene,view,player.group,settings.pixels==='bold',
+          resolution==='auto' ? scale.maxDpr : undefined);
       } else if (bloom) {
         water.reflection.capture(renderer, scene, view);
         bloom.render(renderer, scene, view, atmosphere.sunLight, speed);
@@ -191,6 +206,7 @@ async function bootstrap(): Promise<void> {
       }
     } finally {
       if (covered) aperture.restore();
+      worldFrame.afterDraw();
     }
     redraw = false;
     if (!painted) {
@@ -199,7 +215,7 @@ async function bootstrap(): Promise<void> {
       // Restoring an explicit GI+ preference must not stall the first paint.
       if (settings.gi) requestAnimationFrame(() => applyGraphics());
     }
-    if (graphics.open) graphics.measure(renderer.domElement);
+    if (graphics.open) graphics.measure(renderer.domElement,renderer.getPixelRatio());
   }
 
   // 2. Procedural PBR Materials + GI Atmosphere Controller
@@ -272,15 +288,26 @@ async function bootstrap(): Promise<void> {
   startup.stage('physics');
   await physics.init();
   startup.stage('world');
+  // The fixed-clock screenshot runner drains the same generators in order.
+  const assembly = reviewing ? undefined : new FrameWorkBudget(6,2);
+  const chunks = new ChunkStreamer(scene,physics,assembly);
+  const skyline = new Landmarks(scene);
+  const worldFrame = new WorldFrame(physics,(global,origin)=>{
+    chunks.update(global,origin);
+    skyline.update(global,origin);
+  });
+  const at = (id:RegionId) => worldFrame.region === id;
   const rainField = new RainField(scene,physics);
   const falls = new ValleyFalls(scene, atmosphere.liveSunColor);
-  atmosphere.addTreeline(falls.shelf.geometry);
+  // The old perimeter shelves begin just beyond the R47 walls.
+  falls.root.visible = false;
 
   // 4. Interactive GLSL Water & Wind-Swept Meadow Foliage
   water = new InteractiveWater(physics.waterBounds, atmosphere.skyline, atmosphere.optics);
   scene.add(water.group);
 
-  const foliage = new FoliageField(physics.waterBounds, mats, physics.meadow);
+  const foliage = new FoliageField(physics.waterBounds, mats, physics.meadow,true);
+  chunks.bindMeadow(foliage.reactionTexture, foliage.wind.texture, foliage.time);
   const plants = new ValleyPlants(physics.waterBounds, foliage.reactionTexture, foliage.wind.texture);
   const clearings = new FloorCover(foliage.group, plants.group);
   const grassFire = new GrassFire(physics.meadow);
@@ -291,19 +318,21 @@ async function bootstrap(): Promise<void> {
   for (const light of [atmosphere.hemiLight, atmosphere.sunLight, atmosphere.rimLight, atmosphere.bounceLight]) {
     reflectInLake(light);
   }
-  scene.add(foliage.group, plants.group, grassFire.mesh, belt);
+  scene.add(foliage.group, plants.group, grassFire.mesh);
+  worldFrame.bind('frostlake',water.group);
   const aperture = new MineAperture([
-    atmosphere.windbreak, falls.root, belt, foliage.group, plants.group, grassFire.mesh, water.group,
+    chunks.root, skyline.root, atmosphere.windbreak, falls.root, belt, foliage.group, plants.group, grassFire.mesh, water.group,
   ]);
 
   const arena = new SandboxArena(scene, physics, mats);
   const verge=addRouteVerge(scene,mats);
   foliage.shadeStructures(verge);
+  worldFrame.bind('frostlake',verge);
   const enemies = new FieldEnemies(physics);
   const loadGuard = async () => (await loadModel(characterLoader,guardUrl)).scene;
   const loadSlug = async () => (await loadModel(characterLoader,slugUrl)).scene;
   const operatorLighting = { sun: atmosphere.sunLight, flash: feedback.light, lights: feedback.lights };
-  const astraHud = new AstraHud(app, scene, records);
+  const astraHud = worldFrame.capture('singularity',()=>new AstraHud(app,scene,records));
   const loadAstra = astraModels(progress=>loadModel(characterLoader,astraUrl,progress));
   const astra = new AstraEncounter(physics, async progress => {
     const [asset,{ AstraRig }] = await Promise.all([
@@ -337,7 +366,7 @@ async function bootstrap(): Promise<void> {
   function enterEast() {
     if (east || eastFailed) return;
     try {
-      east=new EastLine(physics,mats,surfaceModels,atmosphere.skyUniforms);
+      east=worldFrame.capture('whitecove',()=>new EastLine(physics,mats,surfaceModels,atmosphere.skyUniforms));
       if(journal.bloomed)east.restoreGarden();
       clearings.include(east.root);
       aperture.add(east.root);
@@ -353,12 +382,13 @@ async function bootstrap(): Promise<void> {
       app.append(warning);
     }
   }
-  const highlandBeacons = new HighlandBeacons(scene);
-  const machines = new LakeMachinery(scene);
+  const highlandBeacons = worldFrame.capture('highlands',()=>new HighlandBeacons(scene));
+  const machines = worldFrame.capture('frostlake',()=>new LakeMachinery(scene));
   const trial = new LakeTrial();
   const reveal = new LakeReveal();
   const beacon = new LakeBeacon(scene);
   const bridge = new FerryBridge(scene);
+  worldFrame.bind('frostlake',beacon.group,bridge.group);
   foliage.shadeStructures(beacon.group);
   foliage.shadeStructures(bridge.group);
   function updateLakeVisuals() {
@@ -416,13 +446,13 @@ async function bootstrap(): Promise<void> {
     trail.reset();
     stopViewing();
     eastHud.reset();
-    east?.reset();
+    worldFrame.capture('whitecove',()=>east?.reset());
     recovery?.mount(isReset);
     enemies.reset(recovery?.channel);
     astra.reset();
     records.resetFight();
-    supplies.reset();
-    trial.reset(machines.mount(physics));
+    worldFrame.capture('singularity',()=>supplies.reset());
+    trial.reset(worldFrame.capture('frostlake',()=>machines.mount(physics)));
     highlands.reset(arena.riftWall,arena.rotor,enemies.riftGuards);
     highlandBeacons.update(0,highlands);
     bridge.reset();
@@ -458,14 +488,15 @@ async function bootstrap(): Promise<void> {
     hud.setTimeModeVisual('day');
   };
   const fieldDesk = camps.desk;
-  const emberTower=new EmberTower(scene,app);
-  const lights04=new RelayLights(scene,app);
+  const emberTower=worldFrame.capture('highlands',()=>new EmberTower(scene,app));
+  const lights04=worldFrame.capture('frostlake',()=>new RelayLights(scene,app));
   const skyTarget = arena.landmarks.find(mark=>mark.id==='sky')!.position;
   function routeState(journalOpen=false) {
     const guard = enemies.riftGuards.find((enemy,index) =>
       !highlands.world.destroyedByGameplay.has(`rift.guard.${index}`) && !enemy.body.state.destroyed);
     const recGuide = recovery!.routeGuidance(player.position);
     return {
+      regionId:worldFrame.region,
       ember:recovery!.inTrial?undefined:emberGoal(recovery!.state,operators.asGuide),
       relay:recovery!.inTrial?undefined:relayGoal(recovery!.state,player.position,recGuide),
       window:!recovery!.inTrial && (journalOpen || fieldDesk.h.windowRoute)
@@ -565,6 +596,7 @@ async function bootstrap(): Promise<void> {
   // Explicit FX tiers are independent of GI+, so the high tier also works
   // without float targets. Keep the same light count at either tier.
   function applyGraphics() {
+    scale.resetTiming();
     if (settings.resolution !== resolution) resize();
     if (!hud.isTitleVisible() && camera.fov !== settings.fov) {
       camera.fov = settings.fov;
@@ -599,6 +631,13 @@ async function bootstrap(): Promise<void> {
 
   // Wire UI interactions
   let destination: 'field' | 'lake' | 'astra' = 'field';
+  function deploymentRegion(): RegionId {
+    if (fromMine) return 'quarry04';
+    if (fromRecovery) return 'outpost07';
+    if (fromEast) return 'whitecove';
+    return destination==='astra' ? 'singularity' : 'frostlake';
+  }
+
   function startAtLake() {
     player.position.set(-22.6, 0, 16.7);
     player.yaw = .12;
@@ -617,7 +656,7 @@ async function bootstrap(): Promise<void> {
   let lastDetail='';
   function updateMineDetail(retry:boolean){
     const deep=recovery?.bridge.deep;
-    const inside=!!deep && player.position.x>50 && player.position.y< -4;
+    const inside=at('quarry04') && !!deep && player.position.x>50 && player.position.y< -4;
     if(inside && deep && (deep.detail.state==='idle'||(retry && deep.detail.state==='failed')))void deep.load(retry);
     const state=inside && !minePanel.opened && !hud.isTitleVisible()?deep?.detail.state:'';
     if(state===lastDetail)return;
@@ -671,7 +710,7 @@ async function bootstrap(): Promise<void> {
   const overworld = new OverworldMemory({trial,highlands,journal,trail,arena,energy,physics,bridge});
   function restoreField() {
     if (destination !== 'astra' && !recovery!.inTrial) {
-      overworld.restore(recovery!.state.overworld);
+      worldFrame.capture('frostlake',()=>overworld.restore(recovery!.state.overworld));
       if (journal.bloomed) east?.restoreGarden();
       highlandBeacons.update(0,highlands);
       updateLakeVisuals();
@@ -687,6 +726,7 @@ async function bootstrap(): Promise<void> {
     // Import and leaving a temporary yard replace the active world.
     player.lockedTarget=null;
     resetArena(false);
+    worldFrame.enter(worldFrame.region,player.position);
     restoreField();
     resumeJourney();
     player.flight.configure(destination,trial.online);
@@ -721,7 +761,7 @@ async function bootstrap(): Promise<void> {
     void import('./player/FieldGuide').then(async ({FieldGuide,guideRecruited})=>{
       if (!guideRecruited()) await surfaceModels.ready;
       const asset=await boundedGlb(characterLoader,adminUrl);
-      guide=new FieldGuide(app,scene,asset,player,operatorLighting,start);
+      guide=worldFrame.capture(fromEast?'whitecove':'frostlake',()=>new FieldGuide(app,scene,asset,player,operatorLighting,start));
       if (guide.recruited) hud.pushLog('U　切换管理员');
     }).catch(error=>{ console.warn(error);hud.pushLog('管理员载入失败'); });
     destination = start==='east' || start==='mine' || start==='recovery' ? 'field' : start;
@@ -745,6 +785,9 @@ async function bootstrap(): Promise<void> {
       player.yaw=lake?.34:0;player.pitch=.22;
       camera.position.copy(player.position).add(new THREE.Vector3(1.4,4,5));
     }
+    const region = sample && hud.desk.launchMode==='continue'
+      ? sample[0]==='lake'?'frostlake':'whitecove' : deploymentRegion();
+    worldFrame.enter(region,player.position);
     player.group.position.copy(player.position);
     player.group.rotation.y = player.yaw;
     input.enterWorld(fromRecovery);
@@ -794,6 +837,7 @@ async function bootstrap(): Promise<void> {
   const showLockHint = (opening = false) => hud.setRelockPrompt(!opening && settings.pointer !== 'free' &&
     !input.isPointerLocked() && !codex.open && !graphics.open && !recoveryHud.open && !fieldDesk.active && !reader.current && !terminal.isOpen);
   fieldDesk.onToggle = open => {
+    scale.resetTiming();
     if (open) fieldCamps.leaveFurniture();
     input.clearHeldInputs();
     if (open) {
@@ -817,9 +861,10 @@ async function bootstrap(): Promise<void> {
   };
   codex.onToggle = graphics.onToggle = open => {
     if(open)minePanel.close();
-    if (graphics.open) graphics.measure(renderer.domElement);
+    if (graphics.open) graphics.measure(renderer.domElement,renderer.getPixelRatio());
     lastTime = performance.now();
     pacer.reset();
+    scale.resetTiming();
     input.clearHeldInputs();
     if (open) {
       stopViewing();
@@ -831,17 +876,19 @@ async function bootstrap(): Promise<void> {
     showLockHint(open);
   };
   let beforeTrial = codex.tracking;
-  let yardReturn:{pos:THREE.Vector3; yaw:number; pitch:number}|undefined;
+  let yardReturn:{region:RegionId;pos:THREE.Vector3; yaw:number; pitch:number}|undefined;
   recoveryHud.onTrialChange = active => {
     if (active) beforeTrial = codex.tracking;
     hud.clearTransient();
     codex.tracking = active ? recovery!.inLineTrial||recovery!.inHomeTrial ? 'free' : 'garden' : beforeTrial;
     if(active&&recovery!.inHomeTrial){
-      yardReturn={pos:player.position.clone(),yaw:player.yaw,pitch:player.pitch};
+      yardReturn={region:worldFrame.region,pos:player.position.clone(),yaw:player.yaw,pitch:player.pitch};
       player.position.set(48.85,.2,4);
+      worldFrame.enter('outpost07',player.position);
       player.velocity.set(0,0,0);player.yaw=Math.PI/2;player.pitch=.12;
       input.clearHeldInputs();input.exitLock();restoreLook=false;
     }else if(!active&&yardReturn){
+      worldFrame.enter(yardReturn.region,yardReturn.pos);
       player.position.copy(yardReturn.pos);player.yaw=yardReturn.yaw;player.pitch=yardReturn.pitch;
       player.velocity.set(0,0,0);input.clearHeldInputs();yardReturn=undefined;
       hud.pushLog('已返回检修院 · 原进度已恢复');
@@ -873,7 +920,7 @@ async function bootstrap(): Promise<void> {
     controlled:()=>operators.asGuide?'guide':operators.asAstra?'astra':'solo',
     track:goal=>{if(goal==='post')selectOuting();else fieldDesk.trackWindow(goal);},
     say:message=>hud.pushLog(message),
-    eligible:()=>destination!=='astra' && !recovery!.inTrial && player.hp>0 && !fieldCamps.residentialFocus &&
+    eligible:()=>at('whitecove') && destination!=='astra' && !recovery!.inTrial && player.hp>0 && !fieldCamps.residentialFocus &&
       (player.locomotion==='grounded'||player.locomotion==='crouching') && !astra.pending && !astra.engaged,
   });
   const terminal = new PrtsTerminal(app, {
@@ -912,6 +959,7 @@ async function bootstrap(): Promise<void> {
   });
   document.addEventListener('visibilitychange', () => {
     pacer.reset();
+    scale.resetTiming();
     lastTime = performance.now();
     input.clearHeldInputs();
   });
@@ -942,6 +990,7 @@ async function bootstrap(): Promise<void> {
       queueFrame();
       return;
     }
+    assembly?.beginFrame();
     const elapsed = Math.max(0, (now - lastTime) / 1000);
     const rawDt = Math.min(elapsed, 0.05);
     startup.sample(now, elapsed, rawDt, hud.isTitleVisible(), recovery?.stepDebtMs);
@@ -993,12 +1042,13 @@ async function bootstrap(): Promise<void> {
       if(trip?.arrived){
         const phase=player.activePhase;
         startAtRecovery();
+        worldFrame.enter('outpost07',player.position);
         restoreOuting();
         player.setPhase(phase);
         hud.pushLog('已抵达 07 检修院　·　深井联锁状态已保留','bio');
       }
     }
-    if(snap.mineMapPressed && player.position.y< -3 && player.position.x>60 && !recoveryHud.open &&
+    if(at('quarry04') && snap.mineMapPressed && player.position.y< -3 && player.position.x>60 && !recoveryHud.open &&
         !hud.isTitleVisible() && player.hp>0 && !snap.tabHeld){
       if(minePanel.opened)minePanel.close();
       else minePanel.open(player.position,player.yaw);
@@ -1062,9 +1112,10 @@ async function bootstrap(): Promise<void> {
     recovery!.raining = weather.state.rain > .45;
     recovery!.sheltered = physics.climate.shelter.protectedAt(player.position);
     weatherPanel.update(recovery!.sheltered);
-    const fighting = astra.unit && astra.engaged && player.hp > 0 && astra.inRange(player.position);
+    const fighting = at('singularity') && astra.unit && astra.engaged && player.hp > 0 && astra.inRange(player.position);
     const skyWeight = !fighting ? 0 : astra.phase === 1 ? .38 : astra.phase === 2 ? .85 : 1;
     atmosphere.update(elapsed, weather.state, skyWeight);
+    if (scene.fog instanceof THREE.FogExp2) scene.fog.density *= .29;
     setGroundWeather(weather.state, atmosphere.liveHorizonColor);
     water.setWeather(weather.state);
     arena.updateDecor(rawDt, hud.isTitleVisible());
@@ -1076,7 +1127,7 @@ async function bootstrap(): Promise<void> {
       enterEast();
     }
     const daylight=THREE.MathUtils.smoothstep(atmosphere.sunLight.intensity,1.22,4.5);
-    const mayWatch=!shift.active && !onTitle && !!east && !astra.engaged && !astra.pending && player.hp>0 &&
+    const mayWatch=at('whitecove') && !shift.active && !onTitle && !!east && !astra.engaged && !astra.pending && player.hp>0 &&
       player.position.x>=EAST_SEAM && (player.locomotion==='grounded'||player.locomotion==='crouching');
     const court=courtView.frame(player,snap,rawDt,camera.aspect,mayWatch && !whaleView.active && !operators.pending);
     const watching=court ?? whaleView.frame(snap,rawDt,camera.aspect,mayWatch && trail.unlocked,east?.orbitTime);
@@ -1116,6 +1167,13 @@ async function bootstrap(): Promise<void> {
       const previewFrame=viewsEast && !east ? titleShots.field : shot;
       player.seated='seated' in previewFrame && previewFrame.seated===true;
       frameVista(camera,player.group,previewFrame,titleTime);
+      // The title and the inspection cameras carry R47 local coordinates.
+      // Preview only changes residency. It never calls the gameplay clock.
+      const [x,y,z]=previewFrame.position;
+      const region:RegionId = y<0 && x>60 ? 'quarry04'
+        : x>=62 ? 'whitecove' : x>39 ? z>13?'maplevale':'outpost07'
+        : x< -9 && z>20 ? 'singularity' : x< -18 && z> -25 ? 'frostlake' : 'highlands';
+      worldFrame.enter(region,camera.position);
       east?.update(journal,trail,foliage.windTime,rawDt,daylight,weather.state.rain,camera,null);
       if (!rig) player.group.visible = false;
       else if (player.group.visible) rig.update(rawDt,atmosphere.liveSunColor);
@@ -1171,12 +1229,13 @@ async function bootstrap(): Promise<void> {
       if (fromEast) startAtEast();
       if (destination === 'lake') startAtLake();
       if (destination === 'astra') startAtAstra(astra, player);
+      worldFrame.enter(deploymentRegion(),player.position);
       restoreOuting();
       if(!recovery!.inTrial&&destination!=='astra'&&hud.desk.launchMode!=='sandbox')resumeJourney();
       playerWaterRippleTimer = 0;
       hud.pushLog('PRTS 实验场已重置！所有物件、炮台与 SP 恢复初始状态（复苏账本已保留）');
       sound.playUiSwitch();
-    } else if (retryAstra(astra, supplies, player, destination === 'astra', snap)) {
+    } else if (at('singularity') && retryAstra(astra, supplies, player, destination === 'astra', snap)) {
       snap = retryInput();
       hud.pushLog('Astra 再战　生命与技力已恢复，探索进度已保留');
     } else if (snap.retryPressed && !snap.tabHeld && player.hp<=0 && !astra.pending) {
@@ -1228,6 +1287,10 @@ async function bootstrap(): Promise<void> {
     player.rested = !astra.engaged && !!recovery!.state.homestead?.neighbors?.rested;
     player.fieldRation = !astra.engaged && (!!recovery!.state.ecology?.buffTicks || !!recovery!.state.homestead?.neighbors?.fed);
     player.update(rawDt, fieldCamps.guideWalk(snap,rawDt,!!fighting || wheelOpen || !!astra.pending), wheelOpen, poseDt);
+    if (worldFrame.follow(player.position,camera.position,player.group.position)) {
+      player.lockedTarget = null;
+      effects?.reset();
+    }
     fieldCamps.poseAtHome();
     if (reviewing) frameSurvey?.();
     astral?.prepare(scaledDt,snap);
@@ -1243,12 +1306,12 @@ async function bootstrap(): Promise<void> {
     }
 
     const activeUnit = astra.unit;
-    astra.beforeStep(scaledDt, player);
-    if (astra.unit && astra.engaged) supplies.update(scaledDt, player.position);
+    if (at('singularity')) astra.beforeStep(scaledDt, player);
+    if (at('singularity') && astra.unit && astra.engaged) supplies.update(scaledDt, player.position);
     enemies.beforeStep(scaledDt, player, !!astra.unit, astra.pending,
       !recovery!.inTrial && codex.tracking==='relay' && !recovery!.state.expedition?.shore);
     astral?.beforeStep(scaledDt);
-    if (player.locomotion==='grounded') recovery?.bridge.deep?.scale.push(player.position,player.velocity);
+    if (at('quarry04') && player.locomotion==='grounded') recovery?.bridge.deep?.scale.push(player.position,player.velocity);
     physics.step(scaledDt, player.damage);
     enemies.afterStep(scaledDt, player);
     const formal=!recovery!.inTrial && destination!=='astra';
@@ -1257,8 +1320,8 @@ async function bootstrap(): Promise<void> {
     recovery!.update(scaledDt, rawDt, true, true);
     fieldCamps.sync(false,rawDt);
     clearings.sync(recovery?.state.homestead?.studios, recovery?.state.homestead?.tiles);
-    const beacons=east?.step(trail,scaledDt,player)??0;
-    const grew=east?.observe(journal)??false;
+    const beacons=at('whitecove') ? east?.step(trail,scaledDt,player)??0 : 0;
+    const grew=at('whitecove') && (east?.observe(journal)??false);
     if(beacons){
       passageSites.forEach((site,i)=>{
         if((beacons & (1<<i))===0)return;
@@ -1267,14 +1330,14 @@ async function bootstrap(): Promise<void> {
       });
       if(trail.complete) sound.playPassage();
     }
-    astra.afterStep(scaledDt, player, atmosphere.liveSunColor, highEffects);
+    if (at('singularity')) astra.afterStep(scaledDt, player, atmosphere.liveSunColor, highEffects);
     // Resolve enemy counterplay first if both fields catch the same object.
     astral?.afterStep(scaledDt,highEffects);
-    astra.updateWanderer(scaledDt, player, atmosphere.liveSunColor, operators.asAstra);
+    astra.updateWanderer(scaledDt, player, atmosphere.liveSunColor, !at('singularity') || operators.asAstra);
     const unit = astra.unit;
     const wasUnlocked = records.astraUnlocked;
     const alive = player.hp > 0 && player.locomotion !== 'defeated';
-    if (unit) {
+    if (unit && at('singularity')) {
       records.fight(activeUnit === unit ? elapsed : 0, unit, astra.inRange(player.position),
         unit.state.destroyed && !unit.removedSilently && unit.state.hp <= 0,
         !alive);
@@ -1282,30 +1345,30 @@ async function bootstrap(): Promise<void> {
     records.observeAstra(unit,alive);
     if (!wasUnlocked && records.astraUnlocked) hud.pushLog('干员解锁 · Astra　按 B 切换操控');
     const use = !reader.current && snap.interactPressed && !wheelOpen && !snap.resetPressed;
-    const talking = guide?.frame(rawDt,atmosphere.liveSunColor,player.position,canSwitch && !wheelOpen && !fighting && !fieldCamps.residentialFocus,
+    const talking = guide?.frame(rawDt,atmosphere.liveSunColor,player.position,at(fromEast?'whitecove':'frostlake') && canSwitch && !wheelOpen && !fighting && !fieldCamps.residentialFocus,
       operators.asGuide,use,highlands,records.astraUnlocked);
     if(talking && use) study.mark('guide');
     const interact = use && !talking;
-    if (interact && arena.bowling.canReset(player)) {
+    if (at('highlands') && interact && arena.bowling.canReset(player)) {
       const reset=arena.bowling.reset(player);
       if (reset==='reset') {
         sound.playUiSwitch('cryo');
         hud.pushLog('已重摆球道 · 信标和探索进度保留','cryo');
       } else if (reset==='blocked') hud.pushLog('箱位或靶位被挡住了，移开物体再重摆');
     }
-    if (interact && !astra.unit && !astra.pending && atAstraAnchor(player)) void astra.summon();
+    if (at('singularity') && interact && !astra.unit && !astra.pending && atAstraAnchor(player)) void astra.summon();
     astraHud.update(astra, player, foliage.windTime, destination === 'astra', records.astraUnlocked, operators.asAstra);
     const previousCount = highlands.count;
     const beforeRelays=trial.count;
     const wasOnline = trial.online;
-    trial.update(scaledDt, player, physics.bodies, interact);
-    highlands.update(scaledDt,player,trial.online,interact);
+    if (at('frostlake')) trial.update(scaledDt, player, physics.bodies, interact);
+    highlands.update(at('highlands')?scaledDt:0,player,trial.online,at('highlands') && interact);
     if(trial.count>beforeRelays){
       study.mark('reaction');
       for(let n=beforeRelays+1;n<=trial.count;n++) study.mark(n===1?'relay1':n===2?'relay2':'relay3');
     }
     highlandBeacons.update(scaledDt,highlands);
-    bridge.update(physics, trial.restored, player.position);
+    if (at('frostlake')) bridge.update(physics, trial.restored, player.position);
     updateLakeVisuals();
     if (highlands.count > previousCount) {
       records.beacons(highlands.lake,highlands.rift,highlands.tower);
@@ -1361,7 +1424,7 @@ async function bootstrap(): Promise<void> {
       astra.engaged || (destination === 'astra' && !astra.failed)
     );
 
-    const well = astra.wellLight(player.position);
+    const well = at('singularity') ? astra.wellLight(player.position) : undefined;
     const pull = well?.major && !well.collapse
       ? 1 - THREE.MathUtils.smoothstep(player.position.distanceTo(well.center), 2, well.pullRange) : 0;
     // Share the existing light. Only an enemy well may pull the camera.
@@ -1379,28 +1442,28 @@ async function bootstrap(): Promise<void> {
     if (astral?.placing || effects?.preview.blocked) hudState.castCost = 0;
     hud.setWheelOpen(wheelOpen && player.hp > 0, candidate ?? player.activePhase);
     const cutaway = reveal.update(rawDt, snap, feedback.motion, camera.aspect);
-    east?.update(journal,trail,foliage.windTime,rawDt,daylight,weather.state.rain,cutaway??camera,codex.tracking);
-    eastHud.update(rawDt,player,journal,interact,alive && !shift.escorting && !wheelOpen && !cutaway && !fighting,
+    if (at('whitecove')) east?.update(journal,trail,foliage.windTime,rawDt,daylight,weather.state.rain,cutaway??camera,codex.tracking);
+    eastHud.update(rawDt,player,journal,at('whitecove') && interact,at('whitecove') && alive && !shift.escorting && !wheelOpen && !cutaway && !fighting,
       grew,trail,beacons,codex.tracking);
 
     if (destination !== 'astra') overworld.sync(recovery!);
 
     // Arbitrate F interaction strictly after existing guide, bowling, Astra, consoles, letters, and seat.
     const standing = player.locomotion === 'grounded' || player.locomotion === 'crouching';
-    const existingTarget = !!talking || arena.bowling.canReset(player) ||
-      (!astra.unit && !astra.pending && atAstraAnchor(player)) ||
-      (trial.atConsole && trial.count === 3 && !trial.online) ||
-      highlands.atConsole !== null ||
-      (standing && letters.some((_, i) => nearReceiver(player.position, i))) ||
-      (standing && !!courtHint(player));
+    const existingTarget = !!talking || (at('highlands') && arena.bowling.canReset(player)) ||
+      (at('singularity') && !astra.unit && !astra.pending && atAstraAnchor(player)) ||
+      (at('frostlake') && trial.atConsole && trial.count === 3 && !trial.online) ||
+      (at('highlands') && highlands.atConsole !== null) ||
+      (at('whitecove') && standing && letters.some((_, i) => nearReceiver(player.position, i))) ||
+      (at('whitecove') && standing && !!courtHint(player));
     const recEligible = alive && !wheelOpen && !cutaway && !fighting && standing && !existingTarget;
     const windTower=emberTower.update(recovery!.state,player.position,recovery!.inTrial,
-      recEligible&&!fieldCamps.residentialFocus,operators.asGuide,foliage.windTime);
+      at('highlands') && recEligible&&!fieldCamps.residentialFocus,operators.asGuide,foliage.windTime);
     if(windTower&&interact&&raiseBeacon(recovery!.state,player.position,operators.asGuide,recovery!.inTrial)){
       recovery!.saveNow();
       hud.pushLog('熔燃信标点亮 · 南风塔恢复上升气流，跳起后按 Space','thermal');
     }
-    const shore=lights04.update(recovery!.state,player.position,recovery!.inTrial,recEligible&&!fieldCamps.residentialFocus);
+    const shore=lights04.update(recovery!.state,player.position,recovery!.inTrial,at('frostlake') && recEligible&&!fieldCamps.residentialFocus);
     if(shore&&interact&&latchShore(recovery!.state,player.position,enemies.relayCleared,recovery!.inTrial)){
       if(!connected(recovery!.state))selectOuting('relay');
       recovery!.saveNow();
@@ -1410,9 +1473,9 @@ async function bootstrap(): Promise<void> {
     if (interact && recCandidate && !existingTarget) {
       recovery!.performInteract(recCandidate);
     }
-    const nearYard = player.position.x >= 36 && player.position.x <= 64 &&
+    const nearYard = (at('outpost07') || at('maplevale')) && player.position.x >= 36 && player.position.x <= 64 &&
       player.position.z >= -46 && player.position.z <= 22;
-    const downShaft=player.position.x>60 && player.position.y< -3;
+    const downShaft=at('quarry04') && player.position.x>60 && player.position.y< -3;
     const mineCue=downShaft && recCandidate?.kind==='deep_mine';
     minePanel.update(player.position,player.yaw,downShaft && alive && !wheelOpen && !cutaway && !hud.isTitleVisible(),
       snap.aimHeld,mineCue?recCandidate.prompt:undefined);
@@ -1434,7 +1497,7 @@ async function bootstrap(): Promise<void> {
       if(fieldDesk.h.cargo.grain>=4)study.mark('grainFull');
     }
     const canGuide = !cutaway && !wheelOpen && !astra.pending && !fighting && alive;
-    const atLane = canGuide && inBowlingLane(player.position) &&
+    const atLane = at('highlands') && canGuide && inBowlingLane(player.position) &&
       (pin==='slope' || pin==='auto' || pin==='free' || arena.bowling.canReset(player));
     bowlingHud.update(arena.bowling,player,atLane);
     const homeView = fieldCamps.homeView(rawDt,{dir:atmosphere.liveSunDir,day:daylight,rain:weather.state.rain});
@@ -1458,17 +1521,20 @@ async function bootstrap(): Promise<void> {
     if(incoming&&(!formal||!mayCall(hud.desk.launchMode,codex.tracking,recovery!.state)))incoming=false;
     const offer=incoming&&canGuide&&!reveal.active&&!reader.current&&!outdoor&&!downShaft&&!fieldDesk.active;
     const routeMarker = highlandHud.update(route,player,codex.tracking,canGuide && !incoming && !storyMarker && !atLane && !outdoor && !downShaft);
-    const tracking = storyMarker ?? outdoor ?? routeMarker;
+    const focus = storyMarker ?? outdoor;
+    const tracking = focus ? projectLandmark(focus,worldFrame.region) : routeMarker;
     const compassLandmarks = [
       ...arena.landmarks,
+      { id:'garden', label:'枫蜜河谷农庄', shortCode:'R-02', color:'#edd77f', position:{x:56,y:1,z:20} },
+      { id:'quarry04', label:'04 号深井入口', shortCode:'04', color:'#8ad2ec', position:{x:53,y:0,z:-3} },
       { id: 'recovery', label: '07号站检修院', shortCode: 'R-01', complete: recovery!.state.rewards.firstIrrigation, color: '#38bdf8', position: { x: 52.8, y: 1.5, z: 5.8 } },
-    ];
+    ].map(mark=>projectLandmark(mark,worldFrame.region));
     hud.update(rawDt, hudState, compassLandmarks, camera, tracking,
-      canRetryAstra(astra,player,destination==='astra') || astra.pending);
+      at('singularity') && (canRetryAstra(astra,player,destination==='astra') || astra.pending));
     flightHud.update(player);
     if (astral) astralHud?.update(player,astral,wheelOpen);
     const localLake = !tracking || tracking.id==='lake' || (trial.online && trial.restored<1);
-    lakeHud.update(trial, player.position, camera, (localLake || !!cutaway) && !wheelOpen && player.locomotion !== 'defeated', !!cutaway, hudState.yawDeg);
+    lakeHud.update(trial, player.position, camera, at('frostlake') && (localLake || !!cutaway) && !wheelOpen && player.locomotion !== 'defeated', !!cutaway, hudState.yawDeg);
     contextHint.update(player,!storyMarker && !recCandidate && !cutaway && !wheelOpen && !snap.aimHeld,astral?.placing && astral.placementValid);
     draw(elapsed, cutaway ?? (snap.aimHeld ? undefined : homeView), cutaway || homeView ? 0 : feedback.speedFeel);
     feedback.restoreCamera(camera);
@@ -1501,6 +1567,7 @@ async function bootstrap(): Promise<void> {
       recovery:recovery!,
       renderer, settings, atmosphere, weather, hud, player, camera, applyGraphics, supportsGi,
       ready: () => !!rig && !!east,
+      chunks: () => chunks.stats(),
       waitForProps: async () => { await Promise.all([recovery?.bridge.deep?.load(),east!.ready, enemies.prepareSlugs(loadSlug), enemies.prepareGuard(loadGuard)]); },
       waitForVisitor: () => astra.updateWanderer(0, player, atmosphere.liveSunColor, operators.asAstra),
       step(paint, survey) {

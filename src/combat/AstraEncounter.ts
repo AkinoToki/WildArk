@@ -58,12 +58,13 @@ export class AstraEncounter {
   get overloading() { return !!this.battle?.gravity.overloading; }
 
   inRange(position: THREE.Vector3) {
-    return position.distanceToSquared(center) < 18 ** 2 && position.z >= 16;
+    return this.local && position.distanceToSquared(center) < 18 ** 2 && position.z >= 16;
   }
 
   get loadProgress() { return this.pending ? this.transferred : undefined; }
-  get pending() { return this.requested && !this.unit; }
-  get engaged() { return this.requested && !this.unit?.state.destroyed; }
+  private get local() { return !this.physics.frame || this.physics.frame.region==='singularity'; }
+  get pending() { return this.local && this.requested && !this.unit; }
+  get engaged() { return this.local && this.requested && !this.unit?.state.destroyed; }
   get casting() { return this.brain.telegraph; }
   get telegraphedMove() { return this.casting ? this.castingMove : null; }
 
@@ -101,9 +102,13 @@ export class AstraEncounter {
     });
     return this.loading = Promise.all([model, import('./AstraBattle'), import('./AstraWanderer')])
     .then(([rig, { AstraBattle }, { AstraWanderer }]) => {
-      this.battle = new AstraBattle(this.physics, rig, poseScale, this.onMark);
-      this.wanderer = new AstraWanderer(this.physics, center, rig);
-      this.feet.add(this.battle.flare.root);
+      const install = () => {
+        this.battle = new AstraBattle(this.physics, rig, poseScale, this.onMark);
+        this.wanderer = new AstraWanderer(this.physics, center, rig);
+        this.feet.add(this.battle.flare.root);
+      };
+      if (this.physics.frame) this.physics.frame.capture('singularity',install);
+      else install();
     }).catch(error => {
       console.warn('Astra could not load.', error);
       this.failed = this.requested;

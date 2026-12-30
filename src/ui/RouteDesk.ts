@@ -36,7 +36,7 @@ export function mountRoutes(panel:HTMLElement, select:(id:Tracking)=>void) {
     const current = mode==='free' ? undefined : state.activeStop ?? chooseRoute(mode,null,state,feet)?.stop;
     const t = state.trials;
     nav.scrollTop=0;
-    nav.querySelector('.wa-east-route')!.innerHTML=state.east ? lineMap(state.east,feet,state.trail,mode==='passage') : '';
+    nav.querySelector('.wa-east-route')!.innerHTML=state.east ? lineMap(state.east,feet,state.trail,mode==='passage',!state.regionId || state.regionId==='whitecove') : '';
     nav.querySelector('span')!.textContent = '区域信标　'+[t.lake,t.rift,t.tower,state.ember?.done].filter(Boolean).length+' / '+(state.ember?4:3);
     const priority=(id:Stop)=>id===current?0:id==='window'?1:2;
     nav.querySelector('.wa-routes')!.innerHTML = ids.filter(id=>
@@ -63,27 +63,26 @@ export function mountRoutes(panel:HTMLElement, select:(id:Tracking)=>void) {
 
 // A paused, north-up strip map in world coordinates. The player dot never
 // changes trial state. All copy comes from authored local entries.
-function lineMap(book:Letters,feet:Vector3,trail:WhaleTrail|undefined,passage:boolean) {
+function lineMap(book:Letters,feet:Vector3,trail:WhaleTrail|undefined,passage:boolean, here:boolean) {
   const sites=(passage ? stations : letters).map(({x,z,name},i)=>{
     const pos=(passage?[[103,39],[145,-36],[66,-36]]:[[60,4],[104,39],[145,-36],[72,-36]])[i];
     const active=passage ? trail?.lit[i] : book.found.has(i);
     return `<circle cx="${x}" cy="${z}" r="3.5" fill="${active?'#6ce0b4':'#ffe344'}"/>
       <text x="${pos[0]}" y="${pos[1]}">${name}</text>`;
   });
-  return `<svg viewBox="-54 -52 254 104" class="wa-east-map" role="img" aria-label="东线旧城路线图，白点为当前位置，北方朝上">
+  return `<svg viewBox="45 -52 152 104" class="wa-east-map" role="img" aria-label="白汀湾旧城路线图，北方朝上">
     <path fill="#263e46" d="M-49-40L-39-48H192V38L181 47H-49Z"/>
     <path fill="#37505b" d="M-49-40L-39-48H49V47H-49Z"/>
     <path fill="#407b8c" d="M-40-17H-12V14H-40Z"/>
     <path fill="#425d4a" d="M147-46H191V15L168 10L135-16Z"/>
     <path fill="#536760" d="M62-5H90V15H62ZM98 3H143V15H98ZM98 31H143V45H98Z"/>
     <path stroke="#b5c5bc" opacity=".18" d="M-50 0H193M0-48V48M50-48V48M100-48V48M150-48V48"/>
-    <path fill="none" stroke="#b2c5ab" stroke-dasharray="2 2" d="${passage ? 'M0 22L33 29L55 23H170L175-25L133-24L107-30L93-24' : 'M0 22L33 29L55 23H76V8M76 23H170V-26L133-24L107-30L95-26L107-30V-39H69L60-24L59 20L76 18V8'}"/>
-    <circle cx="52.8" cy="5.8" r="3" fill="#38bdf8"/>
-    <g fill="#e9f2ec" font-size="7" font-weight="600"><text x="-36" y="-2">寒湖</text>
-      <text x="-10" y="37">起降坪</text><text x="-41" y="-34" fill="#9fc1cb">N ↑</text><text x="34" y="13" fill="#7dd3fc">检修院</text>${sites.join('')}</g>
-    <circle cx="${feet.x}" cy="${feet.z}" r="6" fill="#ffffff36"/>
-    <circle cx="${feet.x}" cy="${feet.z}" r="3.2" stroke="#112534" fill="white"/>
-  </svg><details class="wa-east-paper"><summary>东线手记　${book.archive.size} / 4　·　白点是你</summary>
+    <path fill="none" stroke="#b2c5ab" stroke-dasharray="2 2" d="${passage ? 'M60 32L55 23H170L175-25L133-24L107-30L93-24' : 'M60 32L55 23H76V8M76 23H170V-26L133-24L107-30L95-26L107-30V-39H69L60-24L59 20L76 18V8'}"/>
+    <g fill="#e9f2ec" font-size="7" font-weight="600">
+      <text x="50" y="42" fill="#9fc1cb">N ↑</text>${sites.join('')}</g>
+    ${here?`<circle cx="${feet.x}" cy="${feet.z}" r="6" fill="#ffffff36"/>
+    <circle cx="${feet.x}" cy="${feet.z}" r="3.2" stroke="#112534" fill="white"/>`:''}
+  </svg><details class="wa-east-paper"><summary>东线手记　${book.archive.size} / 4　·　${here?'白点是你':'白汀湾旧城'}</summary>
     ${letters.map(({name,text},i)=>`<p><strong>${name}</strong>${book.archive.has(i)?text:'尚未阅读'}</p>`).join('')}
     ${book.complete?`<p>${epilogue}</p>`:''}
   </details>`;

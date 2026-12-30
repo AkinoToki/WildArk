@@ -50,6 +50,7 @@ export function recoverField(player:PlayerController,world:WorldState,fromLake:b
   let label=sites.start.name;
   for (const id of candidates) {
     const site=sites[id];
+    physics.frame?.enter(id==='east'?'whitecove':id==='tower'||id==='rift'?'highlands':'frostlake',site);
     for (const [dx,dz] of id==='start'||id==='shore'||id==='east' ? origin : offsets) {
       feet=safeFeet(physics,site.x+dx,site.y,site.z+dz);
       if (feet) break;

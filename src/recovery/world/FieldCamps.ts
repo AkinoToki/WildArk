@@ -1,3 +1,5 @@
+import { projectPoint, siteRegion, type RegionId } from '../../world/WorldRegistry';
+import { localSites } from './RegionalSites';
 import {passing} from './StreetWalk';
 import { nearbyResident, shift, StreetNeighbors } from './Neighbors';
 import { requests, remaining } from '../sim/neighborhood';
@@ -125,6 +127,7 @@ export class FieldCamps {
   private readonly status = document.createElement('div');
   private readonly pin = document.createElement('div');
   private tick = -1;
+  private region?: RegionId;
   escortingRivet=false;
   private readonly neighbors:StreetNeighbors;
   private readonly traffic: NetworkTraffic;
@@ -186,11 +189,13 @@ export class FieldCamps {
   }
   sync(force = false, dt = 0) {
     const h = this.desk.h;
-    this.neighbors?.update(this.controller.state,this.player.position,this.controller.inTrial,this.escortingRivet);
+    const region = this.player.physics?.frame?.region;
+    this.neighbors?.update(this.controller.state,this.player.position,this.controller.inTrial || (!!region && region !== 'whitecove'),this.escortingRivet);
     this.traffic.update(this.controller.state, dt, this.player.position, this.desk.followed);
     this.drones.update(h, dt, this.player.position);
     this.ecosystem.update(h, dt, this.player.position);
-    if (force || this.tick !== this.controller.state.header.tick) {
+    if (force || this.tick !== this.controller.state.header.tick || this.region !== region) {
+      this.region = region;
       this.scene.sync(h);
       const orders = h.freight?.orders ?? [];
       const pending = orders.reduce((n, o) => n + o.deliveries, 0);
@@ -219,7 +224,7 @@ export class FieldCamps {
         this.manifest = next;
         parts.push('配送 ' + activeRoutes + ' / ' + routes.length);
       } else this.manifest.clear();
-      const habitat = nearestSuccession(h, this.player.position, 9);
+      const habitat = nearestSuccession(localSites(h, region), this.player.position, 9);
       if (habitat) parts.push(habitat.label + ' ' + Math.round(habitat.progress * 100) + '%');
       write(this.routeStatus, parts.join('　/　'));
       this.tick = this.controller.state.header.tick;
@@ -267,16 +272,20 @@ export class FieldCamps {
     else this.leaveFurniture();
   }
   private readonly record = new HomeRecord();
+  private here(at: Vec3Like) {
+    const region = this.player.physics?.frame?.region;
+    return !region || region === siteRegion(at);
+  }
   // The player should never see a doorway or furniture prompt while F
   // silently advances the guide's conversation on the other side of a wall.
   get residentialFocus(){
     const feet=this.player.position;
-    const owns=(p:StudioHouse)=>enclosed(p.design)&&(inHome(p,feet)||nearEntrance(p,feet));
+    const owns=(p:StudioHouse)=>this.here(p.at)&&enclosed(p.design)&&(inHome(p,feet)||nearEntrance(p,feet));
     return !!this.walk || !!this.desk.h.studios?.some(owns) || this.scene.liveKitHomes.some(owns);
   }
   get currentHome() {
     return (
-      this.desk.h.studios?.find((s) => enclosed(s.design) && inHome(s, this.player.position)) ??
+      this.desk.h.studios?.find((s) => this.here(s.at) && enclosed(s.design) && inHome(s, this.player.position)) ??
       this.scene.liveKitHomes.find((s) => inHome(s, this.player.position))
     );
   }
@@ -331,7 +340,7 @@ export class FieldCamps {
     );
   }
   grow(point: Vec3Like, r: number) {
-    if (encourage(this.desk.h, point, r)) this.log('生息 · 枝芽和幼穗加速生长');
+    if (encourage(localSites(this.desk.h, this.player.physics?.frame?.region), point, r)) this.log('生息 · 枝芽和幼穗加速生长');
   }
   private changed(msg: string) {
     if (!msg) return;
@@ -364,7 +373,8 @@ export class FieldCamps {
     const goal = this.desk.goal;
     this.pin.hidden = !goal || !canGuide;
     if (goal && canGuide) {
-      const guide = routeReading(feet, goal, yaw);
+      const owner = goal.regionId ?? siteRegion(goal);
+      const guide = routeReading(feet, projectPoint(goal, owner, this.player.physics?.frame?.region), yaw);
       write(this.pin, `◇　${goal.name}　${guide.direction} ${guide.distance} m　·　O 地图`);
     }
     if (this.stood) pressed = false;
@@ -375,9 +385,9 @@ export class FieldCamps {
       this.cue.toggleAttribute('data-home', !!interior);
       const home =
         interior ??
-        h.studios?.find((s) => enclosed(s.design) && nearEntrance(s, feet)) ??
+        h.studios?.find((s) => this.here(s.at) && enclosed(s.design) && nearEntrance(s, feet)) ??
         this.scene.liveKitHomes.find((s) => nearEntrance(s, feet));
-      const index = stations.findIndex((s) => within(s, feet, 3));
+      const index = stations.findIndex((s) => this.here(s) && within(s, feet, 3));
       const panel = this.water;
       const available = home && !home.design.kitPlan && !this.walk && !this.rest &&
         (!this.actions?.storing || !interior || nearEntrance(home, feet));
@@ -480,7 +490,7 @@ export class FieldCamps {
         } else if (
           interior?.design.kitPlan &&
           interior.id < 1100 &&
-          campPorts(h).some((p) => p.id > 100 && within(feet, p.at, 2.75))
+          campPorts(h).some((p) => p.id > 100 && (!this.player.physics?.frame || this.scene.campHere(p)) && within(feet, p.at, 2.75))
         ) {
           this.prompt('F　营地路网 · ' + name, 'I　布置家具　·　Shift + L 营地仓储');
           if (pressed) this.desk.open('atlas');
@@ -677,7 +687,7 @@ export class FieldCamps {
           dist = Infinity;
         for (const p of h.pieces) {
           if (
-            !p.at ||
+            !p.at || !this.here(p.at) ||
             p.kind === 'flowers' ||
             p.kind === 'path' ||
             !within(p.at, feet, Math.min(tendRange(h, p), dist))
@@ -687,7 +697,7 @@ export class FieldCamps {
           dist = flat(p.at, feet);
         }
         const camp = campPorts(h).find(
-          (p) => p.id > 100 && within(feet, p.at, 2.75) && flat(p.at, feet) < dist,
+          (p) => p.id > 100 && (!this.player.physics?.frame || this.scene.campHere(p)) && within(feet, p.at, 2.75) && flat(p.at, feet) < dist,
         );
         if (camp) {
           this.prompt('F　' + camp.name + ' · 营地路网', 'Shift + L 营地仓储　·　可前往另一座营地');
@@ -700,7 +710,7 @@ export class FieldCamps {
             else if (candidate.kind === 'warehouse') this.desk.open('network', 'store:' + candidate.id);
             else this.changed(tend(h, candidate, feet));
           }
-        } else if(!this.controller.inTrial) {
+        } else if(!this.controller.inTrial && this.here(stations[1])) {
           const k=nearbyResident(this.controller.state,feet);
           if(k&&!(k==='repair'&&this.escortingRivet)){
             const a=shift(this.controller.state,k);

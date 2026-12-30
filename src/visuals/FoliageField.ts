@@ -26,11 +26,11 @@ export class FoliageField {
   public readonly reactionTexture: THREE.DataTexture;
   private reactionRevision = -1;
 
-  constructor(waterBounds: WaterBounds, mats: ProceduralMaterialSet, private readonly meadow: MeadowReactions) {
+  constructor(waterBounds: WaterBounds, mats: ProceduralMaterialSet, private readonly meadow: MeadowReactions, openWorld=false) {
     this.reactionTexture = new THREE.DataTexture(meadow.pixels, meadow.size, meadow.size);
     this.reactionTexture.minFilter = this.reactionTexture.magFilter = THREE.LinearFilter;
     this.syncReactions();
-    addLandscape(this.group, mats, this.time, this.reactionTexture, this.wind.texture);
+    addLandscape(this.group, mats, this.time, this.reactionTexture, this.wind.texture, openWorld);
     const mat = new THREE.ShaderMaterial({
       side: THREE.DoubleSide,
       fog: true,

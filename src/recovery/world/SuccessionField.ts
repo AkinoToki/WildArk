@@ -1,3 +1,4 @@
+import { siteRegion } from '../../world/WorldRegistry';
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import type { PhysicsWorld } from '../../physics/PhysicsWorld';
@@ -516,7 +517,9 @@ export class SuccessionField {
     this.bounds.makeEmpty();
     const distance = ({ at }: SuccessionSite) =>
       focus ? Math.hypot(at.x - focus.x, at.y - focus.y, at.z - focus.z) : 0;
+    const region = this.physics.frame?.region;
     for (const site of h.succession.sites) {
+      if (region && siteRegion(site.at) !== region) continue;
       if (site.growth && distance(site) < 38) this.visible.push(site);
     }
     if (this.visible.length > nearbyLimit) {

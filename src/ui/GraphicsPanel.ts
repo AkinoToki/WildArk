@@ -7,7 +7,7 @@ export function graphicsHint(key: keyof GraphicsSettings, s: GraphicsSettings) {
   switch (key) {
     case 'pixels': return '角色与近景道具分层绘制。俯瞰档抬高户外视角，瞄准时回到肩后。像素画风保留 GI+ 倒影，以描边代替柔光。';
     case 'resolution': return s.resolution === 'auto'
-      ? `自动调整渲染精度，目标为 ${s.fps === 30 ? 30 : 60} FPS。`
+      ? `按帧耗时自动调整渲染像素比（DPR），目标为 ${s.fps === 30 ? 30 : 60} FPS。界面清晰度保持不变。`
       : s.resolution === 'native' ? '原生分辨率跟随屏幕像素密度。' : '固定渲染高度，宽度随窗口比例变化。';
     case 'fps': return s.fps ? `帧率上限为 ${s.fps} FPS，实际帧率取决于设备。` : '帧率跟随设备性能和屏幕刷新率。';
     case 'gi': return 'GI+ 增加湖面倒影、体积光与柔光，显卡负载较高。';
@@ -189,8 +189,9 @@ export class GraphicsPanel {
 
   close() { if (this.open) this.toggle(); }
 
-  measure(canvas: HTMLCanvasElement) {
-    const value = `${canvas.width} × ${canvas.height} PX`;
+  measure(canvas: HTMLCanvasElement, dpr: number) {
+    const scale = this.settings.resolution === 'auto' ? ` · ${dpr.toFixed(2)}×` : '';
+    const value = `${canvas.width} × ${canvas.height} PX${scale}`;
     if (this.meter.value !== value) this.meter.value = value;
   }
 }

@@ -1,3 +1,5 @@
+import { siteRegion, projectPoint } from '../../world/WorldRegistry';
+import { localSites } from './RegionalSites';
 import { entrances, entryFrame } from '../sim/floorPlan';
 import { courtyardModel } from './Courtyard';
 import type { Courtyard } from '../sim/courtyard';
@@ -298,6 +300,17 @@ export class HomesteadScene {
     this.releaseStudioPreview();
   }
 
+  here(at: Vec3Like) {
+    const region = this.physics.frame?.region;
+    return !region || region === siteRegion(at);
+  }
+  localPoint(at: Vec3Like) {
+    return projectPoint(at, siteRegion(at), this.physics.frame?.region);
+  }
+  campHere(port: { id: number; at: Location }) {
+    return port.id > 100 ? this.mounted.has(port.id) : this.here(port.at);
+  }
+
   ground(x: number, z: number, baseY: number) {
     const hit = this.physics.world.castRayAndGetNormal(
       new RAPIER.Ray({ x, y: baseY + 2.2, z }, down),
@@ -332,6 +345,7 @@ export class HomesteadScene {
     // canonical zero as the JSON round trip, including on adjacent foundations.
     const cm = Math.round((floor ?? feet.y) * 100);
     const at = { x, z, turn, y: cm === 0 ? 0 : cm / 100 };
+    if (!this.here(at)) return { at, reason: '请选择本区的营建用地' };
     const reason = siteError(h, kind, at, feet);
     if (reason) return { at, reason };
     if (floor === null) return { at, reason: '请选择稳定的地面' };
@@ -395,6 +409,7 @@ export class HomesteadScene {
     z = snap(z);
     const floor = this.ground(x, z, feet.y);
     const at = { x, z, turn, y: Math.round((floor ?? feet.y) * 100) / 100 || 0 };
+    if (!this.here(at)) return { at, reason: '请选择本区的营建用地' };
     const reason = studioSiteError(h, d, at, feet);
     if (reason) return { at, reason };
     if (floor === null) return { at, reason: '请选择稳定的地面' };
@@ -429,9 +444,10 @@ export class HomesteadScene {
    * neighbouring room solid during placement. */
   kitObstruction(h: HomesteadState, op: KitAction, _feet: Vec3Like): string {
     const { at, kind, level = 0 } = op;
-    if (op.remove || kind === 'base') return '';
+    if (!op.remove && kind === 'base') return this.here(at) ? '' : '请选择本区的营建用地';
     const tile = builtTiles(h).find((t) => t.at.x === at.x && t.at.z === at.z);
-    if (!tile) return '请先选择地基';
+    if (!tile || !this.mounted.has(100 + tile.id)) return '请先选择地基';
+    if (op.remove) return '';
     const own = this.mounted.get(100 + tile.id)?.bodies;
     const facing = new T.Quaternion().setFromAxisAngle(up, (at.turn * Math.PI) / 2);
     const point = (x: number, y: number, z: number) => new T.Vector3(x, y, z).applyQuaternion(facing).add(at);
@@ -490,7 +506,7 @@ export class HomesteadScene {
 
   pick(h: HomesteadState, x: number, z: number) {
     return h.pieces.find((p) => {
-      if (!p.at) return false;
+      if (!p.at || !this.here(p.at)) return false;
       const box = halfSize(p.kind, p.at.turn);
       return Math.abs(x - p.at.x) <= Math.max(0.45, box.x) && Math.abs(z - p.at.z) <= Math.max(0.45, box.z);
     });
@@ -757,7 +773,8 @@ export class HomesteadScene {
     this.mounted.delete(id);
     this.kitMap.delete(id);
   }
-  sync(h: HomesteadState) {
+  sync(all: HomesteadState) {
+    const h = localSites(all, this.physics.frame?.region);
     let changed = false;
     if (this.world !== this.physics.world) {
       this.rainKey = undefined;
@@ -785,6 +802,13 @@ export class HomesteadScene {
     stations.forEach((s, i) => {
       const key = -i - 1,
         label = s.id + h.stops[i].restored;
+      if (!this.here(s)) {
+        if (this.mounted.has(key)) {
+          this.detach(key);
+          changed = true;
+        }
+        return;
+      }
       if (this.mounted.get(key)?.label === label) return;
       this.detach(key);
       this.mount(

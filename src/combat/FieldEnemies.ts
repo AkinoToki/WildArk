@@ -13,6 +13,7 @@ import { SlugRig, slugTemplate } from '../visuals/SlugRig';
 import { EnemyModel } from '../visuals/EnemyModels';
 import { LungeCue } from '../visuals/LungeCue';
 import { EnemyAI, ENEMY_LEASH, SLUG_LUNGE, type EnemyKind, type Encounter } from './EnemyAI';
+import { Zone06EnemyVisualRegistry } from './Zone06EnemyVisualRegistry';
 
 type Actor = Pick<PlayerController, 'position' | 'hp' | 'locomotion' | 'damage' | 'sound' | 'lockedTarget'>;
 const down = new THREE.Vector3(0,-1,0);
@@ -100,7 +101,13 @@ export class FieldEnemies {
   private slugReady?: Promise<void>;
   private guardReady?: Promise<void>;
 
-  constructor(private readonly physics: PhysicsWorld) {}
+  constructor(private readonly physics: PhysicsWorld) {
+    // Only the southern guard is a temporary visual stand-in. The relay
+    // warden has its own rig and never participates in Zone 06 swaps.
+    const root = this.guard.model.root;
+    this.guard.feet.add(Zone06EnemyVisualRegistry.forWorld(physics)
+      .mount('keystone_bulwark', root, root.getObjectByName('warning')!));
+  }
 
   get relayCleared() {
     return this.relayMounted && this.relay.every(f =>
@@ -134,7 +141,11 @@ export class FieldEnemies {
     this.channel=channel;
     this.relayMounted=false;
     this.units=(channel?.patrolAvailable ? this.all : this.regular).slice();
-    for (const unit of this.units) unit.reset(this.physics);
+    for (const unit of this.units) {
+      const region = unit.ai.encounter==='south' ? 'singularity' : unit===this.patrol ? 'frostlake' : 'highlands';
+      if (this.physics.frame) this.physics.frame.capture(region,()=>unit.reset(this.physics));
+      else unit.reset(this.physics);
+    }
   }
 
   private readonly solid = (collider: RAPIER.Collider) =>
@@ -183,13 +194,14 @@ export class FieldEnemies {
   beforeStep(dt: number, player: Actor, bossSpawned: boolean, bossPending: boolean, relayActive = false) {
     // Loading a save can independently change the canal and the north bank.
     const patrolling = this.units.includes(this.patrol);
-    if (this.channel?.patrolAvailable && !patrolling) {
+    if (this.channel?.patrolAvailable && !patrolling && (!this.physics.frame || this.physics.frame.region==='frostlake')) {
       this.patrol.reset(this.physics);
       this.units.push(this.patrol);
     } else if (!this.channel?.patrolAvailable && patrolling) this.retire(this.patrol,player);
-    this.syncRelay(player,relayActive);
+    if (!this.physics.frame || this.physics.frame.region==='frostlake') this.syncRelay(player,relayActive);
     for (const f of this.units) {
       const {ai,body:sb,start} = f;
+      if (!sb.state.destroyed && this.physics.frame && !sb.body.isEnabled()) continue;
       const south = ai.encounter==='south';
       const shore = ai.encounter==='shore';
       if (south && bossSpawned && !sb.state.destroyed) this.physics.destroyBody(sb,true);
@@ -234,6 +246,7 @@ export class FieldEnemies {
   afterStep(dt: number, player: Actor) {
     for (const f of this.units) {
       const {ai,body:sb,start} = f;
+      if (!sb.state.destroyed && this.physics.frame && !sb.body.isEnabled()) continue;
       if (sb.state.destroyed) {
         if (player.lockedTarget === sb) player.lockedTarget = null;
         f.warning.visible = false;

@@ -1,3 +1,5 @@
+import { siteRegion } from '../../world/WorldRegistry';
+import { tileRegions } from '../world/RegionalSites';
 import { studioDoor } from '../sim/studio';
 import { fieldBrief, fieldMarks } from './FieldBrief';
 import type { Outing } from '../sim/expedition';
@@ -42,7 +44,7 @@ import type { PlayerController } from '../../player/PlayerController';
 import type { RecoveryController } from '../world/RecoveryController';
 import { HomesteadScene, snap } from '../world/HomesteadScene';
 import { deliverOre, transfer } from '../sim/fieldTrade';
-import { atlas, destinations, type Destination } from './FieldAtlas';
+import { atlas, destinations, sectorPins, type Destination } from './FieldAtlas';
 import { catalogue, updateCatalogue, inventoryStrip, tradePanel } from './Outfit';
 import './fieldDesk.css';
 
@@ -140,6 +142,7 @@ export class FieldDesk {
   mark(key:string) { this.pin=key; this.socket=undefined; }
   get goal(): Destination | undefined {
     if (this.socket && this.pin === this.socket.key) return this.socket;
+    if (this.player.physics?.frame && this.pin.startsWith('sector-')) return sectorPins.find(p=>p.key===this.pin);
     return this.pin ? destinations(this.h).find((p) => p.key === this.pin) : undefined;
   }
   private get feet() {
@@ -437,7 +440,7 @@ export class FieldDesk {
   private householdAction(cmd:string) {
     const s=this.controller.state,trial=this.controller.inTrial;
     if(trial||this.mode!=='atlas')return;
-    const {home,level,all}=occupiedRoom(s,this.feet,this.scene.liveKitHomes);
+    const {home,level,all}=occupiedRoom(s,this.feet,this.scene.liveKitHomes,this.player.physics.frame?.region);
     const confirmation=this.confirmOrder;
     this.confirmOrder=undefined;
     if(cmd==='open')return this.openNeighborhood();
@@ -530,6 +533,8 @@ export class FieldDesk {
         this.commit();
         break;
       case 'unload':
+        if (this.player.physics.frame && this.player.physics.frame.region !== 'outpost07')
+          return this.flash('请先前往 07 号前哨检修院');
         this.changed(deliverOre(this.controller.state, this.feet));
         break;
     }
@@ -598,24 +603,28 @@ export class FieldDesk {
       inventoryStrip(this.h) + (this.controller.inTrial ? '<strong>样板院 · 不保存</strong>' : '');
     if (this.mode === 'studio') return;
     if (this.mode === 'atlas'&&this.book&&!this.controller.inTrial){
-      this.el('.field-paper').innerHTML=houseBook(this.controller.state,this.feet,this.scene.liveKitHomes,this.contact,this.confirmOrder);
+      this.el('.field-paper').innerHTML=houseBook(this.controller.state,this.feet,this.scene.liveKitHomes,this.contact,this.confirmOrder,this.player.physics.frame?.region);
       return;
     }
     if (this.mode === 'house') return this.kit.paint();
     if (this.mode === 'pack')
       return this.loadout.render(this.el('.field-paper'), this.controller.state, this.h);
     if (this.mode === 'network')
-      return this.planner.render(this.el('.field-paper'), this.controller.state, this.feet, this.controller.inRescueTrial ? 'rescue' : this.controller.inLineTrial ? 'lines' : this.controller.inDeliveryTrial);
-    if (this.mode === 'freight') return this.manifest.render(this.el('.field-paper'), this.h, this.feet);
+      return this.planner.render(this.el('.field-paper'), this.controller.state, this.feet, this.controller.inRescueTrial ? 'rescue' : this.controller.inLineTrial ? 'lines' : this.controller.inDeliveryTrial, this.player.physics.frame?.region);
+    if (this.mode === 'freight') return this.manifest.render(this.el('.field-paper'), this.h, this.feet, this.player.physics.frame?.region);
     if (this.building) {
       updateCatalogue(this.panel, this.h, this.selected, this.remove);
       this.el('aside div span').textContent = this.h.pieces.length + ' / ' + limit;
       this.refresh();
+    } else if (this.mode === 'atlas') {
+      const region = this.player.physics.frame?.region;
+      const { inTrial, state } = this.controller;
+      const cards = inTrial ? '' : householdBar(state) + windowLetter(state,this.h,this.feet,region) + fieldBrief(state);
+      const survey = atlas(this.h, this.feet, this.pin, inTrial ? '' : fieldMarks(state, !!region), region);
+      // Put all seven destinations above the fold when opening the world map.
+      this.el('.field-paper').innerHTML = region ? survey + cards : cards + survey;
     } else {
-      this.el('.field-paper').innerHTML =
-        this.mode === 'atlas'
-          ? (this.controller.inTrial?'':householdBar(this.controller.state)+windowLetter(this.controller.state,this.h,this.feet)+fieldBrief(this.controller.state))+atlas(this.h, this.feet, this.pin, this.controller.inTrial?'':fieldMarks(this.controller.state))
-          : tradePanel(this.controller.state, this.h, this.feet);
+      this.el('.field-paper').innerHTML = tradePanel(this.controller.state, this.h, this.feet);
     }
   }
   private packError(p: Piece) {
@@ -652,7 +661,7 @@ export class FieldDesk {
     title.textContent =
       issue ||
       recipes[k].name + '　/　' + Math.round(flat(this.feet, at)) + ' m　朝' + cursorDirection[this.turn];
-    sub.textContent = (issue && !kit && supplyTip(this.h,k,this.feet)) ||
+    sub.textContent = (issue && !kit && supplyTip(this.h,k,this.feet,this.player.physics.frame?.region)) ||
       (k==='lantern' && this.h.stops[1].restored?'旧城回礼 · 麦穗灯罩。'+recipes[k].note:recipes[k].note);
     if (!issue && k === 'plot') {
       const near = (support: keyof typeof coverage) =>
@@ -735,17 +744,27 @@ export class FieldDesk {
       return;
     }
     const ports = campPorts(this.h);
-    const from = ports.find((p) => within(this.feet, p.at, 2.75));
+    const from = ports.find((p) => this.scene.campHere(p) && within(this.feet, p.at, 2.75));
     const end = ports.find((p) => p.id === id);
-    if (!from || !end?.at || !this.scene.canArrive(end.at)) {
+    if (!from || !end || from.id === end.id) return this.flash('请先在木屋旁站稳');
+    if (this.h.cargo.grain < 2) return this.flash('启程需要 2 份野外谷物');
+    const a = end.at;
+    const frame = this.player.physics.frame;
+    const origin = frame?.region;
+    if (frame) {
+      const owner = end.id > 100 ? tileRegions(this.h.tiles ?? []).get(end.id - 100) : undefined;
+      frame.enter(owner ?? siteRegion(a), a);
+      // Test the actual destination colliders before charging or moving the player.
+      this.scene.sync(this.h);
+    }
+    if (!this.scene.canArrive(a) || !bookJourney(this.h, from.id, id, this.feet)) {
+      if (frame && origin) {
+        frame.enter(origin, this.feet);
+        this.scene.sync(this.h);
+      }
       this.flash('目的地受阻，请先清理屋内空间');
       return;
     }
-    if (!bookJourney(this.h, from.id, id, this.feet)) {
-      this.flash('启程需要 2 份野外谷物');
-      return;
-    }
-    const a = end.at;
     this.feet.copy(a);
     this.feet.y += 0.06;
     this.player.group.position.copy(this.feet);

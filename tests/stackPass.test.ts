@@ -42,14 +42,21 @@ describe('stacked display',()=>{
     const pass=new StackPass(true), scene=new T.Scene(), view=new T.PerspectiveCamera();
     const drawSizes:number[][]=[];
     let current:T.WebGLRenderTarget|null=null;
+    let dpr=1;
     const renderer={
-      getDrawingBufferSize:(out:T.Vector2)=>out.set(1920,1080),
+      getSize:(out:T.Vector2)=>out.set(1920,1080),
+      getDrawingBufferSize:(out:T.Vector2)=>out.set(1920,1080).multiplyScalar(dpr).floor(),
       getRenderTarget:()=>current,
       setRenderTarget:(next:T.WebGLRenderTarget|null)=>current=next,
       render:()=>drawSizes.push(current?[current.width,current.height,Number(current.depthBuffer)]:[])
     };
     for(const bold of [false,true]) pass.render(renderer as unknown as T.WebGLRenderer,scene,view,new T.Group(),bold);
     expect(drawSizes).toEqual([[640,360,1],[640,360,0],[],[384,216,1],[384,216,0],[]]);
+    // At 0.8 DPR the old pitch would drop from 3 to 2, increasing shading cost.
+    drawSizes.length=0;
+    dpr=.8;
+    for(const bold of [false,true]) pass.render(renderer as unknown as T.WebGLRenderer,scene,view,new T.Group(),bold,1);
+    expect(drawSizes).toEqual([[512,288,1],[512,288,0],[],[308,173,1],[308,173,0],[]]);
     pass.dispose();
   });
 });

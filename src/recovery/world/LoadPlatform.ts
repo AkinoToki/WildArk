@@ -25,7 +25,7 @@ export class LoadPlatform {
 
   recall() {
     const w=this.physics;
-    if (this.sled && w.bodies.includes(this.sled)) w.retireBody(this.sled);
+    if (this.sled && w.owns(this.sled)) w.retireBody(this.sled);
     this.sled=w.addDynamicBox(origin,new V(.84,.80,.84),this.mesh,'04 轨道配重',
       ['MovableBody'],6,3);
     this.sled.body.lockRotations(true,true);
@@ -84,6 +84,6 @@ export class LoadPlatform {
   }
 
   dispose() {
-    if (this.physics.bodies.includes(this.sled)) this.physics.retireBody(this.sled);
+    if (this.physics.owns(this.sled)) this.physics.retireBody(this.sled);
   }
 }

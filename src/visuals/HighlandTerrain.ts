@@ -189,12 +189,13 @@ function wayfinding(group: THREE.Group, mats: ProceduralMaterialSet, time: THREE
 }
 
 export function addLandscape(group: THREE.Group, mats: ProceduralMaterialSet, time: THREE.IUniform<number>,
-                             reactions: THREE.DataTexture, lean: THREE.DataTexture): void {
+                             reactions: THREE.DataTexture, lean: THREE.DataTexture, openWorld=false): void {
   const path = road(mats);
   shadeGround(mats.meadowGround, time, { reactions, lean });
   shadeGround(path.material, time);
   finishSurface(path.material,'paving');
-  group.add(buildHighlandRim(), path);
+  group.add(path);
+  if (!openWorld) group.add(buildHighlandRim());
   wayfinding(group, mats, time);
 
   const rock = new THREE.IcosahedronGeometry(1, 1);

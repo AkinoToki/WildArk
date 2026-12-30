@@ -28,18 +28,22 @@ it('fails closed on a missing model or a silently modified lazy module', async (
 });
 it('validates the public entry, manifest and lazy bytes under the repository path', async () => {
   await sample();
+  // The virtual site uses a local-only scheme even if the fetch stub is lost.
+  const site = 'file:///WildArk';
   const seen = new Set();
   let stale = false;
   vi.stubGlobal('fetch',async url => {
+    expect(url.protocol).toBe('file:');
+    expect(url.pathname.startsWith('/WildArk/')).toBe(true);
     seen.add(url.pathname);
     const file = url.pathname.slice('/WildArk/'.length) || 'index.html';
     return new Response(stale && file === 'assets/vfx.js' ? 'old' : await readFile(join(dir,file)));
   });
-  expect(await verify(dir,'https://pages.invalid/WildArk')).toBe(4);
+  expect(await verify(dir,site)).toBe(4);
   expect(seen.size).toBe(5);
   expect(seen.has('/WildArk/')).toBe(true);
   stale = true;
-  await expect(verify(dir,'https://pages.invalid/WildArk/')).rejects.toThrow(/vfx.js/);
+  await expect(verify(dir,site+'/')).rejects.toThrow(/vfx.js/);
 });
 
 it('keeps the public title and diagnostic revision aligned with the release manifest', async () => {

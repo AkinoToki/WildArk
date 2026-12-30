@@ -1,3 +1,4 @@
+import { projectPoint, siteRegion, type RegionId } from '../../world/WorldRegistry';
 import {streetMap} from '../../ui/StreetMap';
 import { benefits,credit,household,remaining,requests,type Request } from '../sim/neighborhood';
 import { firstHome,buildingBill } from '../sim/firstHome';
@@ -10,9 +11,9 @@ import { wellbeing } from '../sim/living';
 import { flat } from '../sim/homestead';
 import type { RecoverySnapshot,Vec3Like } from '../sim/types';
 
-export function occupiedRoom(s:RecoverySnapshot,feet:Vec3Like,kit:readonly StudioHouse[]){
+export function occupiedRoom(s:RecoverySnapshot,feet:Vec3Like,kit:readonly StudioHouse[],region?: RegionId){
   const all=[...(s.homestead?.studios??[]),...kit].filter(p=>enclosed(p.design));
-  const home=all.find(p=>inHome(p,feet));
+  const home=all.find(p=>(!region || region===siteRegion(p.at) || kit.includes(p)) && inHome(p,feet));
   return {all,home,level:home?homeLevel(home,feet):0};
 }
 function key(cmd:string,title:string,disabled=false,hot=false) {
@@ -25,9 +26,9 @@ export function householdBar(s:RecoverySnapshot){
     h.stops[1].restored?'旧城邻里委托':'从一间带床的小屋开始';
   return `<div class="wa-book-strip"><b>住宅与邻里</b><span>${benefits(n)||label}</span>${key('open','查看家事簿　↗',false,true)}</div>`;
 }
-export function houseBook(s:RecoverySnapshot,feet:Vec3Like,kit:readonly StudioHouse[],talk?:Request,confirm?:Request){
+export function houseBook(s:RecoverySnapshot,feet:Vec3Like,kit:readonly StudioHouse[],talk?:Request,confirm?:Request,region?:RegionId){
   const h=s.homestead!,n=h.neighbors??household(),lit=h.stops[1].restored;
-  const {home,level,all}=occupiedRoom(s,feet,kit);
+  const {home,level,all}=occupiedRoom(s,feet,kit,region);
   const supply=stationSupply(s);
   const stats=home?wellbeing(home,level,zones(home.design,level).index(localFeet(home,feet))):undefined;
   const bill=(small:boolean)=>buildingBill(h,firstHome(small).design,feet)
@@ -59,7 +60,7 @@ export function houseBook(s:RecoverySnapshot,feet:Vec3Like,kit:readonly StudioHo
     <article class="wa-base"><small>01　/　住处</small>
       <h3>${home?templates[home.design.kind]+'　'+(level+1)+'F':'我的住宅 · '+all.length+' 栋'}</h3>
       ${stats?'<p>舒适度 '+stats.score+' · '+stats.advice+'</p><div>'+key('edit','装修本屋')+'</div>':
-        all.length?'<div>'+all.map(p=>key('visit-'+p.id,templates[p.design.kind]+' '+p.id+' · '+Math.round(flat(feet,p.at))+' m')).join('')+'</div>':''}
+        all.length?'<div>'+all.map(p=>key('visit-'+p.id,templates[p.design.kind]+' '+p.id+' · '+Math.round(flat(feet, projectPoint(p.at, siteRegion(p.at), region)))+' m')).join('')+'</div>':''}
       <p>轻居 · 床与餐桌　${bill(true)}</p><p>炉边 · 加暖炉和餐边柜　${bill(false)}</p>
       <div>${key('compact','预演轻居')}${key('full','预演炉边')}</div>
       <p>不接水电也能睡眠和吃麦粥。预演不扣料。</p>

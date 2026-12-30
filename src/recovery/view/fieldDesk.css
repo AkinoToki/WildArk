@@ -540,6 +540,13 @@
 .wa-atlas g[data-pin] text {
   pointer-events: none;
 }
+/* The sector label sits outside its circle and is itself a map target. */
+.wa-atlas g[data-pin^="sector-"] > text {
+  pointer-events: all;
+}
+.wa-atlas g[data-pin^="sector-"]:hover > text {
+  fill: var(--yellow);
+}
 .wa-atlas-banner .wa-yard-way {
   margin-left: auto;
 }

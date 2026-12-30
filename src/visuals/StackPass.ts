@@ -2,9 +2,11 @@ import * as T from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { PixelLayers } from './PixelLayers';
 
-export function pixelGrid(width:number,height:number,bold:boolean){
+export function pixelGrid(width:number,height:number,bold:boolean,peakWidth=width,peakHeight=height){
   // Integral screen cells; crop the fractional cell at each outer edge.
-  const pitch=Math.max(1,Math.round(height/(bold?235:355)),Math.ceil(Math.max(width,height)/960));
+  // Lock pitch to the full Auto buffer. Otherwise lowering DPR may cross a
+  // rounding threshold and actually increase the number of shaded cells.
+  const pitch=Math.max(1,Math.round(peakHeight/(bold?235:355)),Math.ceil(Math.max(peakWidth,peakHeight)/960));
   return {width:Math.ceil(width/pitch),height:Math.ceil(height/pitch),pitch};
 }
 
@@ -94,9 +96,10 @@ export class StackPass{
       vertexShader,fragmentShader:enlarge,toneMapped:false,depthWrite:false,depthTest:false
     }));
   }
-  render(renderer:T.WebGLRenderer,scene:T.Scene,view:T.PerspectiveCamera,player:T.Group,bold:boolean){
+  render(renderer:T.WebGLRenderer,scene:T.Scene,view:T.PerspectiveCamera,player:T.Group,bold:boolean,maxDpr?:number){
     renderer.getDrawingBufferSize(this.size);
-    const {width,height,pitch}=pixelGrid(this.size.x,this.size.y,bold);
+    const peak=maxDpr ? renderer.getSize(this.grid).multiplyScalar(maxDpr).floor() : this.size;
+    const {width,height,pitch}=pixelGrid(this.size.x,this.size.y,bold,peak.x,peak.y);
     this.target.setSize(width,height);
     this.cells.setSize(width,height);
     this.crop.set(Math.floor((width*pitch-this.size.x)/2),Math.floor((height*pitch-this.size.y)/2));

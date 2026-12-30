@@ -1,5 +1,28 @@
+import { projectPoint, siteRegion, type RegionId } from '../world/WorldRegistry';
 import type { Vector3 } from 'three';
 import type { CompassLandmark } from '../sandbox/SandboxArena';
+
+export function landmarkRegion(id: string, p: CompassLandmark['position'] & { regionId?: RegionId }): RegionId | undefined {
+  switch (id) {
+    case 'lake': return 'frostlake';
+    case 'combat': return 'singularity';
+    case 'tower': case 'golf': case 'sky': case 'slope': case 'ember': return 'highlands';
+    case 'east': case 'passage': case 'lastRun': return 'whitecove';
+    case 'garden': return 'maplevale';
+    case 'quarry04': return 'quarry04';
+    case 'relay': return p.x < 0 ? 'frostlake' : 'quarry04';
+    case 'recovery': return 'outpost07';
+    case 'window': return siteRegion(p);
+    case 'homestead': return p.regionId ?? siteRegion(p);
+  }
+}
+
+/** The HUD can project a quest or field pin without changing its interaction point. */
+export function projectLandmark(mark: CompassLandmark, regionId: RegionId): CompassLandmark {
+  const owner = landmarkRegion(mark.id, mark.position);
+  if (!owner || owner === regionId) return mark;
+  return { ...mark, position: projectPoint(mark.position, owner, regionId) };
+}
 
 /** Ground stations use walking distance on the map. SKY is a point you
  * must reach in 3D, so keep it centered when it is directly above/below. */

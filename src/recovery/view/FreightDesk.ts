@@ -9,12 +9,13 @@ import {
   freightPosition,
   freightQuote,
   freightTrips,
-  nearbyFreightPort,
   stopFreight,
   type FreightPort,
   type FreightQuote,
   type FreightTrip,
 } from '../sim/freight';
+import type { RegionId } from '../../world/WorldRegistry';
+import { portFeet } from '../world/RegionalSites';
 import { describe, flat, goods, supplies, within, type Cargo, type HomesteadState } from '../sim/homestead';
 import { TICK_MS, type Vec3Like } from '../sim/types';
 import './freightDesk.css';
@@ -304,7 +305,7 @@ function tripRow(h: HomesteadState, feet: Vec3Like, trip: FreightTrip) {
   </div>`;
 }
 
-function flightBoard(h: HomesteadState, feet: Vec3Like, trips: FreightTrip[]) {
+function flightBoard(h: HomesteadState, atPort: ReturnType<typeof portFeet>, trips: FreightTrip[]) {
   const count = trips.filter((t) => !t.complete).length;
   const pending = trips.reduce((sum, t) => sum + t.deliveries, 0);
   return `<section class="air-board" tabindex="-1" aria-label="航班记录">
@@ -312,7 +313,7 @@ function flightBoard(h: HomesteadState, feet: Vec3Like, trips: FreightTrip[]) {
       <h3>航班记录</h3><span>在途 <b>${count} / ${freightLimit}</b>　待领 <b>${pending}</b> 批</span>
       <span class="air-paused">${time} 界面内暂停计时，返回世界后继续飞行</span>
     </div>
-    ${trips.length ? trips.map((trip) => tripRow(h, feet, trip)).join('') :
+    ${trips.length ? trips.map((trip) => tripRow(h, atPort(trip.origin), trip)).join('') :
       `<div class="air-empty">${box} 暂无航班。可从检修院、补给站或带门和屋顶的自建屋发货。</div>`}
   </section>`;
 }
@@ -326,15 +327,17 @@ export class FreightDesk {
     private readonly onPlan?: () => void,
   ) {}
 
-  public render(container: HTMLElement, h: HomesteadState, feet: Vec3Like): void {
+  public render(container: HTMLElement, h: HomesteadState, feet: Vec3Like, region?: RegionId): void {
     // A recurring payment is opt-in for this dispatch only.
-    this.draw(container, h, feet, false);
+    this.draw(container, h, feet, false, region);
   }
 
-  private draw(container: HTMLElement, h: HomesteadState, feet: Vec3Like, repeat: boolean): void {
+  private draw(container: HTMLElement, h: HomesteadState, feet: Vec3Like, repeat: boolean, region?: RegionId): void {
     const ports = freightPorts(h);
-    const near = nearbyFreightPort(h, feet);
-    const distance = (p: FreightPort) => Math.hypot(flat(feet, p.at), feet.y - p.at.y);
+    const atPort = portFeet(h, feet, region);
+    const near = ports.filter(p => within(atPort(p), p.at, p.reach))
+      .sort((a,b) => flat(atPort(a),a.at) - flat(atPort(b),b.at))[0];
+    const distance = (p: FreightPort) => Math.hypot(flat(atPort(p), p.at), feet.y - p.at.y);
     const home = near ?? ports.reduce((best, p) => distance(p) < distance(best) ? p : best);
     const trips = freightTrips(h);
     // A change of origin can turn the previous selection into a same-post route.
@@ -349,7 +352,7 @@ export class FreightDesk {
           <div class="air-heading">
             <h2>货运航图</h2>
             ${this.onPlan ? '<button data-freight="plan" title="Shift + L">自定航线 ↗</button>' : ''}
-            <span class="air-nearest">${near ? '发货站' : '最近货站'} <b>${home.name}</b>　${meters(feet, home.at)} m</span>
+            <span class="air-nearest">${near ? '发货站' : '最近货站'} <b>${home.name}</b>　${meters(atPort(home), home.at)} m</span>
           </div>
           ${routeMap(ports, trips, quote, feet)}
           <div class="air-legend">
@@ -357,9 +360,9 @@ export class FreightDesk {
             <b>单程 ${meters(home.at, quote.destination.at)} m</b>
           </div>
         </section>
-        ${dispatchSheet(h, feet, quote, repeat)}
+        ${dispatchSheet(h, atPort(home), quote, repeat)}
       </div>
-      ${flightBoard(h, feet, trips)}
+      ${flightBoard(h, atPort, trips)}
     </div>`;
     container.scrollTop = top;
 
@@ -380,16 +383,17 @@ export class FreightDesk {
       }
       if (action === 'select' || action === 'post' || action === 'repeat') {
         if (action !== 'repeat') this.selected = value;
-        this.draw(container, h, feet, action === 'repeat' ? !repeat : repeat && value === quote.contract.id);
+        this.draw(container, h, feet, action === 'repeat' ? !repeat : repeat && value === quote.contract.id, region);
         if (event.detail === 0) {
           const selector = `button[data-freight="${action}"]` + (value ? `[data-value="${value}"]` : '');
           container.querySelector<HTMLButtonElement>(selector)?.focus({ preventScroll: true });
         }
         return;
       }
+      const pickup = action === 'collect' && trips.find(t => t.id === Number(value));
       const result = action === 'stop' ? stopFreight(h, Number(value))
-        : action === 'collect' ? collectFreight(h, feet, Number(value))
-        : action === 'send' ? dispatchFreight(h, feet, home.id, quote.contract.id, repeat)
+        : pickup ? collectFreight(h, atPort(pickup.origin), pickup.id)
+        : action === 'send' ? dispatchFreight(h, atPort(home), home.id, quote.contract.id, repeat)
         : undefined;
       if (!result) return;
       if (result.ok) {
