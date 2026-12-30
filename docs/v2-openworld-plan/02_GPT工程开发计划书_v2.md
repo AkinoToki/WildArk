@@ -176,6 +176,19 @@ export interface VillagePlot {
    - **28mm 低机位框景 + `21:9` 首访镜头语言（用于 `RegionShowcase.ts`）**：
      - 区域首访英雄镜头优先采用 **低机位中广角（等效 28mm，Three.js `PerspectiveCamera` 约 `FOV 46°–50°`）**，入场自动平滑压入 **21:9 电影宽银幕上下哑光遮幅**（约 `6%–8%`）；
      - 严格组织**三层空间纵深构图**：前景一角局部遮挡框景（如半截红枫枝、混凝土护栏或电塔钢梁）→ 中景核心标志巨构形成主视觉压迫感 → 前景下方保留极小比例的 **阿米娅 × 管理员双人剪影作尺标**，直观放大世界巨构与自然奇观的宏大尺度。
+6. **Three.js 风格化程序化地貌、水体、天穹与画质自适应实现参考（借鉴 `Small Gravity` 程序化手法，色板严格保持 `WildArk` 终末地冷灰工业 × 红枫暖窗基调）**：
+   - **平滑阶梯台地 + 坡度/海拔分层着墨（对接 `WorldTerrain.ts` / `HighlandTerrain.ts` / `Escarpments.ts`）**：
+     - 摒弃高频噪点乱坡，在缓坡台地与梯田区采用平滑阶梯函数（Terraced Smoothstep，如 `h = floor(h/s)*s + smoothstep(0.18, 0.82, fract(h/s))*s`）塑造克制的层叠地形；
+     - 着色按法线坡度 `normal.y` + 相对水线高度切分大色块（顶面青灰草坡 / 陡崖哑灰岩层带轻微水平层纹 / 水岸砂砾），零高频贴图噪点，天然适配 `PixelLayers.ts`。
+   - **零额外深度 Pass 的水深渐变 + 岸线白沫（对接 `InteractiveWater.ts` / `ChannelWater.ts` / `SpillSurface.glsl`）**：
+     - 在水体片元着色器中直接利用解析/贴图地形高度差 `depth = waterY - sampleTerrainHeight(worldXZ)` 驱动三层表现：浅滩半透明透出砂石水床（清透青绿）→ 深水渐变至冷青/冰蓝 → `depth < 0.45m` 及桥墩/礁石边缘叠加柔和动态白色岸线浪花环，零额外深度渲染 Pass。
+   - **宽笔触绘画感天空穹顶 + 体积蓬松云团（对接 `Cloudscape.glsl` / `SkyField.ts` / `BrushField.ts`）**：
+     - 天空云带采用方向明快的宽平笔刷水粉/油画笔触（而非写实照片噪点云），前景叠加少量柔和低噪 3D 蓬松云团，与远景废楼剪影和 `21:9` 白字首访镜头形成高级概念画质感。
+   - **蓬松团块树冠 + 扎实接触阴影（对接 `LeafBrush.ts` / `CanopyLight.ts` / `ContactShade.ts`）**：
+     - 红枫、松柏与灌木采用圆润蓬松叶团/尖锥剪影 + 顶部受光半球渐变，并在树根、村落墙脚、电塔底座统一强化柔和接触阴影（Contact Shadow），杜绝程序化模型“飘在地面上”的塑料感。
+   - **紧凑 JSON 配方驱动 + 三档网格分离 + `Auto` 动态分辨率缩放（对接 `GraphicsSettings.ts` / `ChunkStreamer.ts`）**：
+     - 村落、生态与地貌坚持确定性小 JSON 配方生成，几何体严格区分**近景精细 / 远景简模 / Rapier 简化碰撞体**三档（保住 `npm run build:offline` 单文件包体）；
+     - 在 `GraphicsSettings.ts` 中新增 **`Auto` 动态 DPR 档位**（依据滚动帧耗时自动在 `0.75×`–`maxDpr` 之间平滑调节渲染像素比，确保普通集显轻薄本在大世界流畅运行）。
 
 ---
 
@@ -185,9 +198,9 @@ export interface VillagePlot {
 
 ### M0 · 大世界坐标骨架与地形扩充（地基阶段）
 - **核心交付**：
-  - 建立 `src/world/WorldRegistry.ts`（7 大区块 Anchor 与边界）与 `src/world/WorldTerrain.ts`（`1400m × 1200m` 连续高度场、公路网、河谷水系、缓冲荒野）；
+  - 建立 `src/world/WorldRegistry.ts`（7 大区块 Anchor 与边界）与 `src/world/WorldTerrain.ts`（`1400m × 1200m` 连续高度场、平滑阶梯台地与坡度分层着墨、公路网、河谷水系、缓冲荒野）；
   - 将现有 Z-01~Z-05、SKY+、07 院、04 深井入口、东线旧城无损重定位至各自区块 Anchor，确认原有玩法、导航与碰撞全部正常；
-  - 接入 `ChunkStreamer.ts` 距离分级显隐与碰撞激活。
+  - 接入 `ChunkStreamer.ts` 距离分级显隐与三档网格/碰撞激活，并在 `GraphicsSettings.ts` 补齐 `Auto` 动态分辨率（DPR）档位。
 - **验收标准（DoD）**：全图无缝步行/御杖飞越无空气墙、无悬空/穿模；原有 Vitest 回归测试更新坐标断言后 100% 通过。
 
 ### M1 · 区域首访镜头演出（终末地经典白色大字）
@@ -205,7 +218,7 @@ export interface VillagePlot {
 
 ### M3 · 美术风格统一与程序化村落 / 农庄 / 自然生态 / 基石造裔扩展
 - **核心交付**：
-  - 升级 `KitArchitecture.ts`、`StudioExterior.ts` 与 `ProceduralMaterials.ts`，严格对照参考图 `04_modular_village_architecture.png`、`11_clean_ingame_render_benchmark.png` 与「第三章第 5 节」**4:1 均衡光比 + 丝缎感风格化材质 + 红枫/晶体轻量次表面散射**规范，落地清爽低噪的写实废土工业 + 温馨木构内衬建筑与光照体系；
+  - 升级 `KitArchitecture.ts`、`StudioExterior.ts` 与 `ProceduralMaterials.ts`，严格对照参考图 `04_modular_village_architecture.png`、`11_clean_ingame_render_benchmark.png` 与「第三章第 5–6 节」**4:1 均衡光比 + 丝缎感风格化材质 + 红枫/晶体轻量次表面散射 + 零深度 Pass 浅水渐变岸线白沫 + 宽笔触天空云带 + 墙脚/树根接触阴影**规范，落地清爽低噪的写实废土工业 + 温馨木构内衬建筑与自然渲染体系；
   - 实现 `src/world/VillageBuilder.ts` 与 `data/world/villages/*.json`，在 Zone 02（工程师营房）、Zone 03（枫蜜拓荒村）、Zone 05（矿工营地）、Zone 07（白汀湾梯级民居群）批量程序化铺设建筑与生活小品；
   - 对照 `06_maple_vegetation_crops.png` 与 `07_npc_residents_lineup.png`，升级三形态高原红枫（含采汁口与飘落红叶）、6 种可采集植物、4 阶段农田作物（`FarmEstate.ts`）与 5 类 2.8 头身 SD 村落 NPC；
   - **Zone 06 基石造裔占位与热替换接口（重要）**：原仓库中的**「盾卫」不属于基石阵营**，现阶段开发请**先临时沿用现有盾卫/炮台作为 Zone 06 占位模型与战斗逻辑原型**（严禁在命名、图鉴或剧情中将盾卫归属为基石阵营），同时在代码中抽象出独立的模型热替换注册口（如 `src/combat/Zone06EnemyVisualRegistry.ts`，预留 `keystone_bulwark` / `keystone_prism` / `keystone_centurion` 三个模型槽位），待作者后续制作好终末地 2.0 风格的基石造裔 3D 模型资源（参考 `12_keystone_creatures_and_astra.png` 与 `00_official_keystone_refs_sheet.png`）后可零代码侵入一键替换。
