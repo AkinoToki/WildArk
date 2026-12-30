@@ -1,3 +1,4 @@
+import {archive} from '../core/Playtest';
 import type { BowlingTrial } from '../sandbox/BowlingTrial';
 import type { PlayerController } from '../player/PlayerController';
 import { BowlingLane, icedSpots } from '../visuals/BowlingLane';
@@ -46,7 +47,7 @@ export class BowlingHud {
   constructor(app:HTMLElement,private physics:PhysicsWorld) {
     this.lane=new BowlingLane(physics.scene);
     try {
-      const saved = JSON.parse(localStorage.getItem(recordKey) ?? 'null');
+      const saved = JSON.parse(archive().getItem(recordKey) ?? 'null');
       if (saved) this.best=bestBowling(this.best,saved);
     } catch { /* Private browsing still supports session scores. */ }
     this.card.className='wa-objective wa-bowl';
@@ -75,7 +76,7 @@ export class BowlingHud {
       const next=bestBowling(this.best,trial);
       if (next!==this.best) {
         this.best=next;
-        try { localStorage.setItem(recordKey,JSON.stringify(next)); } catch { /* session only */ }
+        try { archive().setItem(recordKey,JSON.stringify(next)); } catch { /* session only */ }
       }
     }
     const ice=visible ? icedSpots(this.physics.patches) : 0;

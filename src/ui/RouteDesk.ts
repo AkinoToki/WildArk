@@ -37,7 +37,7 @@ export function mountRoutes(panel:HTMLElement, select:(id:Tracking)=>void) {
     const t = state.trials;
     nav.scrollTop=0;
     nav.querySelector('.wa-east-route')!.innerHTML=state.east ? lineMap(state.east,feet,state.trail,mode==='passage') : '';
-    nav.querySelector('span')!.textContent = '信标　'+[t.lake,t.rift,t.tower,state.ember?.done].filter(Boolean).length+' / '+(state.ember?4:3);
+    nav.querySelector('span')!.textContent = '区域信标　'+[t.lake,t.rift,t.tower,state.ember?.done].filter(Boolean).length+' / '+(state.ember?4:3);
     const priority=(id:Stop)=>id===current?0:id==='window'?1:2;
     nav.querySelector('.wa-routes')!.innerHTML = ids.filter(id=>
       (id!=='ember'||state.ember) && (id!=='relay'||state.relay) && (id!=='window'||state.window) && (id!=='garden'||state.recovery?.done)
@@ -54,7 +54,7 @@ export function mountRoutes(panel:HTMLElement, select:(id:Tracking)=>void) {
         id==='slope' && hits>0 ? '最佳 '+hits+'/3 · '+peakSpeed.toFixed(1)+' m/s' : stop.tip;
       const locked = id==='sky' && !state.flight;
       return `<button type="button" data-stop="${id}" ${id===current?'aria-current="step"':''} ${stop.done||locked ? 'disabled' : ''}>
-        <small>${id==='east'?'EAST':id==='passage'?'WAVE':stop.code}</small><b>${id==='east'?'给明年的信':id==='passage'?'候鲸航线':stop.name}</b><span>${stop.done?'✓ 已完成':locked?'待解锁':dist+' m'}</span>
+        <small>${id==='east'?'EAST':id==='passage'?'WAVE':stop.code}</small><b>${id==='east'?'给明年的信':id==='passage'?'候鲸航线':stop.name}</b><span>${stop.done?'✓ 已完成':locked?'待解锁':stop.local?'就地选址':dist+' m'}</span>
         <em>${id===current?'追踪中 · ':''}${detail}</em></button>`;
     }).join('');
     nav.querySelectorAll('button').forEach(el=>el.setAttribute('aria-pressed',String(el.dataset.stop===mode)));

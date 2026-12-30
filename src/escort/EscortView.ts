@@ -3,7 +3,7 @@ import {SquadView} from './SquadView';
 import type {Handover} from './Handover';
 import { cargoPaint, Finish, PaintedParts } from '../visuals/CargoCase';
 import { VineCord } from '../visuals/VineCord';
-import { escortPost, guardPoint, street, type EscortStatus } from './route';
+import { escortPost, guardPoint, street, detour, bendAngle, routes, type EscortStatus } from './route';
 
 const soot=0x24323a, steel=0x446171, enamel=0x336461, milk=0xffefcf, brass=0xe9a340;
 const lampXs=[-.49,0,.49];
@@ -106,10 +106,29 @@ function snare() {
   return p;
 }
 
+export function workScreen(){
+  const p=new PaintedParts();
+  for(const x of [-1.16,1.16]){
+    p.bevel([.39,.25,.84],[x,-.57,0],steel,.025);
+    p.box([.14,1.21,.17],[x,-.04,0],soot);
+    p.cylinder(.115,.16,[x,.61,0],brass);
+  }
+  p.bevel([2.7,.95,.22],[0,.03,0],steel,.05);
+  for(const sign of [-1,1]){
+    p.box([2.6,.09,.025],[0,.39,.13*sign],milk);
+    for(let j=-4;j<=4;j++)p.box([.18,.6,.04],[.268*j,-.045,.135*sign],j%2?brass:soot,.38);
+  }
+  const mesh=p.mesh(cargoPaint());mesh.name='施工围挡 · 北侧绕行';return mesh;
+}
+
 export class EscortView {
   readonly root=new T.Group();
   private squad?:SquadView;
   private readonly car=new T.Group();
+  private readonly direct=new T.Group();
+  private readonly curved=new T.Group();
+  private readonly leash=new T.Mesh(new T.RingGeometry(.989,1,96).rotateX(-Math.PI/2),
+    new T.MeshBasicMaterial({color:0x8affda,transparent:true,opacity:.55,depthWrite:false,toneMapped:false}));
   private readonly wheels;
   private readonly axle=new T.Matrix4();
   private readonly spill=lamplight();
@@ -150,11 +169,17 @@ export class EscortView {
       for(const side of [-1,1])marks.box([2.6,.018,.1],[x,.043,street.z+side*.96],brass);
     }
     marks.box([.14,.024,2.01],[street.to-.87,.05,street.z],milk);
+    const straight=new PaintedParts(),curve=new PaintedParts();
     for(let x=street.from+1.7;x<street.to-1;x+=2){
       for(const side of [-1,1]){
-        marks.add(new T.BoxGeometry(.105,.023,.46).rotateY(-.6*side),[x,.05,street.z+.18*side],milk);
+        const progress=(x-street.from)/(street.to-street.from);
+        straight.add(new T.BoxGeometry(.105,.023,.46).rotateY(-.6*side),[x,.05,street.z+.18*side],milk);
+        curve.add(new T.BoxGeometry(.127,.025,.54).rotateY(-.6*side+bendAngle(progress)),
+          [x,.06,detour(progress)+.21*side],brass);
       }
     }
+    this.direct.add(straight.mesh(paint));this.curved.add(curve.mesh(paint));
+    this.root.add(this.direct,this.curved,this.leash);
     this.root.add(this.car,this.guard,this.post,this.vine,marks.mesh(paint));
     scene.add(this.root);
   }
@@ -165,7 +190,16 @@ export class EscortView {
       this.squad.draw(crew,cart,run.elapsed);
     }else if(this.squad)this.squad.root.visible=false;
     this.root.visible=true;
-    if(this.car.position.x!==cart.x) {
+    this.curved.visible=run?.pace==='bend';
+    this.direct.visible=!this.curved.visible;
+    this.car.rotation.y=this.curved.visible?bendAngle(run!.progress):0;
+    this.leash.visible=!!run&&!crew;
+    if(run&&!crew){
+      this.leash.position.copy(cart).setY(.062);
+      this.leash.scale.setScalar(routes[run.pace].radius);
+      this.leash.material.color.setHex(run.waiting?0xff7942:0x8affda);
+    }
+    if(this.car.position.x!==cart.x||this.car.position.z!==cart.z) {
       this.car.position.copy(cart);
       this.axle.makeRotationZ((street.from-cart.x)/.305);
       for(let i=0;i<4;i++)this.wheels.setMatrixAt(i,this.axle.setPosition(i%2 ? .55 : -.55,.31,i<2 ? .47 : -.47));

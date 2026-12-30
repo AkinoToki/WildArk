@@ -1,3 +1,4 @@
+import { nextStep } from '../recovery/sim/journey';
 import type { RecoveryController } from '../recovery/world/RecoveryController';
 import { readPages } from '../east/Letters';
 import { experimentCount, formatBest, type FieldRecords } from '../core/FieldRecords';
@@ -59,8 +60,9 @@ export class TitleDesk {
   private hint?: HTMLElement;
 
   private get hintText() {
+    if (this.recommended && this.primary && document.getElementById('wa-sample-back'))return '阶段试玩 · 可随时返回正式档';
     if (this.recommended && this.primary) return this.primary.id === 'wa-continue-btn'
-      ? '续接正式档 · 从 07 检修院出发' : '初次推荐 · 从高原接听第一段通讯';
+      ? '续接正式档 · 从 07 检修院出发' : '初次推荐 · 先去寒湖，通桥后选路线';
     return this.selected === 0 ? '自由探索 · 与旅程共用正式存档' : launchHint(entries[this.selected][0],this.lit);
   }
   get quarryPreview() { return entries[this.selected][0]==='mine'; }
@@ -78,7 +80,7 @@ export class TitleDesk {
           <path fill="currentColor" d="M0 30 14 4l4 7L8 30zm11 0L26 2l12 28h-8l-5-13-7 13z"/>
           <path fill="#ffdf00" d="M21 30l4-7 3 7z"/>
         </svg>
-        <span>PRTS <i></i> FIELD LAB</span><b class="wa-version">R45.1</b>
+        <span>PRTS <i></i> FIELD LAB</span><b class="wa-version">R47</b>
       </div>
       <section class="wa-title-panel" aria-label="选择模式">
         <h1 class="wa-logo" aria-label="WildArk">${wordmark}</h1>
@@ -102,7 +104,7 @@ export class TitleDesk {
         <div data-mode="field">${icon('M7 3h10m-7 0v7l-6 9 1 2h14l1-2-6-9V3M8 14h8')}
           实验发现 <b>${discoveries}<small> / ${experimentCount}</small></b></div>
         <div data-mode="lake">${icon('M5 20h14m-12 0 4-12h2l4 12M9 15h6M8 4a5 5 0 0 0 0 6m8-6a5 5 0 0 1 0 6M5 2a8 8 0 0 0 0 10M19 2a8 8 0 0 1 0 10')}
-          高原信标 <b id="wa-beacon-log" data-previous="${beacons}">${beacons}<small> / 3</small></b></div>
+          区域信标 <b id="wa-beacon-log" data-previous="${beacons}">${beacons}<small> / 3</small></b></div>
         <div data-mode="east">${icon('M4 21V7l8-4v18m0-10 8-3v13M1 21h22')}
           东线手记 <b id="wa-east-record">${readPages().size}<small> / 4</small></b></div>
         <div data-mode="astra">${icon('M9 2h6M12 9v5l3 1m2-8 2-2M4 14a8 8 0 1 1 16 0 8 8 0 0 1-16 0')}
@@ -160,18 +162,10 @@ export class TitleDesk {
     const {state,store,loadWarning} = controller;
     this.lit = !!state.homestead?.stops[1]?.restored;
     const summary = this.createContinue(store.hasProgress);
-    const next = state.clockout?.tomorrow?'五格票根 · 旧城复苏 '+(state.district?.built??0)+'/3':
-      state.clockout?'收工站 · '+(state.clockout.door?'回答禾穗':'最后一班'):state.roster?'旧城轮班 · '+state.roster.trips+' 趟到站':
-      state.secondRun?.stage==='closed'?'次班已归 · 后厨回信':
-      state.secondRun?.stage==='kitchen'?'次班到站 · 隔夜饭':state.secondRun?'次班待发车':state.lastRun?.stage==='arrived' ? '首趟到站 · '+state.lastRun.lamps+' 灯'
-      : state.lastRun?.detail ? '候车牌待发车' : this.lit ? '旧城已点灯' : '旧城暖窗待点亮';
-    const stage = state.rewards.firstIrrigation ? '首泵已通水' : '首泵待修复';
-    const homes = state.homestead?.studios?.length ?? 0;
     const e=state.expedition;
     const counter=document.getElementById('wa-beacon-log');
     if(counter)counter.innerHTML=String(Number(counter.dataset.previous)+Number(!!e?.beacon))+'<small> / 4</small>';
-    const resume=e?.track==='relay'?'追踪冰岸回电':e?.track==='ember'?'追踪南风塔':e?.beacon?'南风塔已亮':stage;
-    const progress = [resume, next, '住宅 '+homes+' 栋'].join(' · ');
+    const progress = nextStep(state);
     summary.querySelector('small')!.textContent = store.hasProgress ? store.saveLabel : '初次外勤 · 正式存档';
     summary.querySelector('strong')!.textContent = loadWarning || (store.hasProgress ? progress : '探索、建造与复苏进度自动保存在本机');
     summary.classList.toggle('wa-save-warning',!!loadWarning);
@@ -179,7 +173,7 @@ export class TitleDesk {
     const modal = document.createElement('dialog');
     modal.className='wa-glass wa-save-info';
     modal.setAttribute('aria-labelledby','wa-save-heading');
-    modal.innerHTML=`<header><h2 id="wa-save-heading">R45.1 · 存档与恢复</h2><button autofocus aria-label="关闭">×</button></header>
+    modal.innerHTML=`<header><h2 id="wa-save-heading">R47 · 存档与恢复</h2><button autofocus aria-label="关闭">×</button></header>
       <p></p>
       <dl><dt>本局野外</dt><dd>Backspace 或刷新会重置散件、战斗和角色位置。倒地按 N 可保留本局进度复归。</dd>
       <dt>长期纪录</dt><dd>实验发现、点亮过的信标、手记和挑战纪录保存在本机。</dd>

@@ -1,4 +1,6 @@
-import {bowls,counter,stall} from '../recovery/sim/market';
+import {routes,stopBudget,warningSeconds,type Pace} from '../escort/route';
+import {residents} from '../recovery/sim/roster';
+import {bench,bowls,canServe,counter,stall} from '../recovery/sim/market';
 import {ticketLine} from './LastBell';
 import { RosterDesk } from './RosterDesk';
 import {SecondShift,type CrewHooks} from './SecondShift';
@@ -26,6 +28,8 @@ export class NightShift{
     return !!h&&(!h.plan||h.plan.crew.inspect==='rivet');
   }
   get escorting(){return !!this.driver.crew;}
+  private stepsShown=false;
+  private pace:Pace='bend';
   private lastCue='';
   private lastText='';
   private get s(){return this.world.state;}
@@ -50,7 +54,7 @@ export class NightShift{
     this.card.id='wa-night-shift';
     this.card.className='wa-objective';
     this.card.hidden=true;
-    this.card.innerHTML='<div class="wa-mission-title"><small>E-03</small><b></b><span></span></div><div class="wa-night-line"></div><div class="wa-night-tip"></div>';
+    this.card.innerHTML='<div class="wa-mission-title"><small>E-03</small><b></b><span></span></div><div class="wa-trip-strip" hidden><i></i></div><div class="wa-trip-order" hidden></div><div class="wa-night-line"></div><div class="wa-night-tip"></div>';
     app.querySelector('#wa-hud')!.append(this.card);
   }
   private driver:StreetEscort;
@@ -61,7 +65,7 @@ export class NightShift{
   }
   unpin(){this.pinned=false;}
   resume(){
-    this.pinned=this.lit && !!this.record && (!this.complete || this.s.secondRun?.stage==='ready'||this.s.roster?.stage==='booked');
+    this.pinned=this.lit && this.s.secondRun?.stage!=='kitchen';
   }
   private commit(action:Parameters<typeof remember>[2]){
     if(remember(this.s,this.world.inTrial,action))this.world.saveNow();
@@ -81,7 +85,8 @@ export class NightShift{
       const s=this.driver.status;
       return this.reader.page('旧城夜班　/　暂停','首趟护车',[
         '车灯 '+s.lamps+'/3　·　第 '+s.wave+' 波　·　'+Math.floor(s.progress*100)+'%',
-        '靠近车身才会前进。按 Q 对准来敌，试试冻结、束缚或把它们推开。红圈收紧前打断袭击。',
+        (s.pace==='bend'?'转弯线':'原直线')+' · 跟车 '+routes[s.pace].radius+' 米内 · 还可停车约 '+Math.max(0,Math.ceil(stopBudget(s)))+' 秒',
+        '按 Q 对准来敌，试试冻结、束缚或把它们推开。红圈收紧前打断袭击。',
         '撤回会保留暖窗与发车选择。重新载入时从候车牌整备。',
         '桥洞岗　'+(s.guard?'已部署':'未部署')+' · '+(s.guardRemaining?'冷却 '+Math.ceil(s.guardRemaining)+' 秒':'就绪'),
       ],[['继续护送',()=>this.reader.close()],[s.guard?'撤下桥洞岗':'部署桥洞岗',()=>{
@@ -135,7 +140,7 @@ export class NightShift{
         '禾穗｜路上碰到面粉袋，别捡。那是我拿来堵漏的。',
         '随身谷物　'+grain+' / 4',
         grain>=4?'到旧城暖窗按 F 取补给，再按 F 交粮。灯亮以后，去西边的候车牌。':
-        '按 I 建高畦农田，播种、浇水、收割。也可以修复首泵，在林田种植，按 O 从库里调拨。'
+        '在平地按 I 预览高畦，F 浇水。五米内种花可增收，生息能催长。也可以修复首泵，在林田种植，按 O 从库里调拨。'
       ],[[grain>=4?'追踪暖窗':'追踪高畦种植',()=>this.track('garden')],
         ['追踪林田调拨',()=>this.track('store')],['重听广播',()=>this.prologue()]]);
     }else this.reader.page('旧城夜班　/　首趟','末班车还没到',[
@@ -171,20 +176,28 @@ export class NightShift{
     ],[['看清两条来路',()=>this.plan(detail)]]);
   }
   private plan(detail:Keepsake){
+    const bend=this.pace==='bend', timing=routes[this.pace];
     const depart=(guard:boolean)=>{
-      if(!this.atPost()||!this.driver.start(guard))return this.reader.close();
+      if(!this.atPost()||!this.driver.start(guard,this.pace))return this.reader.close();
       this.commit({kind:'park',detail,guard});
       this.lastCue='';
       this.study.mark('depart');
+      this.study.startTrip(this.pace,guard);
       this.reader.close();
     };
     const previous=this.record?.detail;
     this.reader.page('首趟整备　/　桥洞 A · 东巷 B','谁守哪一头',[
       previous?'上次选择　'+(this.record?.guard?'桥洞牵制岗':'独自护车')+'　·　'+(previous==='box'?'饭盒':'车把'):
         '阿米娅｜刚才在坡上，我还让大家都看着车头。站在这里才知道，得有人看着您身后。',
-      '先看车尾西侧的桥洞，再转向东巷。第三波会两面夹击。桥洞牵制岗每 20 秒缠住一名敌人，东巷需要你亲守。',
-      '跟在车旁 10 米内，三分钟内保住至少一盏灯。按 Q 锁定，红圈收紧前打断。离车超过 25 米持续 10 秒将撤回。'
-    ],[['设桥洞岗发车',()=>depart(true)],['独自护车',()=>depart(false)],['稍后再来',()=>this.track('post')]]);
+      '第一声守桥洞，第二声转向东巷，最后两头都会来。桥洞岗每 20 秒牵制一名敌人。按 Q 锁定，在红圈收紧前打断。',
+      bend?'转弯线｜从围挡北侧绕行。沿金色箭头跟车，青圈外停车，累计超过 30 秒就赶不上了。':'原直线｜沿旧轨直行，出圈停车。三分钟到时收车。',
+      '行车 '+timing.duration+' 秒　·　时限 '+timing.limit+' 秒　·　跟车 '+timing.radius+' 米',
+      '保住一盏灯就能到站。离车超过 25 米持续 10 秒将撤回。'
+    ],[['设桥洞岗发车',()=>depart(true)],['独自护车',()=>depart(false)],
+      [bend?'切到原直线 · 150 秒':'切到转弯线 · 105 秒',()=>{
+        this.pace=bend?'classic':'bend';this.plan(detail);
+      }],['稍后再来',()=>this.track('post')]]);
+
   }
   private ticket(){
     const r=this.record!;
@@ -196,7 +209,8 @@ export class NightShift{
       '管线底下伸出一只手。',
       '铆钉｜正好，劳驾把手电递下来。末车过完，我再走一遍。',
       marked?ticketLine:'发车 √　到站 √　卸完 √　收车 √　　□',
-      marked?'票根｜阿米娅，你坐里面。':'最后那个方框是阿米娅添的。半天，笔尖也没点下去。'
+      marked?'票根｜阿米娅，你坐里面。':'最后那个方框是阿米娅添的。半天，笔尖也没点下去。',
+      ...(!this.s.secondRun?['下一趟｜回头接应铆钉。可独行，或带上已招募的管理员。击败奇点首领后可请 Astra 守前队。']:[])
     ],[['收好票根',()=>this.reader.close()],[this.second.ready?'下一趟 · 从队尾看':'次班 · 隔夜饭',()=>this.second.invite()],['重听广播',()=>this.prologue()]]);
   }
   private finish(result:EscortOutcome){
@@ -204,10 +218,11 @@ export class NightShift{
     this.commit({kind:'finish',lamps:success?this.driver.status.lamps:0});
     this.pinned=!success;
     this.study.mark(success?'arrival':'retreat');
+    this.study.endTrip(result,this.driver.status);
     if(success)return this.ticket();
     if(result==='down')return this.hooks.say('已撤回 · 复归后到候车牌重新整备');
     this.reader.page('旧城夜班　/　撤回','空车也算一趟',[
-      result==='loss'?'最后一盏灯灭了。':result==='timeout'?'收车铃响了，小车还没能赶到。':'大家离车太远，决定先回到亮处。',
+      result==='loss'?'最后一盏灯灭了。':result==='timeout'?(this.driver.status.pace==='bend'?'停车超过 30 秒，错过了收车铃。下次留在青圈里。':'收车铃响了，小车还没能赶到。'):'大家离车太远，决定先回到亮处。',
       '阿米娅｜走侧巷！前面的人两两结伴。铆钉先生，您带路。我断后。',
       '回到炉边，禾穗举着勺子点名。点到最后，勺子还举着。',
       '阿米娅｜还少谁？','禾穗｜你呀。你说了自己断后，就不肯往亮处站站？',
@@ -217,6 +232,7 @@ export class NightShift{
   tick(dt:number,formal:boolean){
     const h=this.driver.crew;
     if(h)h.controlled=this.hooks.controlled();
+    if(!h)this.stepsShown=false;
     const wasDoor=h?.atDoor,wasRelieved=h?.relieved;
     const wasWaiting=h?.waiting,wasFlank=h?.flank,charge=h?.charge;
     const r=this.s.secondRun;
@@ -228,13 +244,17 @@ export class NightShift{
         this.pinned=end!=='success';
         return h.plan?this.rota.finish(end):this.second.finish(end);
       }
-      if(!wasRelieved&&h.relieved)this.hooks.say('第二声铃 · 东巷换岗，协同 +1');
+      if(!wasRelieved&&h.relieved&&h.plan)this.hooks.say('第二声铃 · '+residents[h.plan.crew.east]+'接管东巷，协同 +1');
+      if(h.plan?.route==='steps'&&h.checked&&!this.stepsShown){
+        this.stepsShown=true;this.hooks.say('西侧踏板已铺平 · 巡检员自行验板，继续跟车');
+      }
       if(!wasDoor&&h.atDoor)this.hooks.say('车头到了，队尾还没过线 · 回车旁按 F');
       if(!wasWaiting&&h.waiting)this.hooks.say(h.plan?(h.plan.route==='bypass'?'行人先过 · 去旧轨北侧黄标按 F 回灯':'巡检员在等你 · 黄标处按 F 交接'):'铆钉还在队尾 · 回黄标处按 F 接应。跳到板上方可观察盾后。');
       if(!wasFlank&&h.flank)this.hooks.say('高处侦察 · 桥洞盾卫露出破绽');
       if(charge!==3 && h.charge===3)this.hooks.say('协同就绪 · 回车进入主线调度，选择合击或护灯');
       return;
     }
+    if(this.active||end)this.study.trackTrip(this.driver.status,this.player.position.x-this.driver.cart.x);
     if(end)return this.finish(end);
     if(!this.active)return;
     const s=this.driver.status;
@@ -251,33 +271,55 @@ export class NightShift{
     return this.complete?this.second.canInteract():!this.active&&this.atPost();}
   show(visible:boolean,near:boolean,yaw:number){
     const running=this.active;
-    this.card.hidden=!visible || !(near||running||(this.pinned&&this.lit&&(!this.complete||this.second.ready||this.rota.unlocked)));
+    this.card.hidden=!visible || !(near||running||(this.pinned&&this.lit));
     if(this.card.hidden)return;
     const h=this.driver.crew;
-    const tail=h&&!h.atDoor&&!h.pedestrians&&(h.waiting || (h.checked&&h.rivet.x<121.5&&!h.walking));
+    const tail=h&&!h.atDoor&&!h.pedestrians&&(h.waiting || (h.checked&&h.rivet.x<121.5&&!h.walking&&!h.keepingPace));
     const market=!running&&near&&this.rota.marketStop;
-    const target=market|| (tail?h.meeting:running?this.driver.cart:escortPost);
+    const meal=!running && !near && this.pinned && canServe(this.s)
+      ? bowls(counter(this.s))&&!this.s.homestead?.neighbors?.fed ? bench : stall : undefined;
+    const target=market||meal|| (tail?h.meeting:running?this.driver.cart:escortPost);
     const {distance,direction}=routeReading(this.player.position,target,yaw);
     const s=this.driver.status;
-    const text=market?['暖窗开市','留碗 '+bowls(counter(this.s)),market===stall?'F　共用早餐摊':'F　长椅用餐','开锅 · 分餐 · 补粮']:h ? [
-      (h.plan?'轮班 ':'次班 ')+s.wave+'/3','◆'.repeat(s.lamps)+'◇'.repeat(3-s.lamps),
+    const text=meal?['暖窗开市','留碗 '+bowls(counter(this.s)),(meal===bench?'长椅用餐':'共用早餐摊')+' · '+direction+' '+distance+' m','到达后按 F · J 改道']:market?['暖窗开市','留碗 '+bowls(counter(this.s)),market===stall?'F　共用早餐摊':'F　长椅用餐','开锅 · 分餐 · 补粮']:h ? [
+      (h.plan?.last?'收工班 ':h.plan?'轮班 ':'次班 ')+s.wave+'/3','◆'.repeat(s.lamps)+'◇'.repeat(3-s.lamps),
       s.awayRemaining<10?'撤回 '+Math.ceil(s.awayRemaining)+' 秒':
       (h.atDoor?(near?'F 等队尾':'靠近车旁 · '+distance+' m'):h.pedestrians?'行人过街 · 等待 '+Math.ceil(h.pedestrians)+' 秒':near?(h.plan?(h.plan.route==='bypass'?'F 回灯放行':'F 验板交接'):'F 接应铆钉'):(tail?(h.plan?(h.waiting?'去黄标':'等巡检员'):'找铆钉'):s.progress>=1?'靠近终点':s.striking?'打断袭击':s.waiting?'回到车旁':'跟车')+' · '+direction+' '+distance+' m')+' · '+Math.ceil(h.limit-s.elapsed)+'秒',
-      '部署 '+h.dp+'　'+(h.reserve?'护灯中':'协同 '+h.charge+'/3')+'　↵ 调度'
+      (h.relieved?'东巷已接防':'部署 '+h.dp)+'　'+(h.reserve?'护灯中':'协同 '+h.charge+'/3')+'　↵ 调度'
     ]:running ? [
       '首趟 '+s.wave+'/3', '◆'.repeat(s.lamps)+'◇'.repeat(3-s.lamps),
-      Math.floor(100*s.progress)+'% · '+Math.ceil(180-s.elapsed)+'秒 · '+direction+' '+distance+' m',
+      Math.floor(100*s.progress)+'% · 余 '+Math.ceil(routes[s.pace].limit-s.elapsed)+' 秒 · '+direction+' '+distance+' m',
       s.awayRemaining<10?'即将撤回 · '+Math.ceil(s.awayRemaining)+' 秒':
-      s.waiting?'车已停 · 回到 10 米内':s.striking?'红圈 · 立即打断！':
-        (s.warning==='both'||s.wave===3?'两路合流':s.warning==='alley'||s.wave===2?'东巷 B · 车头':'桥洞 A · 车尾')+
-        '　敌 '+s.threats+(s.guard?'　岗 '+(s.guardRemaining?Math.ceil(s.guardRemaining)+'s':'就绪'):'')
+      s.waiting?'回到 '+routes[s.pace].radius+' m 内 · 还可停 '+Math.max(0,Math.ceil(stopBudget(s)))+' 秒':
+      s.striking?'红圈收紧 · 立即打断！':
+        '来敌 '+s.threats+(s.guard?'　桥洞岗 '+(s.guardRemaining?Math.ceil(s.guardRemaining)+'s':'就绪'):'　独自护车')+'　↵ 调度'
     ]:this.rota.unlocked?['旧城轮班','',near?'F　查看班次':'候车牌 · '+direction+' '+distance+' m',this.rota.status]:this.complete?['次班 · 从队尾看','',near?'F　次班整备':'候车牌 · '+direction+' '+distance+' m','护送铆钉和手推车到站']:['末班车还没到','',near?'F　查看候车牌':'候车牌 · '+direction+' '+distance+' m',near?'首趟护车 · 可先整备':'沿暖窗西侧旧轨走 · J 改道'];
+    const bar=this.card.querySelector<HTMLElement>('.wa-trip-strip')!;
+    const order=this.card.querySelector<HTMLElement>('.wa-trip-order')!;
+    bar.hidden=order.hidden=!running;
+    if(running){
+      const warning=warningSeconds(s);
+      const directive=h
+        ? h.atDoor?'白线前停车 · 等最后一个人':h.pedestrians?'步行分流 · 礼让行人':
+          h.waiting?(h.plan?.route==='bypass'?'去北侧黄标 · 回灯放行':(h.flank?'已看清盾后':'上方侦察可破盾')+' · 折返接应'):
+          h.relieved&&h.plan?(h.door?'牵好绳子 · 一起过线':residents[h.plan.crew.east]+'守东巷 · 照看队尾'):
+          h.checked?(h.rivet.x>=121.5?'队尾已到 · 送车过线':h.walking||h.keepingPace?'巡检员已跟上':'回头靠近巡检员 · 6 m 内'):
+          h.plan?(h.barrier?'东巷挡板 · 可拦截一次':h.shattered?'挡板已拦截 · 等待交接':h.plan.route==='steps'?'西侧踏板 · 自动验板':'步行分流 · 留意黄标'):'守住前队 · 等待铆钉呼叫'
+        : s.waiting?'车已停 · 回到跟车圈内':
+          s.warning==='both'?'双向夹击 · '+warning+' 秒后':
+          s.warning==='alley'?'转向车头 · 东巷 B　'+warning+' s':
+          s.wave===3?'守住两头 · 留意盾卫':
+          s.wave===2?'东巷 B · '+(s.pace==='bend'?'绕过围挡守车头':'守车头'):'桥洞 A · 守车尾';
+      if(order.textContent!==directive)order.textContent=directive;
+      (bar.firstElementChild as HTMLElement).style.transform='scaleX('+s.progress.toFixed(3)+')';
+      this.card.classList.toggle('shift-alert',!!s.warning||!!h?.waiting||!!h?.atDoor);
+    }
     const key=text.join('/');
     if(this.lastText!==key){
       this.lastText=key;
       this.card.querySelectorAll('b,span,.wa-night-line,.wa-night-tip').forEach((el,i)=>el.textContent=text[i]);
       this.card.classList.toggle('urgent',running&&(s.striking||s.waiting));
     }
-    return {id:'lastRun',shortCode:'E-03',label:market?'早餐摊':tail?(h.plan?'交接':'铆钉'):running?'末班车':'候车牌',position:target,color:'#ffda65'};
+    return {id:'lastRun',shortCode:'E-03',label:(meal??market)===bench?'长椅':meal||market?'早餐摊':tail?(h.plan?'交接':'铆钉'):running?'末班车':'候车牌',position:target,color:'#ffda65'};
   }
 }

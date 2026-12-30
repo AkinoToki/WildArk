@@ -1,3 +1,4 @@
+import {archive} from './Playtest';
 import { experiments } from './Experiments';
 
 const key = 'wildark.records.v1';
@@ -26,7 +27,7 @@ export class FieldRecords {
 
   constructor() {
     try {
-      const saved = JSON.parse(localStorage.getItem(key) ?? 'null');
+      const saved = JSON.parse(archive().getItem(key) ?? 'null');
       if (!saved) return;
       if (Array.isArray(saved.beacons)) {
         for (const id of landmarks) if (saved.beacons.includes(id)) this.lit.add(id);
@@ -49,7 +50,7 @@ export class FieldRecords {
 
   private save() {
     try {
-      localStorage.setItem(key, JSON.stringify({
+      archive().setItem(key, JSON.stringify({
         astraCleared: this.astraUnlocked,
         beacons: [...this.lit], discovered: this.discovered, bestMs: this.bestMs,
       }));

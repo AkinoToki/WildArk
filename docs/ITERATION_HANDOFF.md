@@ -1,3 +1,27 @@
+# R47 · 主干发布说明
+
+2026-12-30。主干基线 addd047，开发快照的 53 个文件改动反向还原后与主干 Git 文件树完全一致。七个临时试玩入口已同时接入网页和离线构建。网页只在进入特定阶段时请求该阶段的存档，普通开局不请求这些数据。试玩入口及隔离机制见 [R47 试玩指南](PLAY_R47.md)。
+
+构建后可用 python scripts/routes47-offline.py dist/WildArk.html 验证断网流程，或将最后一个参数换成本地静态服务的网页根地址（以 / 结尾）。脚本会在独立的浏览器上下文中逐项打开七个阶段，检查实际交互标题并比对正式存档。发布后核对 [Pages 清单](https://akinotoki.github.io/WildArk/release-manifest.json) 中的版本、提交号及静态资源摘要。
+
+以下是独立开发阶段记录，网页端的阶段入口以本节为准。
+
+# R46 / R47 · 寒湖来电与旧城交班
+
+2026-12-29。独立本地分支 dev/r46-r47。基线对应 GitHub main 的 addd047376d196c963ee1708aeb1db809b352705。当前工作区从 R45.1-Dev 跟踪文件快照建库，快照标签 snapshot-addd047。没有合入主干或发布。详见 [试玩说明](PLAY_R47.md)。
+
+- R46　首次通桥揭示结束后提供三个去向与稍后再说。J 主动追踪与自由探索偏好使用可选 fieldPin，暖窗和远征仍读取原有账本。无田不指向交粮点。I 直达预览，选址、材料与确认仍由原有营造台验证。按进度显示继续提示。区域四座与高原三站分列，两个检修项目用旧轨示意图区分。
+- R47　首趟默认 bend，整备可切 classic。路线时序集中在 src/escort/route.ts。转弯线有独立碰撞体、导向箭头和随车范围，离场回收。三种后续班次沿用原轨。收工班有独立七人次出敌表，37 秒东巷接防，共用射线和伤害结算。巡检员跟在车后，88% 等待，实际过线再结算。保存的仍为整备及结果，不写入战斗帧。
+- 首趟可选本地观察数据写入 Study.trips。最长操作间隔是行为近似量。统计不会判断玩家换边动机，需另做访谈。普通新档与未开启试玩记录的游戏不收集这批数据。
+- 离线模式多一个阶段入口。七份 QA 样例经原存档验证器载入内存，旧暖窗样例补记已听广播。世界、长期纪录、角色发现、手记和暂存与正式档隔离，图形设置共用。正常网页构建不含阶段选择器和样例。新样例另存为 JSON 时保持原校验和。
+
+## 复测入口
+
+1. Node 22 或更新版本，npm ci，然后 npm test -- --testTimeout=30000 --maxWorkers=3。npm run build 后运行 node scripts/release-check.mjs dist。本地构建会有大分块提示。
+2. npm run build:offline 生成 dist/WildArk.html。使用安装了 Playwright 的 Python，必要时将 CHROMIUM 指向本地浏览器。运行 python scripts/rekindle-play.py dist/WildArk.html --ci 和 python scripts/routes47-offline.py dist/WildArk.html。后者逐项走七个场景，验证本地正式档不变。
+3. 首趟至收工班的长流程分别用 scripts/last-run-play.py、second-run-play.py、roster-play.py、clockout-play.py。将 src/offline/samples 下的 JSON 拷入 .review 后，启动 Vite --mode review --port 5191，给每个 Python 脚本传 http://127.0.0.1:5191/。审阅模式只供本地验证，正式和离线构建均不暴露 waReview。
+4. 实机图来自 Chromium 的 WebGL 2 软件渲染。长流程使用固定步进、样例档和自动控制，部分镜头用开发模式定位。战斗使用实际碰撞、敌人状态、施术消耗和结算。未做真人盲测，时长差异是规则对照，不代表主动选择或留存的统计结果。
+
 # R45.1 · 默认堆叠像素俯瞰
 
 2026-12-28，从 origin/main 的 66c10f8 创建 dev/r45-pixel-default。在线、离线共用同一套默认画风。下方 R45 及更早版本的默认值和发布状态仅作历史记录。

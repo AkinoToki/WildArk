@@ -1,3 +1,4 @@
+import {archive} from '../../core/Playtest';
 import { stormStatus } from '../world/StormContract';
 import type { RecoveryController } from '../world/RecoveryController';
 
@@ -6,7 +7,7 @@ import {progressGuard} from '../../ui/ProgressGuard';
 
 export function checkpoint() {
   try {
-    return localStorage.getItem(checkpointKey) ?? undefined;
+    return archive().getItem(checkpointKey) ?? undefined;
   } catch {
     return;
   }
@@ -56,7 +57,7 @@ export class OrderCard {
     const c = this.controller;
     try {
       const raw = c.store.exportJson(c.state);
-      const error = writeCheckpoint(localStorage,this.lastCheckpoint,raw);
+      const error = writeCheckpoint(archive(),this.lastCheckpoint,raw);
       if (error) return error;
       this.lastCheckpoint = raw;
       this.mark = trialMark(c.state,true);

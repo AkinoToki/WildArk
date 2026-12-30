@@ -1,3 +1,5 @@
+import { sampleStore } from '../../core/Playtest';
+import { fieldPins } from '../sim/journey';
 import { validClockout } from '../../story/Clockout';
 import { validSecondRun } from '../../story/SecondRun';
 import { validLastRun } from '../../story/LastRun';
@@ -95,6 +97,7 @@ export function validateSnapshot(raw: unknown): {
   for (const k of ['brake04','drain04','power04']) {
     if (raw[k] !== undefined && typeof raw[k] !== 'boolean') return {valid:false,error:'深井机关状态无效'};
   }
+  if (raw.fieldPin!==undefined&&!fieldPins.some(pin=>pin===raw.fieldPin)) return {valid:false,error:'未知的外勤路线'};
   if (!validOuting(raw.expedition)) return {valid:false,error:'外勤记录无效'};
   if (!validOverworld(raw.overworld)) return {valid:false,error:'野外机关记录无效'};
   if (raw.power04 && !canResetMine(raw)) return {valid:false,error:'深井联锁缺少两个独立的确认信号'};
@@ -317,6 +320,7 @@ export class RecoveryStore {
   }
 
   describe(trial:boolean, storm:boolean) {
+    if(sampleStore&&this.backend===sampleStore)return '阶段试玩 · 进度仅在本页有效，返回标题将清除';
     const note = this.temporaryMode || this.futureVersionLocked || this.readOnlyConflict
       ? '无法自动保存' : '正式档自动保存';
     const scope = trial ? (storm ? '雨夜需手动暂存，刷新不保留改动' : '临时样板不保存，退出恢复正式档')

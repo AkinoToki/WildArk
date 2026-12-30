@@ -1,3 +1,4 @@
+import {archive} from '../core/Playtest';
 import * as THREE from 'three';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
@@ -13,14 +14,14 @@ type Route = Pick<HighlandTrials,'lake'|'rift'|'tower'>;
 export function briefing(route:Route,east:boolean,astra:boolean) {
   if (east) return '旧城停电的那晚，有人把信藏进了四只黄匣。按 J 打开路线图，我们沿街去找。';
   if (!route.lake) return '听见湖面下的回声了吗？那是泵塔还在等船。去 Z-02，让三处机关重新运转，栈桥就能升起来。';
-  if (!route.rift) return '湖上有灯了。下一盏在 Z-01 的岩墙后面。试试把巨石定影，连续敲击，再让它撞开裂缝。';
+  if (!route.rift) return '回车能听到旧城广播。想继续探索，就去 Z-01 的岩墙。试试把巨石定影，连续敲击，再让它撞开裂缝。';
   if (!route.tower) return '还差风车那一盏。去 Z-04，用藤蔓卡住叶轮，等它停稳，再登上哨塔。';
   return astra ? '三盏灯都亮了。今晚就去东边的树屋吧，那里能看见整座城。' : '三盏灯连成了一条航线。但 Z-05 还传来一段陌生的信号……去祭坛见见 Astra 吧。';
 }
 
 const key='wildark.guide.v1';
 export function guideRecruited() {
-  try { return localStorage.getItem(key)==='1'; } catch { return false; }
+  try { return archive().getItem(key)==='1'; } catch { return false; }
 }
 export class FieldGuide {
   readonly operator: AstraOperator;
@@ -76,7 +77,7 @@ export class FieldGuide {
     if (!near) { this.page=0;return false; }
     if (press && ++this.page===3) {
       this.recruited=true;
-      try { localStorage.setItem(key,'1'); } catch { /* session only */ }
+      try { archive().setItem(key,'1'); } catch { /* session only */ }
       this.page=0;
     }
     const message=this.page===1 ? (this.recruited?'':'终于接通了。')+briefing(route,this.east,astra) : this.page===2 ?

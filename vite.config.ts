@@ -28,7 +28,8 @@ export default defineConfig(({ mode }) => ({
           // The boss gauge and its CSS follow the rig, not the title preview.
           if (id.endsWith('/ui/AstraGauge.ts') || id.endsWith('/ui/astra.css')) return;
           if (id.endsWith('/ui/AstraArtsHud.ts') || id.endsWith('/ui/astraArts.css')) return;
-          // Cache the fixed-step economy separately from scenes and editor changes.
+          // Keep shared physics rules with the simulation. HUD also reads these values.
+          if (id.endsWith('/data/chemistry_rules.json')) return 'simulation';
           if (id.includes('/src/recovery/sim/') || id.includes('/data/recovery/')) return 'simulation';
           if (id.includes('/src/ui/')) return 'hud';
           if (id.includes('/node_modules/three/')) return 'three';

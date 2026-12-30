@@ -29,7 +29,7 @@ export async function inventory(root, commit='local') {
       }
     }
   }
-  return {version:'R45.1', commit, entries};
+  return {version:'R47', commit, entries};
 }
 
 export function releaseManifest() {

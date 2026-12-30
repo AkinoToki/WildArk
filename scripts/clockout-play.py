@@ -104,8 +104,12 @@ with sync_playwright() as pw:
         info=move(30)
         print('crossing',info)
         if not info[-1]:break
+        if i==4:
+            print('relief',ev('shift44.driver.crew.reliefShots'))
+            shot('03c-relief')
         if ev('shift44.driver.crew.atDoor'):
             assert not ticket()['door']
+            assert ev('shift44.driver.crew.rivet.x < shift44.driver.cart.x')
             print('door',loc('#wa-night-shift').inner_text())
             shot('04-line')
             tap('f')

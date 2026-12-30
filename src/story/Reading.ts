@@ -67,7 +67,7 @@ export class Reading {
     }],['清除本次记录',()=>{log.discard();redraw();}]);
     buttons.push(['返回',()=>this.close()]);
     this.page('PRTS　/　LOCAL ONLY','试玩记录',[
-      data ? (log.recording?'记录中':'已停止')+'　'+Math.floor(data.ms/1000)+' 秒　·　场景 '+(data.fps??'—')+' FPS' : '默认关闭。开始后只统计本次前台游玩的操作次数、界面停留、首次达成时间和帧率。',
+      data ? (log.recording?'记录中':'已停止')+'　'+Math.floor(data.ms/1000)+' 秒　·　场景 '+(data.fps??'—')+' FPS' : '默认关闭。开始后只统计本次前台游玩的操作次数、界面停留、首次达成时间和帧率。首趟另记节奏、换边时机、最长操作间隔、停车时长与结果。',
       '不采集输入文字、身份信息或存档内容。数据只留在页面内，不会自动上传。刷新或关闭页面会清空。',
       '进入游戏后，按回车打开终端，可停止、导出或清除记录。'
     ],buttons,'study');

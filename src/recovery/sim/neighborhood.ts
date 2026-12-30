@@ -4,7 +4,7 @@ import { splitSupply, spendStored } from './lockerSupply';
 
 export const requests={
   supper:{title:'夜班留饭',person:'禾穗',cost:'谷物 ×2',ticks:150,points:2},
-  repair:{title:'修补站台',person:'铆钉',cost:'铁锭 ×1 · 路基砖 ×1',ticks:200,points:3},
+  repair:{title:'修补暖窗检修台',person:'铆钉',cost:'铁锭 ×1 · 路基砖 ×1',ticks:200,points:3},
 } as const;
 export type Request=keyof typeof requests;
 export interface Neighborhood {

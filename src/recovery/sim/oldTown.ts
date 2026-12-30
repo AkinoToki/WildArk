@@ -1,4 +1,4 @@
-import { flat, harvestTicks, stations, type HomesteadState } from './homestead';
+import { fedByLake, flat, harvestTicks, stations, type HomesteadState } from './homestead';
 import { transfer } from './fieldTrade';
 import type { RecoverySnapshot, Vec3Like } from './types';
 
@@ -26,7 +26,8 @@ export function packWindowGrain(state:RecoverySnapshot, trial:boolean) {
   return h.cargo.grain-before;
 }
 
-export function windowGoal(state:RecoverySnapshot, feet:Vec3Like) {
+export function windowGoal(state:RecoverySnapshot, feet:Vec3Like,
+  pump?:{point:Vec3Like;tip:string}, rain=false) {
   const h=state.homestead!, post=h.stops[1], have=h.cargo.grain;
   const point=windowPost;
   if(post.restored) return {point,done:true,tip:'沿街灯火恢复 · O 重读回信'};
@@ -35,19 +36,20 @@ export function windowGoal(state:RecoverySnapshot, feet:Vec3Like) {
     : '旧城暖窗 · F 取补给，再按 F 交粮点灯'};
   const prefix='谷物 '+have+'/'+grainCost+' · ';
   if(h.windowRoute==='store') {
-    if(!state.rewards.firstIrrigation) return {point:yard,done:false,tip:prefix+'先修首泵，或按 O 改种高畦'};
+    if(!state.rewards.firstIrrigation) return {point:pump?.point??yard,done:false,tip:prefix+'首泵 · '+(pump?.tip??'到 07 下井，或 O 改种高畦')};
     const stored=state.ecology?.stock.grain??0;
     return {point:yard,done:false,tip:prefix+(stored?'O 从林田调拨 · 库存 '+stored:'F 开检修台，在林田厨房播种浇水')};
   }
+  const thirsty=(p:typeof h.pieces[number])=>!p.waterMl&&!rain&&!fedByLake(h,p);
   let best=Infinity, plot;
   for(const piece of h.pieces) {
     if(piece.kind!=='plot'||!piece.at) continue;
-    const score=flat(feet,piece.at)+(piece.growth===harvestTicks?0:1000);
+    const score=flat(feet,piece.at)+(piece.growth===harvestTicks?0:thirsty(piece)?1000:2000);
     if (score<best) {best=score;plot=piece;}
   }
-  return {point:plot?.at??point,done:false,tip:prefix+(!plot
-    ? 'I 建高畦农田，或 O 选林田调拨'
+  return {point:plot?.at??feet,local:!plot,done:false,tip:prefix+(!plot
+    ? '找平地 · I 预览高畦 · O 改调拨'
     : plot.growth===harvestTicks?'F 收割成熟的高畦'
-    : !plot.waterMl ? 'F 浇水，五米内种花可增收'
+    : thirsty(plot) ? (h.flaskMl?'F 浇水 · 五米内种花增收':'水壶已空 · 到集水桶装水')
     : '生长 '+Math.floor(plot.growth/harvestTicks*100)+'% · 生息可催长')};
 }

@@ -1,3 +1,4 @@
+import {streetMap} from '../ui/StreetMap';
 import {MarketDesk} from './MarketDesk';
 import {canServe,mealPlace} from '../recovery/sim/market';
 import {DistrictDesk} from './DistrictDesk';
@@ -112,11 +113,12 @@ export class RosterDesk {
     for(const route of Object.keys(routes) as Route[]){
       button(lane,routes[route],route===r.route,()=>this.act({type:'plan',crew:r.crew,route}));
     }
+    panel.insertAdjacentHTML('beforeend',streetMap(r.route));
     const box=freightLeft(r,t),wait=readyIn(r,t),busy=conflict(this.s,r.crew);
     const need=r.route==='steps'?!r.repaired:r.route==='crate'&&r.shipped===null;
     const lack=need&&(!this.s.rewards.firstIrrigation||!stock.fe||!stock.brick);
     const send=r.route==='crate'&&r.shipped===null;
-    note(r.route==='steps'?(r.repaired?'踏板已修复，今后免领料。':'永久铺平踏板，巡检员自行验板。东巷靠人守。'):
+    note(r.route==='steps'?(r.repaired?'踏板已修复，今后免领料。':'西侧踏板永久生效，巡检员自行验板。与家事簿的暖窗检修台分开领料。'):
       r.route==='crate'?'运输用时 12 秒。挡板只拦东巷一次撞击，撤回也不能复原。':'无需材料。人先行，车后走。听到呼叫后去黄标按 F 回灯。');
     const supply=row('07 背包');
     supply.className='wa-roster-stock';
@@ -129,13 +131,13 @@ export class RosterDesk {
     if(r.reply&&!this.s.clockout)buttons.push(['收工站',()=>this.bellStory.offer()]);
     if(!lack&&send)buttons.push(['发货 · 扣铁锭和砖各 1',()=>this.confirm(true)]);
     if(!lack&&!busy&&!wait&&!send&&!(r.route==='crate'&&box))
-      buttons.push([need?'修站台并签班':'确认排班',()=>need?this.confirm(false):this.book()]);
+      buttons.push([need?'铺西侧踏板并签班':'确认排班',()=>need?this.confirm(false):this.book()]);
     if(wait)note('轮休剩余 '+seconds(wait)+'，关闭窗口继续计时。');
     buttons.push([box?'返回世界等货':'返回世界',()=>this.reader.close()],['回看旧信',this.history]);
     this.reader.page('旧城　/　轮班 '+String(r.trips+1).padStart(2,'0')+'　·　暂停',this.last?'最后一班 · '+arrangements[this.s.clockout!.supper]:'收车前的三张单子',[],buttons,'story',panel);
   }
   private confirm(ship:boolean){
-    this.reader.page('07　/　工业出库',ship?'发往东巷':'补上站台踏板',[
+    this.reader.page('07　/　工业出库',ship?'发往东巷':'加铺西侧踏板',[
       '从 07 背包扣铁锭和路基砖各 1。确认后不退料。',
       ship?'关窗后开始运输。先走分流也可以，货到后留给下趟。':'修复记录长期保留，撤回后不用重新领料。'
     ],[['确认出库',()=>{if(!ship)return this.book();this.act({type:'ship'});this.open();}],['回去改单',()=>this.open()]]);

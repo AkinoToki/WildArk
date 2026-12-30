@@ -10,6 +10,13 @@ export const shiftWaves:typeof secondWaves=[
   [20,'bridge','guard'],[24,'alley','slug'],[29,'alley','slug'],
   [39,'alley','guard'],[42,'bridge','slug'],[46,'bridge','slug'],[50,'alley','slug']
 ];
+// A quieter last trip. The relief arrives before the final pair from the east.
+export const closingWaves:typeof secondWaves=[
+  [2,'alley','slug'],[9,'bridge','slug'],
+  [21,'bridge','guard'],[28,'alley','slug'],
+  [39,'alley','slug'],[43,'bridge','slug'],[49,'alley','slug']
+];
+export const reliefPost={x:123.8,y:1.25,z:22.95};
 export type Partner='solo'|'guide'|'astra';
 export type Duty='shield'|'watch';
 export type Link='counter'|'rescue';
@@ -44,10 +51,13 @@ export class Handover {
   waiting=false;
   checked=false;
   walking=false;
+  keepingPace=false;
   controlled:Partner='solo';
   door?:Door;
   atDoor=false;
   relieved=false;
+  reliefCooldown=0;
+  reliefShots=0;
   pedestrians=0;
   barrier=false;
   shattered=false;
@@ -109,6 +119,7 @@ export class Handover {
     }
     const decay=(v:number)=>v<=dt+1e-8?0:v-dt;
     this.support=decay(this.support);
+    this.reliefCooldown=decay(this.reliefCooldown);
     this.recovering=decay(this.recovering);
     for(const d of [this.duties.shield,this.duties.watch]){
       d.rejoin=decay(d.rejoin);
@@ -131,8 +142,12 @@ export class Handover {
     const r=distance(p,this.rivet);
     const crossingNow=this.pedestrians>0;
     this.pedestrians=decay(this.pedestrians);
-    this.walking=this.checked && !crossingNow && r<=6 && this.rivet.x<121.5;
-    if(this.walking)this.rivet.x=Math.min(121.5,this.rivet.x+dt*(this.plan?.crew.inspect==='rivet'?1.48:1.15));
+    // On the last run the inspector stays by the rope behind the cart.
+    // The answer releases the brake. It does not move anyone past the line.
+    const target=this.plan?.last?Math.min(121.5,Math.max(seam.x,cart.x-(this.door?.5:1.35))):121.5;
+    this.keepingPace=!!this.plan?.last&&this.checked&&!crossingNow&&r<=6&&this.rivet.x<121.5;
+    this.walking=this.checked && !crossingNow && r<=6 && this.rivet.x<target;
+    if(this.walking)this.rivet.x=Math.min(target,this.rivet.x+dt*(this.plan?.crew.inspect==='rivet'?1.48:1.15));
     if(this.plan?.last){
       if(s.elapsed>=37&&!this.relieved){
         this.relieved=true;

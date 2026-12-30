@@ -1,3 +1,4 @@
+import {archive} from '../core/Playtest';
 import type { SandboxBody } from '../physics/PhysicsWorld';
 
 export type Point = {x:number; y:number; z:number};
@@ -24,7 +25,7 @@ export function nearReceiver(p:Point,i:number) {
 const historyKey='wildark.east.pages.v1';
 export function readPages() {
   try {
-    const ids:unknown=JSON.parse(localStorage.getItem(historyKey)??'[]');
+    const ids:unknown=JSON.parse(archive().getItem(historyKey)??'[]');
     if (Array.isArray(ids)) return new Set<number>(ids.filter(id=>Number.isInteger(id) && id>=0 && id<letters.length));
   } catch { /* Private browsing keeps a session copy. */ }
   return new Set<number>();
@@ -51,7 +52,7 @@ export class Letters {
     this.found.add(i);
     if(!this.archive.has(i)) {
       this.archive.add(i);
-      try { localStorage.setItem(historyKey,JSON.stringify([...this.archive])); } catch { /* Session only. */ }
+      try { archive().setItem(historyKey,JSON.stringify([...this.archive])); } catch { /* Session only. */ }
     }
     return letters[i];
   }

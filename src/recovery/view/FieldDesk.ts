@@ -310,6 +310,10 @@ export class FieldDesk {
     this.pin = '';
     this.scene.clearPreview();
   }
+  openPlot() {
+    this.selected='plot';
+    this.open('build');
+  }
   open(mode: Mode = 'build', portId?: string) {
     if (this.active) return;
     this.remove = false;

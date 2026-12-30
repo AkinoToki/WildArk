@@ -19,3 +19,28 @@
 #wa-night-shift span{color:#ffda65}
 #wa-night-shift.urgent{border-color:#ff8054}
 #wa-night-shift.urgent .wa-night-tip{color:#ff9e78}
+
+#wa-reading:has(.wa-junction){width:min(724px,94vw);background:linear-gradient(120deg,#172d33fa,#0e1923f7)}
+#wa-reading .wa-junction{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:8px 0 18px}
+#wa-reading .wa-junction button{display:flex;flex-direction:column;align-items:flex-start;text-align:left;padding:18px 16px;gap:8px;background:#a5d9e211}
+#wa-reading .wa-junction button:first-child{background:#ffdc76;color:#14252a}
+#wa-reading .wa-junction button:is(:hover,:focus-visible){outline:2px solid white;outline-offset:-3px}
+#wa-reading .wa-junction strong{font-size:20px}
+#wa-reading .wa-junction span{font-size:13px;opacity:.86}
+#wa-reading .wa-junction small{color:inherit;opacity:.8;font-weight:700}
+#wa-reading:has(.wa-junction) footer button{background:none;color:#d6eef1;font-weight:500}
+@media(max-width:610px),(max-height:565px){
+  #wa-reading .wa-junction{grid-template-columns:1fr}
+  #wa-reading .wa-junction button{display:grid;grid-template-columns:36px 1fr;gap:3px 9px;padding:9px}
+  #wa-reading .wa-junction svg{grid-row:span 2}
+  #wa-reading .wa-junction strong{font-size:16px}
+  #wa-reading .wa-junction span{grid-column:2}
+}
+#wa-night-shift:has(.wa-trip-strip:not([hidden])){width:clamp(235px,21vw,276px);padding:13px 15px;background:linear-gradient(110deg,#111d23fa,#182126e8)}
+#wa-night-shift .wa-trip-strip{height:4px;margin:12px 0 10px;background:#b6dcde36}
+#wa-night-shift .wa-trip-strip i{display:block;height:100%;transform-origin:left;background:#82f2d7}
+#wa-night-shift .wa-trip-order{font-size:15px;line-height:1.35;color:#fff0bd;font-weight:750}
+#wa-night-shift.shift-alert .wa-trip-order{color:#ffdc6b}
+#wa-night-shift.urgent .wa-trip-strip i{background:#ff916c}
+#wa-night-shift.urgent .wa-night-tip{color:#ffc3a8}
+@media(max-width:660px){#wa-night-shift:has(.wa-trip-strip:not([hidden])){width:202px;padding:8px 10px}#wa-night-shift .wa-trip-order{font-size:13px}}

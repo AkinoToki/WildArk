@@ -79,6 +79,10 @@ with sync_playwright() as pw:
     tap('f')
     choose('握住车把')
     choose('看清两条来路')
+    choose('切到原直线')
+    assert '时限 180 秒' in loc('#wa-reading').inner_text()
+    choose('切到转弯线')
+    shot('02b-plan')
     choose('独自护车')
     print(record())
     assert record()['stage']=='parked'
@@ -107,12 +111,16 @@ with sync_playwright() as pw:
     # Automate aiming and following for a full clock run, with normal caster
     # costs, projectile physics and character movement. Never write HP or outcomes.
     for i in range(35):
-        if i==29: shot('04b-crossing')
+        if i==7: shot('04a-turn')
+        if i==10: shot('04a-corner')
+        if i==16: shot('04b-crossing')
         status=ev("""()=>{
           const a=shift41.player,d=shift41.driver;
           const key=(on)=>window.dispatchEvent(new KeyboardEvent(on?'keydown':'keyup',{code:'KeyD',key:'d'}));
           for(let j=0;j<15&&d.active;j++){
             key(d.cart.x-a.position.x>1);
+            const north=a.position.z>22.8;
+            window.dispatchEvent(new KeyboardEvent(north?'keydown':'keyup',{code:'KeyW',key:'w'}));
             const unit=d.pool.find(f=>f.body && !f.body.state.destroyed);
             if(unit){
               const pos=a.physics.getBodyPos(unit.body);
@@ -126,6 +134,7 @@ with sync_playwright() as pw:
             waReview.advance(20);
           }
           key(false);
+          window.dispatchEvent(new KeyboardEvent('keyup',{code:'KeyW',key:'w'}));
           return [d.status.wave,d.status.elapsed,d.status.threats,d.status.lamps,a.position.x,d.active];
         }""")
         print('run',status)
@@ -141,6 +150,7 @@ with sync_playwright() as pw:
     log=json.loads(pending.value.path().read_text())
     print(log)
     assert all(k in log['firstMs'] for k in ['radio','window','depart','retreat','arrival'])
+    assert [t['result'] for t in log['trips']]==['loss','success']
     choose('清除本次记录')
     choose('返回')
     saved=record()

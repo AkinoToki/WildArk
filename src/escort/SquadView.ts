@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { PaintedParts,cargoPaint } from '../visuals/CargoCase';
 import { figure } from '../recovery/world/Neighbors';
-import { posts,seam,type Duty,type Handover } from './Handover';
+import { posts,seam,reliefPost,type Duty,type Handover } from './Handover';
 
 const steel=0x25343a, cream=0xfff1cf, brass=0xf1aa3d;
 const lens=(color:number)=>new T.MeshBasicMaterial({color,toneMapped:false});
@@ -40,6 +40,7 @@ export class SquadView{
   private rivet=figure('repair');
   private walkers?:ReturnType<typeof figure>[];
   private trainee=figure('repair',0x52618a,0xa2eff8);
+  private relief=volunteer('shield');
   private barrier=new T.Group();
   private seam=new T.Group();
   private beacon=new T.Mesh(new T.OctahedronGeometry(.18),lens(0xffdd6b));
@@ -62,7 +63,8 @@ export class SquadView{
     this.barrier.add(board.mesh(cargoPaint()));
     this.barrier.position.set(posts.alley,0,21.5);
     this.barrier.name='东巷 · 防撞挡板';
-    this.root.add(this.trainee.root,this.barrier);
+    this.relief.root.name='收工班 · 东巷接防';
+    this.root.add(this.trainee.root,this.barrier,this.relief.root);
     const cover=new PaintedParts();
     cover.bevel([1.64,.07,.94],[0,.05,0],steel,.02);
     for(const sign of [-1,1]){
@@ -89,6 +91,15 @@ export class SquadView{
         ready.scale.setScalar(d.cooldown?.45:1);
         ready.rotation.y=time*2;
       }
+    }
+    this.relief.root.visible=!!h.plan?.last&&time>=33;
+    if(this.relief.root.visible){
+      const approach=Math.min(1,(time-33)/4);
+      this.relief.root.position.set(reliefPost.x,.02+.045*Math.abs(Math.sin(time*8))*(1-approach),reliefPost.z+3.5*(1-approach));
+      this.relief.root.rotation.y=Math.PI-1.32*approach;
+      this.relief.ready.visible=h.relieved;
+      this.relief.ready.scale.setScalar(h.reliefCooldown?.45:1);
+      this.relief.ready.rotation.y=time*2;
     }
     this.barrier.visible=h.barrier;
     if(h.plan?.route==='bypass'&&!this.walkers){

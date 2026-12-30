@@ -60,7 +60,7 @@ export class HighlandHud {
 
   update(state:RouteState, player:PlayerController, tracking:Tracking, visible:boolean) {
     const { trials } = state;
-    const progress = '信标复苏 '+[trials.lake,trials.rift,trials.tower,state.ember?.done].filter(Boolean).length+(state.ember?'/4':'/3');
+    const progress = '高原 '+[trials.lake,trials.rift,trials.tower].filter(Boolean).length+'/3'+(state.ember?' · 南风塔 '+(state.ember.done?'●':'○'):'');
     if (this.progress.textContent !== progress) this.progress.textContent = progress;
     this.activeStop=undefined;
     if (!visible || player.hp<=0 || player.locomotion==='defeated') {
@@ -85,8 +85,8 @@ export class HighlandHud {
       this.text(this.tag,route.code);
       this.text(this.title,route.name);
       this.text(this.message,route.tip);
-      this.cue.hidden = ready;
-      if (!ready) {
+      this.cue.hidden = ready||!!route.local;
+      if (!ready&&!route.local) {
         const {direction,angle,distance,above} = routeReading(feet,route.point,-player.yaw*180/Math.PI);
         const arrow = this.cue.firstElementChild as HTMLElement;
         arrow.hidden = above || direction==='附近';
@@ -101,7 +101,7 @@ export class HighlandHud {
       this.text(this.message,hint.text);
       this.cue.hidden = true;
     } else this.note.hidden = true;
-    return route ? routeMarker(route) : undefined;
+    return route && !route.local ? routeMarker(route) : undefined;
   }
 
   private text(node:Element,value:string) {

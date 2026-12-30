@@ -1,3 +1,4 @@
+import {streetMap} from '../../ui/StreetMap';
 import { benefits,credit,household,remaining,requests,type Request } from '../sim/neighborhood';
 import { firstHome,buildingBill } from '../sim/firstHome';
 import { blockedWork,stationSupply } from '../sim/guestWork';
@@ -37,11 +38,11 @@ export function houseBook(s:RecoverySnapshot,feet:Vec3Like,kit:readonly StudioHo
     const have=k==='supper'?'随身 '+h.cargo.grain+' · 柜内 '+(h.locker?.grain??0):
       '07 背包 · 铁锭 '+supply.fe+' / 路基砖 '+supply.brick;
     return `<article data-client="${k}" class="${talk===k?'speaking':''}">
-      <div class="wa-job-top"><b>${r.person}</b>　${worker.activity} <span>已办 ${n[k]}${n[k]?' · '+(k==='supper'?'供餐台开张':'踏板已铺好'):''}</span></div>
+      <div class="wa-job-top"><b>${r.person}</b>　${worker.activity} <span>已办 ${n[k]}${n[k]?' · '+(k==='supper'?'供餐台开张':'检修台已修好'):''}</span></div>
       <h3>${r.title}</h3><p>「${worker.line}」</p>
       <strong>${r.cost}</strong>　·　${r.ticks/10} 秒　·　邻里券 +${r.points}
       <p>${have}</p>
-      ${confirm===k&&!lack?`<p>交付即扣料，发出后无法撤回。</p><div>${key('cancel','取消')}${key('send-'+k,'确认交付',false,true)}</div>`:
+      ${confirm===k&&!lack?`${k==='repair'?streetMap('repair'):''}<p>交付即扣料，发出后无法撤回。</p><div>${key('cancel','取消')}${key('send-'+k,'确认交付',false,true)}</div>`:
         `<div>${key('ask-'+k,lack||'准备交付',!!lack,!lack)}
         ${k==='repair'?key('yard','标记 07'):key('plant','种高畦')}</div>`}</article>`;
   }).join('');

@@ -1,4 +1,4 @@
-import { Handover,shiftWaves,type Assignment,posts,secondWaves,type Link,type Partner } from './Handover';
+import { Handover,closingWaves,reliefPost,shiftWaves,type Assignment,posts,secondWaves,type Link,type Partner } from './Handover';
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as T from 'three';
 import { canCombatUnitAct } from '../arts/ChemistryEngine';
@@ -6,8 +6,8 @@ import type { EnemyKind } from '../combat/EnemyAI';
 import type { PhysicsWorld, SandboxBody } from '../physics/PhysicsWorld';
 import type { PlayerController } from '../player/PlayerController';
 import { EnemyModel } from '../visuals/EnemyModels';
-import { EscortView } from './EscortView';
-import { advance, departure, escortPost, guardPoint, result, street, timetable,
+import { EscortView, workScreen } from './EscortView';
+import { advance, departure, escortPost, guardPoint, result, street, routes, detour, type Pace,
   type EscortOutcome, type Lane } from './route';
 
 export { escortPost, type EscortOutcome, type EscortStatus } from './route';
@@ -76,6 +76,8 @@ export class StreetEscort {
   private running=false;
   private readonly pool:Pursuer[]=[];
   private caught?:SandboxBody;
+  private screen?:SandboxBody;
+  private screenMesh?:T.Object3D;
   private readonly target=new V();
 
   constructor(private readonly physics:PhysicsWorld){}
@@ -87,15 +89,20 @@ export class StreetEscort {
   }
 
   startSecond(partner:Partner,plan?:Assignment){
-    if(!this.start(false))return false;
+    if(!this.start(false,'classic'))return false;
     this.handover=new Handover(partner,plan);
     return true;
   }
 
-  start(guard:boolean) {
+  start(guard:boolean,pace:Pace='bend') {
     if(this.running)return false;
     this.handover=undefined;
-    this.run=departure(guard);
+    this.run=departure(guard,pace);
+    if(pace==='bend'){
+      this.screenMesh??=workScreen();
+      this.screenMesh.visible=true;
+      this.screen=this.physics.addStaticBox(new V(112,.69,street.z),new V(1.36,.69,.42),this.screenMesh,'旧轨 · 施工围挡');
+    }
     this.running=true;
     this.cursor=0;
     this.cart.set(street.from,0,street.z);
@@ -122,6 +129,10 @@ export class StreetEscort {
 
   private stop(player:Actor) {
     for(const unit of this.pool)this.remove(unit,player);
+    if(this.screen){
+      this.physics.retireBody(this.screen);
+      this.screen=undefined;
+    }
     this.running=false;
     this.run.threats=0;
     this.run.striking=false;
@@ -137,7 +148,8 @@ export class StreetEscort {
   }
 
   private spawn() {
-    const waves=this.handover?.plan?shiftWaves:this.handover?secondWaves:timetable;
+    const waves=this.handover?.plan?.last?closingWaves:this.handover?.plan?shiftWaves:
+      this.handover?secondWaves:routes[this.run.pace].waves;
     while(this.cursor<waves.length && this.run.elapsed+1e-9>=waves[this.cursor][0]){
       const [,lane,kind]=waves[this.cursor++];
       let unit=this.pool.find(f=>!f.body && f.kind===kind);
@@ -202,6 +214,15 @@ export class StreetEscort {
   }
 
   private assist(h:Handover,unit:Pursuer,sb:SandboxBody,pos:T.Vector3){
+    if(h.relieved && unit.lane==='alley' && !h.reliefCooldown && canCombatUnitAct(sb.state)){
+      const origin=new V().copy(reliefPost);
+      if(pos.distanceTo(origin)<9 && this.clear(sb,pos,origin)){
+        h.reliefCooldown=h.plan?.crew.east==='patrol'?4:6;
+        h.reliefShots++;
+        this.aid(h,sb,origin,52,3.5,0x78ffdb);
+        this.physics.callbacks.onFloatingNumber(origin,'接防 · 东巷','#86ffdb');
+      }
+    }
     for(const id of ['shield','watch'] as const){
       const d=h.duties[id];
       if(d.lane!==unit.lane||d.cooldown||sb.state.destroyed)continue;
@@ -254,8 +275,19 @@ export class StreetEscort {
     const striking=free && range<(unit.charge ? (h ? 2.18 : 1.96) : 1.6) && Math.abs(pos.y-unit.half.y)<.55 &&
       this.clear(sb,pos,this.target.copy(this.cart).setY(.96));
     const pace=free && !striking && range>.1 ? (heavy ? 1.18 : 1.45) : 0;
-    const scale=pace/Math.max(.1,range);
-    if(!unit.thrown && !sb.state.isStasis)sb.body.setLinvel({x:dx*scale,y:v.y,z:dz*scale},true);
+    // Route pursuers around the actual roadworks. Contact and line of sight
+    // above always use the cart itself, never this steering waypoint.
+    const incoming=Math.sign(dx);
+    const beyond=incoming*(this.cart.x-112);
+    const approach=incoming*(pos.x-112);
+    let vx=dx,vz=dz;
+    if(this.screen && beyond>-2.2 && approach<1.95 && approach>-6 &&
+        (pos.z>street.z-1.45 || (approach<1.6&&beyond>2.2))){
+      vx=112+incoming*(pos.z>street.z-1.45?-2.5:2.5)-pos.x;
+      vz=street.z-2.1-pos.z;
+    }
+    const scale=pace/Math.max(.1,Math.hypot(vx,vz));
+    if(!unit.thrown && !sb.state.isStasis)sb.body.setLinvel({x:vx*scale,y:v.y,z:vz*scale},true);
     if(free)unit.feet.rotation.y=Math.atan2(dx,dz);
     if(heavy)sb.shieldYaw=free && !striking && !(h?.flank&&unit.lane==='bridge') ? unit.feet.rotation.y : null;
 
@@ -300,6 +332,7 @@ export class StreetEscort {
       if(h)h.advance(this.run,step,player.position,this.cart);
       else advance(this.run,step,player.position.distanceTo(this.cart));
       this.cart.x=T.MathUtils.lerp(street.from,street.to,this.run.progress);
+      this.cart.z=this.screen?detour(this.run.progress):street.z;
       this.spawn();
       this.run.threats=0;
       this.run.striking=false;
@@ -319,7 +352,7 @@ export class StreetEscort {
       if(end)this.stop(player);
     }
     const parked=!this.running && (end==='success' || availability==='complete');
-    if(!this.running)this.cart.x=parked ? street.to : street.from;
+    if(!this.running)this.cart.set(parked ? street.to : street.from,0,street.z);
     if(player.position.distanceToSquared(this.cart)>58**2) {
       if(this.view)this.view.root.visible=false;
     } else {

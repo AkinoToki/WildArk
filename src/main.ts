@@ -17,6 +17,8 @@ import { EAST_SEAM } from './east/Bounds';
 import { startup } from './core/Startup';
 import { progressGuard } from './ui/ProgressGuard';
 import { windowGoal } from './recovery/sim/oldTown';
+import { junction } from './ui/Junction';
+import { mayCall, nextStep, type FieldPin } from './recovery/sim/journey';
 import { FirstWalk } from './ui/FirstWalk';
 import { WhaleTrail, stations as passageSites } from './east/WhaleTrail';
 import { CourtView, courtHint } from './east/CourtView';
@@ -28,6 +30,8 @@ import { FieldCamps } from './recovery/world/FieldCamps';
 import { RecoveryController } from './recovery/world/RecoveryController';
 import { RecoveryHud } from './recovery/view/RecoveryHud';
 import { BOWLING_RESET } from './sandbox/BowlingTrial';
+import { sampleStore } from './core/Playtest';
+import * as desk from './offline/TestDesk';
 import { FieldRecords } from './core/FieldRecords';
 import { defaultGraphics, loadGraphics, FramePacer, RenderScale } from './core/GraphicsSettings';
 import { GraphicsPanel } from './ui/GraphicsPanel';
@@ -363,6 +367,7 @@ async function bootstrap(): Promise<void> {
   }
 
   let recoveryHud!: RecoveryHud;
+  const sample=await desk.prepare();
   recovery = new RecoveryController(physics, {
     onLog: (msg, phase) => hud.pushLog(msg, phase),
     onSound: (kind) => {
@@ -371,7 +376,7 @@ async function bootstrap(): Promise<void> {
       else sound.playUiSwitch();
     },
     onOpenBench: (tab, focus) => recoveryHud.openBench(tab, focus),
-  });
+  },sampleStore);
   const climate=()=>recovery!.state.climate??=newClimate();
   const saveSky=()=>{
     recovery!.state.header.revision++;
@@ -386,6 +391,7 @@ async function bootstrap(): Promise<void> {
   let lastFront: ReturnType<WeatherCycle['snapshot']> | undefined;
   recoveryHud = new RecoveryHud(app, recovery);
   hud.desk.bindProgress(recovery);
+  if(import.meta.env.PROD)desk.mount(sample);
   const minePanel=new MinePanel(app,recovery);
   const editorCamera = new THREE.PerspectiveCamera(31, camera.aspect, .1, 320);
   const recoveryRecord = app.querySelector('#wa-recovery-record');
@@ -463,7 +469,7 @@ async function bootstrap(): Promise<void> {
       ember:recovery!.inTrial?undefined:emberGoal(recovery!.state,operators.asGuide),
       relay:recovery!.inTrial?undefined:relayGoal(recovery!.state,player.position,recGuide),
       window:!recovery!.inTrial && (journalOpen || fieldDesk.h.windowRoute)
-        ? windowGoal(recovery!.state,player.position) : undefined,
+        ? windowGoal(recovery!.state,player.position,recGuide,recovery!.raining) : undefined,
       activeStop:highlandHud.activeStop, trials:highlands, lake:trial, east:journal, trail,
       garden: recovery!.gardenGuidance(),
       recovery: { ...recGuide, waterMl: recovery!.state.seedbed.waterMl, targetMl: recovery!.state.seedbed.capacityMl },
@@ -475,6 +481,14 @@ async function bootstrap(): Promise<void> {
     };
   }
   const codex = new DiscoveryCodex(app,hud.discoveredCombos, () => ({state:routeState(true),feet:player.position}));
+  let incoming=false;
+  function rememberPin(pin?:FieldPin){
+    const s=recovery!.state;
+    if(recovery!.inTrial||destination==='astra'||s.fieldPin===pin)return;
+    if(pin)s.fieldPin=pin;else delete s.fieldPin;
+    s.header.revision++;
+    recovery!.saveNow();
+  }
   function pinOuting(job?:Outing) {
     if(follow(recovery!.state,job,recovery!.inTrial))recovery!.saveNow();
   }
@@ -482,6 +496,7 @@ async function bootstrap(): Promise<void> {
     if(recovery!.inTrial||job==='relay'&&connected(recovery!.state)||job==='ember'&&recovery!.state.expedition?.beacon)return;
     shift.unpin();
     fieldDesk.mark('');
+    rememberPin();
     pinOuting(job);
     codex.tracking=job??'free';
   }
@@ -490,12 +505,16 @@ async function bootstrap(): Promise<void> {
     if(!recovery!.inTrial&&track)codex.tracking=track;
   }
   fieldDesk.onOuting=selectOuting;
-  fieldDesk.onWindowTrack=()=>{shift.unpin();pinOuting();codex.tracking='window';};
+  fieldDesk.onWindowTrack=()=>{
+    shift.unpin();pinOuting();rememberPin();codex.tracking='window';
+    if(fieldDesk.h.windowRoute)study.mark(fieldDesk.h.windowRoute);
+  };
   codex.onTrack=id=>{
     shift.unpin();
     fieldDesk.mark('');
     pinOuting(id==='relay'||id==='ember'?id:undefined);
     if (id==='window') fieldDesk.trackWindow();
+    else rememberPin(id==='relay'||id==='ember'?undefined:id);
   };
   let guide: FieldGuide | undefined;
   const operators = new OperatorSwitch(async () => {
@@ -660,6 +679,7 @@ async function bootstrap(): Promise<void> {
   }
   const campsStateChange = recovery.onStateChange;
   recovery.onStateChange = () => {
+    incoming=false;
     shift.reset();
     fieldCamps.escortingRivet=false;
     campsStateChange?.();
@@ -668,9 +688,21 @@ async function bootstrap(): Promise<void> {
     player.lockedTarget=null;
     resetArena(false);
     restoreField();
-    shift.resume();
+    resumeJourney();
     player.flight.configure(destination,trial.online);
   };
+  function resumeJourney(){
+    const s=recovery!.state;
+    shift.unpin();
+    if(s.expedition?.track)codex.tracking=s.expedition.track;
+    else if(s.fieldPin)codex.tracking=s.fieldPin;
+    else if(fieldDesk.h.windowRoute)codex.tracking='window';
+    else if(shift.lit){codex.tracking='free';shift.resume();}
+    else if(s.lastRun||trial.online)codex.tracking='free';
+    else if(trial.count)codex.tracking='lake';
+    hud.pushLog(sample?sample[2]:nextStep(s));
+    return codex.tracking;
+  }
   hud.onStartClick = (start) => {
     study.mark('start');
     progressGuard.begin(start==='astra');
@@ -705,6 +737,14 @@ async function bootstrap(): Promise<void> {
     else if (start === 'lake') startAtLake();
     else if (start === 'astra') startAtAstra(astra, player);
     else camera.position.set(.35, 4.55, 29.78);
+    if(sample&&hud.desk.launchMode==='continue'){
+      const lake=sample[0]==='lake';
+      if(lake)player.position.set(-25,1.6,-.24);
+      else if(sample[0]==='market')player.position.set(113.5,0,20.8);
+      else player.position.set(101.2,0,25.4);
+      player.yaw=lake?.34:0;player.pitch=.22;
+      camera.position.copy(player.position).add(new THREE.Vector3(1.4,4,5));
+    }
     player.group.position.copy(player.position);
     player.group.rotation.y = player.yaw;
     input.enterWorld(fromRecovery);
@@ -714,21 +754,15 @@ async function bootstrap(): Promise<void> {
     enterEast();
     if (records.astraUnlocked) hud.pushLog('B　切换干员 · Astra 已解锁');
     if (fromEast) hud.pushLog(trail.unlocked?'P 观鲸　·　J 路线图':'给明年的信　·　找四只黄匣　J 候鲸航线');
-    if (fromRecovery) hud.pushLog(recovery?.state.rewards.firstIrrigation
+    if (fromRecovery&&!sample) hud.pushLog(recovery?.state.rewards.firstIrrigation
       ? '北侧洗矿 · 南侧林田　F 查看检修台　J 切换路线'
       : 'F 打开检修台体验住宅，或沿坡道下矿修复首泵。');
-    if ((fromRecovery||fromEast) && fieldDesk.h.windowRoute) {
+    if (hud.desk.launchMode!=='continue' && (fromRecovery||fromEast) && fieldDesk.h.windowRoute) {
       codex.tracking='window';
       hud.pushLog('已续接「给旧城留一盏灯」 · O 查看来信与备粮');
     } else if (fromEast) hud.pushLog(fieldDesk.h.stops[1].restored?'旧城暖窗已点亮 · O 查看回信':'街角有封来信 · 按 O 查看，或 J 追踪旧城暖窗');
     if(start!=='astra')restoreOuting();
-    const resumeLake=hud.desk.launchMode==='continue' && !trial.online && trial.count>0 &&
-      !recovery!.state.lastRun && !fieldDesk.h.windowRoute && !recovery!.state.expedition?.track;
-    if(resumeLake)codex.tracking='lake';
-    if(hud.desk.launchMode==='continue'&&!recovery!.state.expedition?.track){
-      shift.resume();
-      if(trial.online && !recovery!.state.lastRun)hud.pushLog('公共频段收到呼叫 · 回车打开终端，收听主线');
-    }
+    const resumeLake=hud.desk.launchMode==='continue'&&resumeJourney()==='lake'&&!trial.online;
     if(hud.desk.launchMode==='sandbox')codex.tracking='free';
     firstWalk.start(resumeLake?'lake':start,trial.online||hud.desk.launchMode==='sandbox',player.position.x,player.position.z);
     if (start === 'astra') hud.pushLog('星矢贴身时按 Space 闪避，或用凝霜打断蓄力');
@@ -1098,6 +1132,8 @@ async function bootstrap(): Promise<void> {
       } else {
         const home = snap.buildPressed && fieldCamps.currentHome;
         if (home) fieldDesk.open('studio',String(home.id));
+        else if(snap.buildPressed&&codex.tracking==='window'&&fieldDesk.h.windowRoute==='garden'&&
+          fieldDesk.h.cargo.grain<4&&!fieldDesk.h.pieces.some(p=>p.kind==='plot'&&p.at))fieldDesk.openPlot();
         else fieldDesk.open(snap.networkPressed ? 'network' : snap.freightPressed ? 'freight' : snap.inventoryPressed ? 'pack' : snap.atlasPressed ? 'atlas' : 'build');
         queueFrame();
         return;
@@ -1136,7 +1172,7 @@ async function bootstrap(): Promise<void> {
       if (destination === 'lake') startAtLake();
       if (destination === 'astra') startAtAstra(astra, player);
       restoreOuting();
-      if(!recovery!.state.expedition?.track)shift.resume();
+      if(!recovery!.inTrial&&destination!=='astra'&&hud.desk.launchMode!=='sandbox')resumeJourney();
       playerWaterRippleTimer = 0;
       hud.pushLog('PRTS 实验场已重置！所有物件、炮台与 SP 恢复初始状态（复苏账本已保留）');
       sound.playUiSwitch();
@@ -1278,6 +1314,7 @@ async function bootstrap(): Promise<void> {
       arena.updateBeacons(highlands.rift,highlands.lake,highlands.tower);
       if (!wasOnline && trial.online) {
         study.mark('bridge');
+        incoming=formal&&mayCall(hud.desk.launchMode,codex.tracking,recovery!.state);
         reveal.start();
         player.flight.configure(destination,true);
         hud.pushLog('信标已点亮　南岸栈桥升起，生命与技力已恢复', 'cryo', 'lake_beacon');
@@ -1289,7 +1326,7 @@ async function bootstrap(): Promise<void> {
       }
       if (highlands.count === 3) {
         sound.playShatter();
-        hud.pushLog('泰拉晴空复苏　3 / 3　前往 SKY+ 拾取强化谐振核心', 'cryo', 'highland_restored');
+        hud.pushLog('高原三站 3/3 · 晴空复苏　前往 SKY+ 拾取强化谐振核心', 'cryo', 'highland_restored');
       }
     }
     effects?.preview.update(player, camera, snap.aimHeld && !wheelOpen && !astral?.placing, rawDt);
@@ -1388,7 +1425,14 @@ async function bootstrap(): Promise<void> {
     const route = routeState();
     const pin = codex.tracking;
     codex.tracking = advanceTracking(pin, route, player.position);
-    if(pin!==codex.tracking&&(pin==='relay'||pin==='ember'))pinOuting();
+    if(pin!==codex.tracking){
+      if(pin==='relay'||pin==='ember')pinOuting();
+      else if(pin===recovery!.state.fieldPin)rememberPin(codex.tracking==='garden'?'garden':undefined);
+    }
+    if(formal&&pin==='window'&&study.recording){
+      if(fieldDesk.h.pieces.some(p=>p.kind==='plot'&&p.at))study.mark('plot');
+      if(fieldDesk.h.cargo.grain>=4)study.mark('grainFull');
+    }
     const canGuide = !cutaway && !wheelOpen && !astra.pending && !fighting && alive;
     const atLane = canGuide && inBowlingLane(player.position) &&
       (pin==='slope' || pin==='auto' || pin==='free' || arena.bowling.canReset(player));
@@ -1398,10 +1442,10 @@ async function bootstrap(): Promise<void> {
     const post=freeF && shift.claimsF();
     if(post && interact)shift.interact();
     const wasLit=shift.lit;
-    const outdoor=fieldCamps.update(freeF && !post,canGuide && !atLane && !shift.active,interact && !post,hudState.yawDeg);
+    const outdoor=fieldCamps.update(freeF && !post && !shift.active,canGuide && !atLane && !shift.active,interact && !post,hudState.yawDeg);
     if(formal&&!wasLit&&shift.lit){
       study.mark('window');
-      shift.resume();
+      if(pin==='window'||pin==='auto'){codex.tracking='free';rememberPin();shift.resume();}
       hud.pushLog('暖窗以西的候车牌翻过来了 · 回车查看主线');
     }
     const storyMarker=shift.show(formal && canGuide && !downShaft && !fieldCamps.currentHome && !outdoor,post,hudState.yawDeg);
@@ -1409,9 +1453,11 @@ async function bootstrap(): Promise<void> {
       const tip=firstWalk.step(rawDt,{x:player.position.x,z:player.position.z,phase:player.activePhase,
         nearLake:trial.nearLake,relays:trial.count,reached:trial.online,casting:snap.lmbReleased,
         aiming:snap.aimHeld,free:!!outdoor || (pin!=='auto' && pin!=='lake')});
-      if (tip) hud.pushLesson(tip);
+      if (tip&&!trial.online) hud.pushLesson(tip);
     }
-    const routeMarker = highlandHud.update(route,player,codex.tracking,canGuide && !storyMarker && !atLane && !outdoor && !downShaft);
+    if(incoming&&(!formal||!mayCall(hud.desk.launchMode,codex.tracking,recovery!.state)))incoming=false;
+    const offer=incoming&&canGuide&&!reveal.active&&!reader.current&&!outdoor&&!downShaft&&!fieldDesk.active;
+    const routeMarker = highlandHud.update(route,player,codex.tracking,canGuide && !incoming && !storyMarker && !atLane && !outdoor && !downShaft);
     const tracking = storyMarker ?? outdoor ?? routeMarker;
     const compassLandmarks = [
       ...arena.landmarks,
@@ -1426,6 +1472,17 @@ async function bootstrap(): Promise<void> {
     contextHint.update(player,!storyMarker && !recCandidate && !cutaway && !wheelOpen && !snap.aimHeld,astral?.placing && astral.placementValid);
     draw(elapsed, cutaway ?? (snap.aimHeld ? undefined : homeView), cutaway || homeView ? 0 : feedback.speedFeel);
     feedback.restoreCamera(camera);
+    if(offer){
+      incoming=false;
+      codex.tracking='free';
+      junction(reader,()=>shift.open(),id=>{
+        codex.tracking=id;
+        codex.onTrack?.(id);
+        reader.close();
+        hud.pushLog(id==='free'?'自由探索 · 回车收听广播 · J 改道':nextStep(recovery!.state));
+      },!highlands.rift?'golf':!highlands.tower?'tower':highlands.world.skyReward!=='amplified'?'sky':'east',
+        !recovery!.state.rewards.firstIrrigation?'recovery':'garden');
+    }
     queueFrame();
   }
 

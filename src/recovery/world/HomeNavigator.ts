@@ -1,3 +1,4 @@
+import {archive} from '../../core/Playtest';
 export const homePages = [
   '门窗与集水',
   '排水与家具养护',
@@ -129,7 +130,7 @@ export class HomeNavigator {
     this.node.className = 'wa-home-nav';
     this.node.hidden = true;
     try {
-      const saved = JSON.parse(localStorage.getItem(pref) ?? '[]');
+      const saved = JSON.parse(archive().getItem(pref) ?? '[]');
       if (Array.isArray(saved))
         this.stars = new Set(saved.filter((i) => Number.isInteger(i) && i >= 0 && i < 24));
     } catch {}
@@ -195,7 +196,7 @@ export class HomeNavigator {
       if (this.stars.has(page)) this.stars.delete(page);
       else this.stars.add(page);
       try {
-        localStorage.setItem(pref, JSON.stringify([...this.stars]));
+        archive().setItem(pref, JSON.stringify([...this.stars]));
       } catch {}
       this.cursor = 0;
     } else if (cmd === 'menu' || cmd.startsWith('tab')) {

@@ -1,3 +1,4 @@
+import {archive} from '../core/Playtest';
 import rules from '../../data/chemistry_rules.json';
 import type { SandboxEntityState } from '../arts/types';
 import type { PlayerController } from '../player/PlayerController';
@@ -13,7 +14,7 @@ export const stations = [
 export const windRing = { ...stations[1], y:17.65, radius:2.28 };
 const archiveKey='wildark.east.whale.v1';
 function archived() {
-  try { return localStorage.getItem(archiveKey)==='1'; } catch { return false; }
+  try { return archive().getItem(archiveKey)==='1'; } catch { return false; }
 }
 
 type Traveller=Pick<PlayerController,'position'|'locomotion'|'hp'|'velocity'>;
@@ -73,7 +74,7 @@ export class WhaleTrail {
     }else this.last=undefined;
     if(this.complete && !this.unlocked) {
       this.unlocked=true;
-      try {localStorage.setItem(archiveKey,'1');} catch { /* Current session still has a sighting. */ }
+      try {archive().setItem(archiveKey,'1');} catch { /* Current session still has a sighting. */ }
     }
     return changed;
   }

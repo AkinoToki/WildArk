@@ -1,0 +1,14 @@
+#wa-sample-open{color:#172423;background:#ffda65;padding:0 12px;height:32px}
+#wa-sample-back{position:fixed;z-index:22;right:2.5vw;bottom:8px;background:#132328ee;color:#ffd568;border:1px solid #ffd56888;font:650 12px/1.5 system-ui;padding:3px 10px;cursor:pointer}
+#wa-samples{padding:22px 26px;width:min(640px,93vw);max-height:90dvh;color:#faffff;background:linear-gradient(120deg,#183039,#0c1921);border:1px solid #658289;border-top:3px solid #ffda65;font:15px/1.6 system-ui,sans-serif}
+#wa-samples::backdrop{background:#06101691}
+#wa-samples header{color:#a6e5de;display:flex;align-items:center;justify-content:space-between;letter-spacing:.13em;font-size:13px}
+#wa-samples button{font:inherit;color:inherit;cursor:pointer;border:1px solid #9cbcc640;background:#36576554;padding:8px 12px}
+#wa-samples header button{background:none;padding:0 9px;font-size:20px}
+#wa-samples h2{margin:0;font-size:26px}
+#wa-samples p{color:#bfd2d9;margin:6px 0 16px;font-size:14px}
+#wa-samples section button{display:grid;align-items:center;gap:8px;grid-template-columns:28px 94px 1fr;text-align:left;width:100%;margin-bottom:6px;padding:11px}
+#wa-samples small{color:#ffda65;font:700 13px monospace}
+#wa-samples span{color:#c5d9df;font-size:13px}
+#wa-samples button:is(:hover,:focus-visible){outline:2px solid #f9d872;outline-offset:-2px;background:#28474e}
+@media(max-width:730px){.wa-desk:has(#wa-sample-open){gap:6px}#wa-sample-open{padding:0 4px}#wa-samples section button{grid-template-columns:20px 65px 1fr;padding:6px;font-size:13px}}

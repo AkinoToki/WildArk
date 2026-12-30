@@ -317,3 +317,37 @@ describe('R43 staffed crossings',()=>{
     expect(enemies()).toEqual([]);
   });
 });
+
+it('R47 detour installs real cover only for its own trip and cleans it up across retries',()=>{
+  const before=world.bodyByHandle.size;
+  for(const pace of ['bend','classic','bend'] as const){
+    escort.start(false,pace);step();
+    expect(world.bodyByHandle.size).toBe(before+Number(pace==='bend'));
+    expect(!!world.scene.getObjectByName('施工围挡 · 北侧绕行')).toBe(pace==='bend');
+    escort.reset(player);
+    expect(world.bodyByHandle.size).toBe(before);
+    expect(world.scene.getObjectByName('施工围挡 · 北侧绕行')).toBeUndefined();
+  }
+});
+it('R47 the resident actually intercepts a pursuer, then the line waits for an answer',()=>{
+  escort.startSecond('solo',{last:true,route:'steps',meal:false,crew:{kitchen:'baker',inspect:'rivet',east:'patrol'}});
+  const h=escort.crew!,caster=new ArtsCaster(player);
+  let outcome:EscortOutcome|undefined,answered=false;
+  for(let i=0;i<2200&&!outcome;i++){
+    player.position.copy(escort.cart).add(new V(0,0,1));
+    outcome=step();
+    if(h.atDoor){
+      expect(h.relieved).toBe(true);
+      expect(h.rivet.x).toBeLessThan(escort.cart.x);
+      expect(h.rivet.x).toBeLessThan(121.13);
+      expect(h.reliefShots).toBeGreaterThan(0);
+      expect(world.scene.getObjectByName('收工班 · 东巷接防')!.visible).toBe(true);
+      expect(outcome).toBeUndefined();
+      h.door='waited';answered=true;
+    }
+    if(i%13===0&&enemies().some(e=>world.getBodyPos(e).distanceTo(player.position)<4))
+      caster.update(dt,{lmbReleased:true,lmbHoldDuration:.5} as InputSnapshot);
+  }
+  expect(answered).toBe(true);expect(outcome).toBe('success');
+  expect(h.rivet.x).toBe(121.5);
+});

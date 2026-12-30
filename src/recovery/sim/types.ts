@@ -200,6 +200,7 @@ export interface DiagnosticEntry {
 }
 
 export interface RecoverySnapshot {
+  fieldPin?: import('./journey').FieldPin;
   lastRun?: import('../../story/LastRun').LastRun;
   district?: import('./district').District;
   clockout?: import('../../story/Clockout').Clockout;

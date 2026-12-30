@@ -26,7 +26,7 @@ export interface RouteState {
   recovery?: { point: Point; tip: string; done: boolean; stageLabel: string; waterMl: number; targetMl: number };
   ember?: {point:Point; tip:string; done:boolean};
   relay?: {point:Point; tip:string; done:boolean};
-  window?: {point:Point; tip:string; done:boolean};
+  window?: {local?:boolean; point:Point; tip:string; done:boolean};
   garden?: { point: Point; tip: string; done: boolean };
   core: HighlandTrials['world']['skyReward'];
   sky: Point;
@@ -40,7 +40,7 @@ export interface RouteState {
   bossActive: boolean;
   flight: boolean;
 }
-export type Waypoint = { stop: Stop; point:Point; tip:string; code:string; name:string; done:boolean };
+export type Waypoint = { local?:boolean; stop: Stop; point:Point; tip:string; code:string; name:string; done:boolean };
 
 function nearestRelay(state: RouteState['lake'], feet:Point) {
   let d = Infinity;
@@ -75,7 +75,7 @@ export function waypoint(stop:Stop, state:RouteState, feet:Point): Waypoint {
     }
     case 'window': {
       const goal=state.window;
-      return goal ? target(goal.point,goal.tip,goal.done)
+      return goal ? {...target(goal.point,goal.tip,goal.done),local:goal.local}
         : target(feet,'退出临时试玩后可接取',true);
     }
     case 'garden': {
